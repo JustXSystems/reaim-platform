@@ -1,18 +1,67 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { clamp, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
-import type { LayoutDoc, Look, OptionId, StudioState } from "./types";
+import { captureTopView } from "./sceneGraph";
+import { sheetSvg } from "./sheet";
+import type { OptionId, StudioState } from "./types";
+
+export type WipeLayer = "sheet" | "plan" | "3d" | "render" | "orig";
+
+const LAYERS: Array<{ id: WipeLayer; name: string }> = [
+  { id: "sheet", name: "Blueprint" },
+  { id: "plan", name: "2D" },
+  { id: "3d", name: "3D" },
+  { id: "render", name: "Render" },
+  { id: "orig", name: "Imported drawing" },
+];
+
+function layerMarkup(
+  layer: WipeLayer,
+  option: OptionId,
+  state: StudioState,
+  shot: string | null,
+) {
+  const doc = state.opt[option];
+  if (layer === "orig" && state.under) {
+    const under = state.under;
+    return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Imported drawing"><rect x="-300" y="-300" width="900" height="900" fill="#fff"/><image href="${under.src}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none"/></svg>`;
+  }
+  if (layer === "sheet") {
+    return sheetSvg(doc, state.look, state.meta, option).replace("<svg ", `<svg aria-label="Blueprint option ${option}" `);
+  }
+  if ((layer === "3d" || layer === "render") && shot) {
+    return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" />`;
+  }
+  return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Option ${option}">${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
+}
 
 export function SliderView({ state }: { state: StudioState }) {
   const [left, setLeft] = useState<OptionId>("A");
   const [right, setRight] = useState<OptionId>("B");
+  const [leftLayer, setLeftLayer] = useState<WipeLayer>("plan");
+  const [rightLayer, setRightLayer] = useState<WipeLayer>("plan");
   const [split, setSplit] = useState(50);
+  const [shots, setShots] = useState<Record<string, string>>({});
   const stage = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
-  const plan = (option: OptionId, doc: LayoutDoc, look: Look) =>
-    `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Option ${option}">${drawPlan(doc, look, { dimensions: true })}</svg>`;
+
+  useEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const width = Math.max(320, Math.round(node.clientWidth));
+    const height = Math.max(240, Math.round(node.clientHeight));
+    const next: Record<string, string> = {};
+    const capture = (layer: WipeLayer, option: OptionId) => {
+      if (layer !== "3d" && layer !== "render") return;
+      const key = `${layer}-${option}`;
+      next[key] = captureTopView(state.opt[option], state.look, layer, width, height);
+    };
+    capture(leftLayer, left);
+    capture(rightLayer, right);
+    setShots(next);
+  }, [left, leftLayer, right, rightLayer, state.look, state.opt]);
 
   const moveTo = (clientX: number) => {
     const box = stage.current?.getBoundingClientRect();
@@ -26,12 +75,24 @@ export function SliderView({ state }: { state: StudioState }) {
     moveTo(event.clientX);
   };
 
+  const layers = LAYERS.filter((item) => item.id !== "orig" || state.under);
+
   return (
     <div className="studio-wipe">
       <div className="studio-wipe-picks">
         <label>
+          Left view
+          <select aria-label="Left side view" value={leftLayer} onChange={(event) => setLeftLayer(event.target.value as WipeLayer)}>
+            {layers.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           Left
-          <select value={left} onChange={(event) => setLeft(event.target.value as OptionId)}>
+          <select value={left} onChange={(event) => setLeft(event.target.value as OptionId)} disabled={leftLayer === "orig"}>
             {(["A", "B", "C"] as OptionId[]).map((option) => (
               <option key={option} value={option}>
                 {option} · {OPTIONS[option]}
@@ -40,8 +101,18 @@ export function SliderView({ state }: { state: StudioState }) {
           </select>
         </label>
         <label>
+          Right view
+          <select aria-label="Right side view" value={rightLayer} onChange={(event) => setRightLayer(event.target.value as WipeLayer)}>
+            {layers.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           Right
-          <select value={right} onChange={(event) => setRight(event.target.value as OptionId)}>
+          <select value={right} onChange={(event) => setRight(event.target.value as OptionId)} disabled={rightLayer === "orig"}>
             {(["A", "B", "C"] as OptionId[]).map((option) => (
               <option key={option} value={option}>
                 {option} · {OPTIONS[option]}
@@ -68,8 +139,15 @@ export function SliderView({ state }: { state: StudioState }) {
           dragging.current = false;
         }}
       >
-        <div className="studio-wipe-layer" dangerouslySetInnerHTML={{ __html: plan(right, state.opt[right], state.look) }} />
-        <div className="studio-wipe-layer" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} dangerouslySetInnerHTML={{ __html: plan(left, state.opt[left], state.look) }} />
+        <div
+          className="studio-wipe-layer"
+          dangerouslySetInnerHTML={{ __html: layerMarkup(rightLayer, right, state, shots[`${rightLayer}-${right}`] ?? null) }}
+        />
+        <div
+          className="studio-wipe-layer"
+          style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+          dangerouslySetInnerHTML={{ __html: layerMarkup(leftLayer, left, state, shots[`${leftLayer}-${left}`] ?? null) }}
+        />
         <div
           className="studio-wipe-handle"
           style={{ left: `${split}%` }}
