@@ -5,7 +5,6 @@ import { clamp, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
 import { captureTopView } from "./sceneGraph";
 import { underlayVisible } from "./document";
-import { sheetSvg } from "./sheet";
 import type { OptionId, StudioState } from "./types";
 
 export type WipeLayer = "sheet" | "plan" | "3d" | "render" | "orig";
@@ -27,7 +26,7 @@ function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, sho
     return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Imported drawing"><rect x="-300" y="-300" width="900" height="900" fill="#fff"/><image href="${under.src}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none"/></svg>`;
   }
   if (layer === "sheet") {
-    return sheetSvg(doc, state.look, state.meta, option).replace("<svg ", `<svg aria-label="Blueprint option ${option}" `);
+    return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Blueprint option ${option}"><rect x="-300" y="-300" width="900" height="900" fill="#143254"/>${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
   }
   if ((layer === "3d" || layer === "render") && shot) {
     return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" />`;
