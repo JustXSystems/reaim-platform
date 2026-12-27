@@ -1,4 +1,4 @@
-import { ACCENTS, clamp, clone, finishFromProject, FLOORS, LIGHTS, LIMITS } from "./catalog";
+import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, LIGHTS, LIMITS } from "./catalog";
 import { rememberIds } from "./ids";
 import { generateOptions } from "./layout";
 import type { ApprovalStatus, Brief, FinishId, LayoutDoc, Look, OptionId, ProjectBriefInput, StudioState, Underlay, VersionRecord } from "./types";
@@ -131,8 +131,8 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
   }
   return {
     brief: {
-      W: clamp(Number(briefIn.W) || 30, ...LIMITS.W),
-      D: clamp(Number(briefIn.D) || 18, ...LIMITS.D),
+      W: clamp(Number(briefIn.W) || 30, ...FLOOR_LIMITS.W),
+      D: clamp(Number(briefIn.D) || 18, ...FLOOR_LIMITS.D),
       ws: clamp(Number(briefIn.ws) || 60, ...LIMITS.ws),
       meet: clamp(Number(briefIn.meet) || 0, ...LIMITS.meet),
       cab: clamp(Number(briefIn.cab) || 0, ...LIMITS.cab),

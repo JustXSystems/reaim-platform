@@ -12,6 +12,18 @@ export const LIMITS = {
   budget: [1_000_000, 500_000_000] as const,
 };
 
+export const FLOOR_LIMITS = {
+  W: [2, 200] as const,
+  D: [2, 200] as const,
+};
+
+export function generateBlockReason(width: number, depth: number) {
+  if (width < LIMITS.W[0] || width > LIMITS.W[1] || depth < LIMITS.D[0] || depth > LIMITS.D[1]) {
+    return `Automatic layouts need a floor of 18 to 50 m by 14 to 34 m. This one is ${round1(width)} × ${round1(depth)} m, so place rooms and furniture from the Library instead.`;
+  }
+  return null;
+}
+
 export const OPTIONS = { A: "Efficient", B: "Balanced", C: "Premium" } as const;
 export const OPTION_COLORS = { A: "#629d87", B: "#d9953f", C: "#6f97bf" } as const;
 

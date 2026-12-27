@@ -1,4 +1,4 @@
-import { ACCENTS, clamp, FINISHES, FLOORS, LIGHTS, LIMITS } from "./catalog";
+import { ACCENTS, clamp, FINISHES, FLOOR_LIMITS, FLOORS, LIGHTS, LIMITS } from "./catalog";
 import type { AccentId, Brief, FinishId, FloorId, LightId } from "./types";
 
 export type CopilotChange = Partial<Brief> & {
@@ -67,7 +67,7 @@ export function copilotReply(
 }
 
 export function clampBriefValue(key: keyof typeof LIMITS, value: number) {
-  const [min, max] = LIMITS[key];
+  const [min, max] = key === "W" || key === "D" ? FLOOR_LIMITS[key] : LIMITS[key];
   return clamp(key === "budget" ? value : Math.round(value), min, max);
 }
 

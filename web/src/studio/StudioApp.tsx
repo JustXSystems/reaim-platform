@@ -6,8 +6,10 @@ import {
   clamp,
   clone,
   FINISHES,
+  FLOOR_LIMITS,
   FLOORS,
   formatInr,
+  generateBlockReason,
   isRoom,
   LIBRARY,
   LIGHTS,
@@ -181,6 +183,11 @@ export function StudioApp({
   };
 
   const generate = () => {
+    const blocked = generateBlockReason(doc.W, doc.D) ?? (state.under ? generateBlockReason(state.under.W, state.under.D) : null);
+    if (blocked) {
+      setToast(blocked);
+      return;
+    }
     const next = { ...state, opt: generateOptions(state.brief) };
     commit(next);
     setSelected(null);
@@ -230,8 +237,8 @@ export function StudioApp({
         };
         next.brief = {
           ...next.brief,
-          W: clamp(underlay.W, ...LIMITS.W),
-          D: clamp(underlay.D, ...LIMITS.D),
+          W: clamp(underlay.W, ...FLOOR_LIMITS.W),
+          D: clamp(underlay.D, ...FLOOR_LIMITS.D),
         };
         commit(next);
         setImporting(null);
@@ -267,8 +274,8 @@ export function StudioApp({
       };
       next.brief = {
         ...next.brief,
-        W: clamp(state.under.W, ...LIMITS.W),
-        D: clamp(state.under.D, ...LIMITS.D),
+        W: clamp(state.under.W, ...FLOOR_LIMITS.W),
+        D: clamp(state.under.D, ...FLOOR_LIMITS.D),
       };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
       commit(next);
@@ -707,8 +714,8 @@ export function StudioApp({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 {(
                   [
-                    ["W", "Width, m", LIMITS.W],
-                    ["D", "Depth, m", LIMITS.D],
+                    ["W", "Width, m", FLOOR_LIMITS.W],
+                    ["D", "Depth, m", FLOOR_LIMITS.D],
                     ["ws", "Workstations", LIMITS.ws],
                     ["meet", "Meeting rooms", LIMITS.meet],
                     ["cab", "Cabins", LIMITS.cab],
