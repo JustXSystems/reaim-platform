@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 
 import { clamp, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
 import { captureTopView } from "./sceneGraph";
+import { underlayVisible } from "./document";
 import { sheetSvg } from "./sheet";
 import type { OptionId, StudioState } from "./types";
 
@@ -21,7 +22,7 @@ const FOUR_NAMES = ["Blueprint", "2D", "3D", "Render"];
 
 function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, shot: string | null) {
   const doc = state.opt[option];
-  if (layer === "orig" && state.under) {
+  if (layer === "orig" && underlayVisible(state.under, option, doc) && state.under) {
     const under = state.under;
     return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Imported drawing"><rect x="-300" y="-300" width="900" height="900" fill="#fff"/><image href="${under.src}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none"/></svg>`;
   }

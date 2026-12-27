@@ -20,7 +20,7 @@ import {
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
-import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
+import { createStudioState, currentDoc, parseProjectFile, slimState, underlayVisible } from "./document";
 import { thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
@@ -96,6 +96,7 @@ export function StudioApp({
   const router = useRouter();
 
   const doc = currentDoc(state);
+  const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const allStats = useMemo(
     () =>
@@ -262,7 +263,7 @@ export function StudioApp({
   };
 
   const convertCurrent = async () => {
-    if (!state.under) return;
+    if (!state.under || !underlayVisible(state.under, state.cur, doc)) return;
     setToast("Reading the walls and rooms");
     try {
       const traced = await convertUnderlay(state.under);
@@ -615,7 +616,7 @@ export function StudioApp({
         <button type="button" onClick={() => fileRef.current?.click()}>
           Import plan
         </button>
-        {state.under ? (
+        {showUnderlay ? (
           <button type="button" onClick={() => void convertCurrent()}>
             Convert to 2D and 3D
           </button>
@@ -803,7 +804,7 @@ export function StudioApp({
 
       <main className="studio-stage">
         {view === "sheet" ? (
-          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={state.under} onWide={() => setWide((current) => !current)} />
+          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={showUnderlay ? state.under : null} onWide={() => setWide((current) => !current)} />
         ) : null}
         {view === "plan" ? (
           <>
@@ -815,7 +816,7 @@ export function StudioApp({
               clashes={stats.X.flatMap((item) => [item[0], item[1]])}
               walk={layers.walk ? stats.W : false}
               dimensions={layers.dim}
-              underlay={state.under}
+              underlay={showUnderlay ? state.under : null}
               onSelect={setSelected}
               onChange={replaceDoc}
               onDropItem={(kind, x, y) => {
@@ -825,7 +826,7 @@ export function StudioApp({
             <PlanTools
               walk={layers.walk}
               dimensions={layers.dim}
-              underlay={state.under ? state.under.op : null}
+              underlay={showUnderlay && state.under ? state.under.op : null}
               onWalk={() => setLayers((current) => ({ ...current, walk: !current.walk }))}
               onDimensions={() => setLayers((current) => ({ ...current, dim: !current.dim }))}
               onZoomIn={() => planRef.current?.zoomIn()}

@@ -191,6 +191,11 @@ export function currentDoc(state: StudioState): LayoutDoc {
   return state.opt[state.cur];
 }
 
+export function underlayVisible(under: Underlay | null | undefined, option: OptionId, doc: LayoutDoc) {
+  if (!under) return false;
+  return under.o === option || (Math.abs(doc.W - under.W) < 0.2 && Math.abs(doc.D - under.D) < 0.2);
+}
+
 export function slimState(state: StudioState) {
   const { under, ...rest } = state;
   void under;
