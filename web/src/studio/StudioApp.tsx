@@ -85,6 +85,7 @@ export function StudioApp({
   const [layers, setLayers] = useState({ dim: true, walk: false });
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [wide, setWide] = useState(false);
 
   const doc = currentDoc(state);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
@@ -488,7 +489,7 @@ export function StudioApp({
 
   return (
     <div
-      className={`studio-shell${dropOver ? " drop" : ""}`}
+      className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" ? " wide" : ""}`}
       data-theme={theme}
       onDragEnter={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
@@ -730,7 +731,9 @@ export function StudioApp({
       </aside>
 
       <main className="studio-stage">
-        {view === "sheet" ? <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} /> : null}
+        {view === "sheet" ? (
+          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} onWide={() => setWide((current) => !current)} />
+        ) : null}
         {view === "plan" ? (
           <>
             <PlanCanvas

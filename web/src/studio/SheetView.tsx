@@ -12,11 +12,15 @@ export function SheetView({
   look,
   meta,
   option,
+  wide,
+  onWide,
 }: {
   doc: LayoutDoc;
   look: Look;
   meta: { proj: string; by: string };
   option: OptionId;
+  wide: boolean;
+  onWide: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [white, setWhite] = useState(false);
@@ -84,6 +88,9 @@ export function SheetView({
         </button>
         <button type="button" aria-pressed={white} onClick={() => setWhite((current) => !current)}>
           White print
+        </button>
+        <button type="button" aria-pressed={wide} onClick={onWide}>
+          Full width
         </button>
       </div>
     </>

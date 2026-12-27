@@ -23,6 +23,18 @@
     "opt opt opt";
 }
 
+.studio-shell.wide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "top"
+    "mid"
+    "opt";
+}
+
+.studio-shell.wide .studio-panel {
+  display: none;
+}
+
 .studio-shell[data-theme="light"] {
   --bg: #d5dee8;
   --pan: #ffffff;
