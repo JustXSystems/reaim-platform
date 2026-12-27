@@ -60,13 +60,25 @@ export const LIGHTS: Record<LightId, string> = {
   cool: "Cool 5000K",
 };
 
-export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "solid" | "open"; w: number; d: number }> = {
-  meeting: { n: "Meeting room", c: "#dbe7e2", wall: "glass", w: 5, d: 4.2 },
-  cabin: { n: "Cabin", c: "#f3e6d3", wall: "glass", w: 3.6, d: 4.2 },
-  pantry: { n: "Pantry", c: "#e4e9ee", wall: "solid", w: 5, d: 4 },
-  reception: { n: "Reception", c: "#f6ecdc", wall: "open", w: 7, d: 4 },
-  lounge: { n: "Lounge", c: "#e0ebe6", wall: "open", w: 6, d: 4 },
-  other: { n: "Room", c: "#eceff1", wall: "solid", w: 4, d: 4 },
+export type LibraryGroup = "rooms" | "work" | "meet" | "lounge" | "pantry" | "storage" | "fitout";
+
+export const LIBRARY_GROUPS: Array<{ id: LibraryGroup; n: string }> = [
+  { id: "rooms", n: "Rooms" },
+  { id: "work", n: "Work" },
+  { id: "meet", n: "Meet" },
+  { id: "lounge", n: "Lounge" },
+  { id: "pantry", n: "Pantry" },
+  { id: "storage", n: "Storage" },
+  { id: "fitout", n: "Fit-out" },
+];
+
+export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "solid" | "open"; w: number; d: number; g: LibraryGroup }> = {
+  meeting: { n: "Meeting room", c: "#dbe7e2", wall: "glass", w: 5, d: 4.2, g: "rooms" },
+  cabin: { n: "Cabin", c: "#f3e6d3", wall: "glass", w: 3.6, d: 4.2, g: "rooms" },
+  pantry: { n: "Pantry", c: "#e4e9ee", wall: "solid", w: 5, d: 4, g: "rooms" },
+  reception: { n: "Reception", c: "#f6ecdc", wall: "open", w: 7, d: 4, g: "rooms" },
+  lounge: { n: "Lounge", c: "#e0ebe6", wall: "open", w: 6, d: 4, g: "rooms" },
+  other: { n: "Room", c: "#eceff1", wall: "solid", w: 4, d: 4, g: "rooms" },
 };
 
 const turn = (x: number, y: number, q: number): [number, number] =>
@@ -99,6 +111,7 @@ export type FurnitureSpec = {
   seats?: number;
   meet?: number;
   part?: "glass" | "solid";
+  g: LibraryGroup;
   solid: [number, number, number, number];
   p: Part[];
 };
@@ -110,6 +123,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     d: 1.5,
     rate: 32000,
     seats: 1,
+    g: "work",
     solid: [0, -0.4, 1.4, 0.7],
     p: [
       ["b", "wood", 0, -0.4, 0.71, 1.36, 0.68, 0.04],
@@ -127,6 +141,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 2,
     d: 2.4,
     rate: 98000,
+    g: "work",
     solid: [0, -0.2, 1.8, 0.85],
     p: [
       ["b", "dwood", 0, -0.2, 0.7, 1.8, 0.85, 0.06],
@@ -144,6 +159,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     d: 2.4,
     rate: 165000,
     meet: 8,
+    g: "meet",
     solid: [0, 0, 2.6, 1.1],
     p: [
       ["b", "wood", 0, 0, 0.7, 2.8, 1.1, 0.05],
@@ -160,6 +176,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     d: 2.2,
     rate: 82000,
     meet: 4,
+    g: "meet",
     solid: [0, 0, 1, 1],
     p: [
       ["c", "wood", 0, 0, 0.7, 1.2, 1.2, 0.05],
@@ -176,6 +193,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     d: 1.2,
     rate: 210000,
     meet: 1,
+    g: "meet",
     solid: [0, 0, 1.2, 1.2],
     p: [
       ["b", "fab", 0, 0.56, 0, 1.2, 0.08, 2.2],
@@ -192,6 +210,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 2,
     d: 0.9,
     rate: 58000,
+    g: "lounge",
     solid: [0, 0, 2, 0.9],
     p: [
       ["b", "fab", 0, 0, 0.1, 2, 0.9, 0.32],
@@ -205,6 +224,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 0.8,
     d: 0.8,
     rate: 26000,
+    g: "lounge",
     solid: [0, 0, 0.8, 0.8],
     p: [
       ["b", "amb", 0, 0, 0.12, 0.8, 0.8, 0.3],
@@ -216,6 +236,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 1,
     d: 0.6,
     rate: 14000,
+    g: "lounge",
     solid: [0, 0, 1, 0.6],
     p: [
       ["b", "wood", 0, 0, 0.34, 1, 0.6, 0.04],
@@ -227,6 +248,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 2.8,
     d: 1.5,
     rate: 185000,
+    g: "lounge",
     solid: [0, 0.3, 2.8, 0.7],
     p: [
       ["b", "dwood", 0, 0.35, 0, 2.8, 0.6, 1.05],
@@ -241,6 +263,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 3,
     d: 0.7,
     rate: 145000,
+    g: "pantry",
     solid: [0, 0, 3, 0.7],
     p: [
       ["b", "dwood", 0, 0, 0, 3, 0.66, 0.86],
@@ -254,6 +277,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 1.7,
     d: 1.7,
     rate: 38000,
+    g: "pantry",
     solid: [0, 0, 0.7, 0.7],
     p: [["c", "white", 0, 0, 0.7, 0.8, 0.8, 0.04], ["c", "dark", 0, 0, 0, 0.08, 0.08, 0.7], ...chair(0, 0.58, 0, "amb"), ...chair(0, -0.58, 2, "amb")],
   },
@@ -262,18 +286,20 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 1.6,
     d: 0.45,
     rate: 24000,
+    g: "storage",
     solid: [0, 0, 1.6, 0.45],
     p: [
       ["b", "white", 0, 0, 0, 1.6, 0.45, 1.1],
       ["b", "wood", 0, 0, 1.1, 1.6, 0.45, 0.03],
     ],
   },
-  plant: { n: "Planter", w: 0.6, d: 0.6, rate: 6500, solid: [0, 0, 0.5, 0.5], p: plant(0, 0) },
+  plant: { n: "Planter", w: 0.6, d: 0.6, rate: 6500, g: "fitout", solid: [0, 0, 0.5, 0.5], p: plant(0, 0) },
   pglass: {
     n: "Glass partition",
     w: 2.4,
     d: 0.1,
     part: "glass",
+    g: "fitout",
     solid: [0, 0, 2.4, 0.3],
     p: [
       ["b", "glass", 0, 0, 0.06, 2.4, 0.04, 2.5],
@@ -286,15 +312,24 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     w: 2.4,
     d: 0.12,
     part: "solid",
+    g: "fitout",
     solid: [0, 0, 2.4, 0.3],
     p: [["b", "wall", 0, 0, 0, 2.4, 0.12, 2.7]],
   },
 };
 
 export const LIBRARY: Array<FurnitureKind | RoomKind> = [
-  ...(Object.keys(FURNITURE) as FurnitureKind[]),
   ...(Object.keys(ROOMS) as RoomKind[]),
+  ...(Object.keys(FURNITURE) as FurnitureKind[]),
 ];
+
+export function libraryName(kind: FurnitureKind | RoomKind) {
+  return kind in ROOMS ? ROOMS[kind as RoomKind].n : FURNITURE[kind as FurnitureKind].n;
+}
+
+export function libraryGroup(kind: FurnitureKind | RoomKind): LibraryGroup {
+  return kind in ROOMS ? ROOMS[kind as RoomKind].g : FURNITURE[kind as FurnitureKind].g;
+}
 
 export function isRoom(entity: Entity): entity is Entity & { k: RoomKind; w: number; d: number } {
   return entity.k in ROOMS;
