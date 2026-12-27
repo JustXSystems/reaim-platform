@@ -2,7 +2,7 @@ import { FURNITURE, furnitureSpec, isRoom, ROOMS, round1 } from "./catalog";
 import { nameAndFurnish } from "./furnishPlan";
 import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId, rememberIds, resetIds } from "./ids";
-import { architectProgram, type ArchitectProgram } from "./program";
+import { architectProgram, conceptNotes, type ArchitectProgram } from "./program";
 import type { Brief, DoorSide, Entity, FurnitureKind, LayoutDoc, OptionId, RoomKind, WallKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -811,10 +811,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0): 
   program = architectProgram(brief, floor, option);
   plan.aisle = program.aisle;
   plan.benches = program.benches;
-  const notes: string[] = [
-    `${plan.name} strategy. ${topologyNote(floor)}`,
-    `Programmed ${program.seats} seats at ${program.density} m² per person, with ${program.meetings.length} meeting rooms, ${program.cabins} cabins, and ${program.focus} focus rooms.`,
-  ];
+  const notes: string[] = [...conceptNotes(brief, floor, option), topologyNote(floor)];
   const entities =
     floor.topology === "compact"
       ? layoutCompact(brief, option, floor, notes)
@@ -874,7 +871,7 @@ export function layoutFromPlan(brief: Brief, option: OptionId, doc: LayoutDoc, v
   const optionBrief = briefForOption({ ...brief, W: doc.W, D: doc.D });
   const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief, option, variation);
   const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
-  const notes = [source, `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
+  const notes = [source, ...conceptNotes({ ...brief, W: doc.W, D: doc.D }, floor, option), `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
   packLeftovers(furnished.entities, optionBrief, option, floor, notes);
   return {
     W: doc.W,

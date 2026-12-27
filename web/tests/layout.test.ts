@@ -95,6 +95,10 @@ function assertLayout(floor: string, option: OptionId, doc: LayoutDoc, expectedW
   if (!doc.notes.some((note) => note.includes(STRATEGY[option]))) {
     fail(floor, `${STRATEGY[option]} strategy is missing`);
   }
+  const sizeNote = `${expectedW.toFixed(2).replace(/\.00$/, "")} × ${expectedD.toFixed(2).replace(/\.00$/, "")} m`;
+  if (!doc.notes.some((note) => note.includes(sizeNote))) {
+    fail(floor, "concept notes omitted the measured floor size", sizeNote);
+  }
   if (roomsOf(doc).length === 0) fail(floor, "layout has no rooms");
   assertRoomsInside(floor, doc);
   assertRoomsDoNotOverlap(floor, doc);
@@ -281,9 +285,11 @@ describe("layout engine across floor sizes", () => {
     const large = architectProgram(brief(48, 32, 40), { W: 48, D: 32, area: 1536 }, "B");
     if (!large.wc || !large.store || !large.it) fail("48 × 32 m program", "large floor missed occupancy support rooms");
     const generated = generateOptions(brief32, 1);
-    if (!generated.A.notes.some((note) => note.includes("Programmed") && note.includes("m² per person"))) {
+    if (!generated.A.notes.some((note) => note.includes("m² per person"))) {
       fail("32 × 16 m option A", "architect program note was missing");
     }
+    if (generated.A.notes.join(" ") === generated.C.notes.join(" ")) fail("32 × 16 m", "Efficient and Premium concept notes were the same");
+    if (!generated.B.notes.some((note) => note.includes("Zoning:"))) fail("32 × 16 m option B", "zoning rationale missing");
   });
 
   test("23.47 × 14.20 m floor keeps centimetre size and rooms inside the plate", () => {

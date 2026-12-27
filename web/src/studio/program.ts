@@ -123,3 +123,21 @@ export function architectProgram(brief: Brief, floor: FloorMeasure, option: Opti
     benches: option === "A" && floor.area >= 140,
   };
 }
+
+export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId) {
+  const program = architectProgram(brief, floor, option);
+  const size = `${floor.W.toFixed(2).replace(/\.00$/, "")} × ${floor.D.toFixed(2).replace(/\.00$/, "")} m`;
+  const intent =
+    option === "A"
+      ? "Efficient keeps density high with bench neighbourhoods, compact arrival, and fewer enclosed cabins."
+      : option === "C"
+        ? "Premium lowers density for a hospitality arrival, larger lounge, boardroom, and wider aisles."
+        : "Balanced follows the brief with assigned desks, mixed meetings, and focus rooms beside the work floor.";
+  return [
+    `${program.name} concept for a ${size} floor.`,
+    intent,
+    `Program: ${program.seats} seats at ${program.density} m² per person, ${program.meetings.length} meeting rooms, ${program.cabins} cabins, ${program.focus} focus rooms.`,
+    "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
+    `Circulation: a ${program.aisle.toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
+  ];
+}
