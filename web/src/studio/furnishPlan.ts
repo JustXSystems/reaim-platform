@@ -1,6 +1,7 @@
 import { clone, FURNITURE, isRoom, ROOMS } from "./catalog";
 import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
+import { architectFor } from "./architects";
 import { architectProgram } from "./program";
 import type { Brief, Entity, FurnitureKind, OptionId, Rect, RoomKind } from "./types";
 
@@ -22,7 +23,7 @@ function padded(box: Rect, pad: number): Rect {
 
 function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: OptionId = "B", variation = 0) {
   const used = new Set<string>();
-  const flip = variation % 2 === 1;
+  const flip = architectFor(option, variation).reverseBand;
   const assign = (room: Room, kind: RoomKind, name: string) => {
     room.k = kind;
     room.name = name;
@@ -115,7 +116,8 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
 export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: Brief, option: OptionId = "B", variation = 0) {
   const next = clone(entities);
   const rooms = next.filter(isRoom);
-  const flip = variation % 2 === 1;
+  const scheme = architectFor(option, variation);
+  const flip = scheme.reverseBand || scheme.mirror;
   const program = architectProgram(brief, { W, D, area: W * D }, option);
   const furnishedBrief = { ...brief, ws: program.seats, booth: program.booths };
   nameRooms(rooms, W, D, brief, option, variation);
@@ -141,12 +143,12 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
   };
 
   const placeCenter = (room: Room, kind: FurnitureKind, rotation = 0) => {
-    const nudge = flip ? 0.18 : 0;
+    const nudge = (scheme.cluster - 5) * 0.06 + (flip ? 0.18 : 0);
     return tryPlace(kind, room.x + nudge, room.y - nudge, rotation, room) || tryPlace(kind, room.x, room.y, rotation, room);
   };
   const backWall = (room: Room) => {
     const box = rect(room);
-    const shift = flip ? -0.35 : 0.35;
+    const shift = (flip ? -0.35 : 0.35) + (scheme.spineEast ? -0.12 : 0.12);
     if (room.door === "n") return { x: room.x + shift, y: box.y + box.d - 0.45, r: 2 };
     if (room.door === "s") return { x: room.x + shift, y: box.y + 0.45, r: 0 };
     if (room.door === "w") return { x: box.x + box.w - 0.45, y: room.y + shift, r: 1 };
@@ -223,12 +225,12 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       const right = rect(room).x + room.w - 1.1;
       const top = rect(room).y + 1.2;
       const bottom = rect(room).y + room.d - 1.2;
-      const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
-      const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
+      const row = (option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1) + (scheme.cluster - 5) * 0.04;
+      const pitch = (option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5) + (scheme.gap - 1.3) * 0.08;
       const ys = [];
       const xs = [];
-      for (let y = top; y <= bottom; y += row) ys.push(y);
-      for (let x = left; x <= right; x += pitch) xs.push(x);
+      for (let y = top + (scheme.mirror ? 0.15 : 0); y <= bottom; y += row) ys.push(y);
+      for (let x = left + (scheme.spineEast ? 0.18 : 0); x <= right; x += pitch) xs.push(x);
       if (flip) {
         ys.reverse();
         xs.reverse();
@@ -275,13 +277,13 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       name: "Open workspace",
       wall: "open",
     };
-    const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
-    const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
-    const alongX = W >= D;
+    const row = (option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1) + (scheme.cluster - 5) * 0.04;
+    const pitch = (option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5) + (scheme.gap - 1.3) * 0.08;
+    const alongX = scheme.campusSplit === "cross" ? D >= W : W >= D;
     const ys = [];
     const xs = [];
-    for (let y = 1.3; y <= D - 1.3; y += alongX ? row : pitch) ys.push(y);
-    for (let x = 1.2; x <= W - 1.2; x += alongX ? pitch : row) xs.push(x);
+    for (let y = 1.3 + (scheme.mirror ? 0.16 : 0); y <= D - 1.3; y += alongX ? row : pitch) ys.push(y);
+    for (let x = 1.2 + (scheme.spineEast ? 0.14 : 0); x <= W - 1.2; x += alongX ? pitch : row) xs.push(x);
     if (flip) {
       ys.reverse();
       xs.reverse();
