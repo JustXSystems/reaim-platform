@@ -11,6 +11,7 @@
     "test:api": "api\\.venv\\Scripts\\python -m pytest api/tests -q",
     "lint:web": "npm run lint --prefix web",
     "typecheck:web": "npm run typecheck --prefix web",
+    "test:web": "npm test --prefix web",
     "build:web": "npm run build --prefix web"
   }
 }

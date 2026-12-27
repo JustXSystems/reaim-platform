@@ -55,6 +55,9 @@ jobs:
       - name: Typecheck
         working-directory: web
         run: npm run typecheck
+      - name: Layout tests
+        working-directory: web
+        run: npm test
       - name: Build
         working-directory: web
         run: npm run build

@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { isRoom } from "../src/studio/catalog";
+import { hit, inside, rect } from "../src/studio/geometry";
+import { analyzeFloor, generateOptions, generateOptionsFromPlan, hasPlanGeometry } from "../src/studio/layout";
+import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
+
+const OPTIONS: OptionId[] = ["A", "B", "C"];
+const STRATEGY = { A: "Efficient", B: "Balanced", C: "Premium" } as const;
+const TOPOLOGY_NOTE = {
+  compact: "compact mixed plan",
+  wide: "wide-plate plan",
+  deep: "deep-plate plan",
+  square: "square-plate plan",
+  campus: "campus plan",
+} as const;
+
+type FloorCase = {
+  name: string;
+  W: number;
+  D: number;
+  topology: keyof typeof TOPOLOGY_NOTE;
+};
+
+const FLOORS: FloorCase[] = [
+  { name: "compact", W: 12, D: 8, topology: "compact" },
+  { name: "wide", W: 32, D: 16, topology: "wide" },
+  { name: "deep", W: 16, D: 28, topology: "deep" },
+  { name: "square", W: 22, D: 20, topology: "square" },
+  { name: "large", W: 48, D: 32, topology: "campus" },
+];
+
+function brief(W: number, D: number, ws = 40): Brief {
+  return { W, D, ws, meet: 3, cab: 3, booth: 2, budget: 16_000_000 };
+}
+
+function fail(floor: string, rule: string, detail?: string): never {
+  assert.fail(`${floor}: ${rule}${detail ? ` (${detail})` : ""}`);
+}
+
+function floorBox(W: number, D: number): Rect {
+  return { x: 0, y: 0, w: W, d: D };
+}
+
+function roomsOf(doc: LayoutDoc) {
+  return doc.ents.filter(isRoom);
+}
+
+function furnitureOfDoc(doc: LayoutDoc) {
+  return doc.ents.filter((entity) => !isRoom(entity) && entity.k !== "plant");
+}
+
+function assertRoomsInside(floor: string, doc: LayoutDoc) {
+  const box = floorBox(doc.W, doc.D);
+  for (const room of roomsOf(doc)) {
+    if (!inside(rect(room), box, 0.05)) {
+      fail(floor, "room left the floor", `${room.name || room.k} at ${room.x.toFixed(2)},${room.y.toFixed(2)}`);
+    }
+  }
+}
+
+function assertRoomsDoNotOverlap(floor: string, doc: LayoutDoc) {
+  const rooms = roomsOf(doc);
+  for (let i = 0; i < rooms.length; i += 1) {
+    for (let j = i + 1; j < rooms.length; j += 1) {
+      if (hit(rect(rooms[i]), rect(rooms[j]), 0.04)) {
+        fail(floor, "rooms overlap", `${rooms[i].name || rooms[i].k} / ${rooms[j].name || rooms[j].k}`);
+      }
+    }
+  }
+}
+
+function assertFurnitureFits(floor: string, doc: LayoutDoc) {
+  const box = floorBox(doc.W, doc.D);
+  const rooms = roomsOf(doc);
+  for (const item of furnitureOfDoc(doc)) {
+    const itemBox = rect(item);
+    if (!inside(itemBox, box, 0.08)) {
+      fail(floor, "furniture left the floor", `${item.k} at ${item.x.toFixed(2)},${item.y.toFixed(2)}`);
+    }
+    for (const room of rooms) {
+      if (room.wall === "open") continue;
+      if (hit(itemBox, rect(room), 0.08) && !inside(itemBox, rect(room), 0.12)) {
+        fail(floor, "furniture went through a wall", `${item.k} through ${room.name || room.k}`);
+      }
+    }
+  }
+}
+
+function assertLayout(floor: string, option: OptionId, doc: LayoutDoc, expectedW: number, expectedD: number) {
+  if (Math.abs(doc.W - expectedW) > 0.001 || Math.abs(doc.D - expectedD) > 0.001) {
+    fail(floor, "layout size does not match the measured floor", `${doc.W} × ${doc.D}`);
+  }
+  if (!doc.notes.some((note) => note.includes(STRATEGY[option]))) {
+    fail(floor, `${STRATEGY[option]} strategy is missing`);
+  }
+  if (roomsOf(doc).length === 0) fail(floor, "layout has no rooms");
+  assertRoomsInside(floor, doc);
+  assertRoomsDoNotOverlap(floor, doc);
+  assertFurnitureFits(floor, doc);
+}
+
+function convertedPlan(): LayoutDoc {
+  return {
+    W: 24,
+    D: 16,
+    fin: "signature",
+    notes: ["Converted from uploaded floor plan."],
+    ents: [
+      { id: "R1", k: "other", x: 4, y: 3.5, r: 0, w: 6, d: 5, door: "s", wall: "solid", name: "Room 1" },
+      { id: "R2", k: "other", x: 12, y: 3.5, r: 0, w: 7, d: 5, door: "s", wall: "solid", name: "Room 2" },
+      { id: "R3", k: "other", x: 19.5, y: 4, r: 0, w: 6.5, d: 6, door: "w", wall: "glass", name: "Room 3" },
+      { id: "W1", k: "psolid", x: 12, y: 8.2, r: 0, len: 22 },
+    ] as Entity[],
+  };
+}
+
+describe("layout engine across floor sizes", () => {
+  test("compact, wide, deep, square, and large floors choose different topologies", () => {
+    const seen = new Map<string, string>();
+    for (const floor of FLOORS) {
+      const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+      const plan = analyzeFloor(floor.W, floor.D);
+      if (plan.topology !== floor.topology) {
+        fail(label, "wrong topology", `expected ${floor.topology}, got ${plan.topology}`);
+      }
+      const previous = seen.get(plan.topology);
+      if (previous) fail(label, "different sizes produced the same topology", `${previous} and ${label}`);
+      seen.set(plan.topology, label);
+    }
+  });
+
+  for (const floor of FLOORS) {
+    const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+    test(`${label} generates Efficient, Balanced, and Premium layouts inside the floor`, () => {
+      const options = generateOptions(brief(floor.W, floor.D), 1);
+      const topologies = new Set<string>();
+      for (const option of OPTIONS) {
+        const doc = options[option];
+        assertLayout(`${label} option ${option}`, option, doc, floor.W, floor.D);
+        const topology = analyzeFloor(doc.W, doc.D).topology;
+        topologies.add(topology);
+        if (!doc.notes.some((note) => note.includes(TOPOLOGY_NOTE[floor.topology]))) {
+          fail(`${label} option ${option}`, "topology note does not match the floor size", doc.notes[0]);
+        }
+      }
+      if (topologies.size !== 1 || !topologies.has(floor.topology)) {
+        fail(label, "options did not share the floor topology");
+      }
+    });
+  }
+
+  test("23.47 × 14.20 m floor keeps centimetre size and rooms inside the plate", () => {
+    const W = 23.47;
+    const D = 14.2;
+    const label = `${W} × ${D} m centimetre`;
+    const options = generateOptions(brief(W, D), 2);
+    for (const option of OPTIONS) {
+      assertLayout(`${label} option ${option}`, option, options[option], W, D);
+    }
+  });
+
+  test("converted rooms keep uploaded geometry on Efficient, Balanced, and Premium", () => {
+    const source = convertedPlan();
+    const label = `${source.W} × ${source.D} m converted`;
+    assert.equal(hasPlanGeometry(source), true, `${label}: uploaded rooms were not detected`);
+    const options = generateOptionsFromPlan(brief(source.W, source.D), source, 2);
+    const original = source.ents.filter(isRoom);
+    for (const option of OPTIONS) {
+      const doc = options[option];
+      assertLayout(`${label} option ${option}`, option, doc, source.W, source.D);
+      if (!doc.notes.some((note) => note.startsWith("Converted from"))) {
+        fail(`${label} option ${option}`, "converted plan note was dropped");
+      }
+      for (const room of original) {
+        const kept = doc.ents.find((entity) => entity.id === room.id);
+        if (!kept || !isRoom(kept)) fail(`${label} option ${option}`, "uploaded room was dropped", room.id);
+        if (kept.x !== room.x || kept.y !== room.y || kept.w !== room.w || kept.d !== room.d) {
+          fail(`${label} option ${option}`, "uploaded room geometry changed", room.id);
+        }
+      }
+      if (!doc.ents.some((entity) => entity.id === "W1" && entity.k === "psolid")) {
+        fail(`${label} option ${option}`, "uploaded wall was dropped");
+      }
+    }
+  });
+});
