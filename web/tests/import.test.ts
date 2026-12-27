@@ -134,6 +134,28 @@ describe("CAD PDF sheets", () => {
   });
 });
 
+describe("historic scans", () => {
+  test("Chrysler scan becomes shops, lobby, and service rooms instead of wall fragments", async () => {
+    const canvas = await canvasFromImage(join(root, "public/samples/architect/chrysler-first.png"));
+    const crop = guessCropFromCanvas(canvas);
+    assert.ok(crop, "Chrysler produced no crop");
+    const traced = tracePlan(cropCanvas(canvas, crop), 61.21, 61.21 * (crop[3] / crop[2]));
+    const rooms = traced.entities.filter(isRoom);
+    const walls = traced.entities.filter((entity) => entity.k === "psolid" || entity.k === "pglass");
+    assert.ok(rooms.length >= 5, `Chrysler rooms ${rooms.length}`);
+    assert.ok(rooms.filter((room) => Math.min(room.w, room.d) >= 6 && room.w * room.d > 80).length >= 3, `Chrysler shops ${rooms.map((room) => `${room.w}x${room.d}`).join(", ")}`);
+    assert.ok(rooms.some((room) => room.w > 40 && room.d > 18), "Chrysler north shop missing");
+    assert.ok(rooms.some((room) => room.w > 30 && room.d >= 3.5 && room.d <= 8), "Chrysler concourse missing");
+    assert.ok(walls.length < 90, `Chrysler walls ${walls.length} are still fragments`);
+  });
+
+  test("Reliance scan keeps a readable set of offices", async () => {
+    const traced = await traceSample("public/samples/architect/reliance-typical.png", 17.02);
+    assert.ok(traced.rooms >= 8, `Reliance rooms ${traced.rooms}`);
+    assert.ok(traced.walls < 90, `Reliance walls ${traced.walls}`);
+  });
+});
+
 describe("drawing labels", () => {
   test("classifies printed room names from CAD and architect sheets", () => {
     assert.equal(classifyLabel("RECEPTION")?.kind, "reception");

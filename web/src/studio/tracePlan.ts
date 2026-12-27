@@ -1,6 +1,7 @@
 import { clamp } from "./catalog";
 import { nextEntityId } from "./ids";
 import { readImageLabels } from "./planLabels";
+import { looksLikeScan, traceScan } from "./scanPlan";
 import type { DoorSide, Entity, Underlay } from "./types";
 
 type InkMap = { w: number; h: number; O: Uint8Array };
@@ -570,6 +571,20 @@ function traceInterior(canvas: HTMLCanvasElement, W: number, D: number) {
 }
 
 export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
+  if (looksLikeScan(canvas)) {
+    const scanned = traceScan(canvas, W, D);
+    const broadRooms = scanned.entities.filter((entity) => (entity.w || 0) >= 6 && (entity.d || 0) >= 6);
+    if (scanned.rooms >= 4 && broadRooms.length >= 3) {
+      scanned.entities.filter((entity) => entity.w && entity.d).forEach((room, index) => {
+        if (!room.name || room.name === "Room") room.name = `Room ${index + 1}`;
+      });
+      if (scanned.walls >= 8 && scanned.walls < 90) return scanned;
+      const fallback = trace1(canvas, W, D, false);
+      const classicWalls = fallback.entities.filter((entity) => entity.k === "psolid" || entity.k === "pglass");
+      const walls = classicWalls.length >= 8 && classicWalls.length <= 120 ? classicWalls : scanned.entities.filter((entity) => entity.k === "psolid" || entity.k === "pglass");
+      return { entities: [...scanned.entities.filter((entity) => entity.w && entity.d), ...walls], rooms: scanned.rooms, walls: walls.length };
+    }
+  }
   const interior = traceInterior(canvas, W, D);
   const first = trace1(canvas, W, D, false);
   const traced = first.rooms ? first : trace1(canvas, W, D, true);
