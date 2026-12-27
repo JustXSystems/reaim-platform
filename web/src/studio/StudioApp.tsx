@@ -789,6 +789,11 @@ export function StudioApp({
                 setCamera(next);
               }}
             />
+            <p className="studio-note">
+              {view === "3d"
+                ? "Drag to orbit, scroll or pinch to zoom."
+                : "Live preview, not a final photoreal render. Drag to look around, scroll to move."}
+            </p>
           </>
         ) : null}
         {view === "wipe" ? <SliderView state={state} /> : null}
