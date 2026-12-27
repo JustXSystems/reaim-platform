@@ -548,6 +548,20 @@ export function StudioApp({
                   }}
                 />
               </label>
+              <label>
+                Drawn by
+                <input
+                  value={state.meta.by}
+                  maxLength={24}
+                  onChange={(event) => setState((current) => ({ ...current, meta: { ...current.meta, by: event.target.value } }))}
+                  onBlur={() => {
+                    setState((current) => {
+                      persist(current);
+                      return current;
+                    });
+                  }}
+                />
+              </label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 {(
                   [
