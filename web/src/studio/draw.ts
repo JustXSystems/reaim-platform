@@ -115,6 +115,7 @@ export function drawPlan(
   look: Look,
   options: {
     selected?: string | null;
+    extra?: string | null;
     clashes?: string[];
     dimensions?: boolean;
     walk?: WalkResult | false;
@@ -160,7 +161,7 @@ export function drawPlan(
   for (const entity of doc.ents) {
     if (!isRoom(entity)) continue;
     const box = rect(entity);
-    const selected = options.selected === entity.id;
+    const selected = options.selected === entity.id || options.extra === entity.id;
     const bad = clashIds.has(entity.id);
     markup += `<g data-id="${entity.id}"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${ROOMS[entity.k].c}" ${options.walk || options.underlay ? 'fill-opacity=".3"' : ""} ${entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`}/>`;
     if (entity.wall !== "open") {
@@ -201,7 +202,7 @@ export function drawPlan(
     } else {
       markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look, index)}</g>`;
     }
-    if (clashIds.has(entity.id) || options.selected === entity.id) {
+    if (clashIds.has(entity.id) || options.selected === entity.id || options.extra === entity.id) {
       markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" rx=".06" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
     }
     markup += "</g>";

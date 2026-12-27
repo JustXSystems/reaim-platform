@@ -36,6 +36,7 @@ import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
 import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, layoutFromPlan, makeLibraryItem } from "./layout";
+import { swapFurniture } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -87,6 +88,8 @@ export function StudioApp({
   const [rightTab, setRightTab] = useState<"ins" | "ver">("ins");
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [swapPick, setSwapPick] = useState(false);
+  const [swapWith, setSwapWith] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [future, setFuture] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -484,6 +487,27 @@ export function StudioApp({
     nextDoc.ents = nextDoc.ents.filter((item) => item.id !== selected);
     replaceDoc(nextDoc, true);
     setSelected(null);
+  };
+
+  const swapSelected = (otherId?: string) => {
+    const target = otherId || swapWith;
+    if (!selected) return;
+    if (!target || target === selected) {
+      setSwapPick(true);
+      setToast("Click the other furniture to swap with.");
+      return;
+    }
+    const nextDoc = swapFurniture(doc, selected, target);
+    if (!nextDoc) {
+      setToast("Swap works between two furniture items.");
+      setSwapPick(false);
+      setSwapWith(null);
+      return;
+    }
+    replaceDoc(nextDoc, true);
+    setSwapPick(false);
+    setSwapWith(null);
+    setToast("Furniture swapped.");
   };
 
   const duplicateSelected = () => {
@@ -912,11 +936,17 @@ export function StudioApp({
               doc={doc}
               look={state.look}
               selected={selected}
+              extra={swapWith}
+              swapPick={swapPick}
               clashes={stats.X.flatMap((item) => [item[0], item[1]])}
               walk={layers.walk ? stats.W : false}
               dimensions={layers.dim}
               underlay={showUnderlay ? state.under : null}
-              onSelect={setSelected}
+              onSelect={(id) => {
+                setSelected(id);
+                if (!swapPick) setSwapWith(null);
+              }}
+              onSwapPick={(id) => swapSelected(id)}
               onChange={replaceDoc}
               onDropItem={(kind, x, y) => {
                 if ((LIBRARY as string[]).includes(kind)) addFromLibrary(kind as (typeof LIBRARY)[number], x, y);
@@ -995,6 +1025,7 @@ export function StudioApp({
             onChange={updateSelected}
             onRotate={rotateSelected}
             onDuplicate={duplicateSelected}
+            onSwap={() => swapSelected()}
             onDelete={deleteSelected}
           />
         ) : null}

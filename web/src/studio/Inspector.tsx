@@ -8,12 +8,14 @@ export function Inspector({
   onChange,
   onRotate,
   onDuplicate,
+  onSwap,
   onDelete,
 }: {
   entity: Entity;
   onChange: (patch: Partial<Entity>) => void;
   onRotate: () => void;
   onDuplicate: () => void;
+  onSwap?: () => void;
   onDelete: () => void;
 }) {
   const room = isRoom(entity);
@@ -100,6 +102,11 @@ export function Inspector({
       <button type="button" onClick={onDuplicate}>
         Duplicate
       </button>
+      {!room && onSwap ? (
+        <button type="button" onClick={onSwap}>
+          Swap
+        </button>
+      ) : null}
       <button type="button" onClick={onDelete}>
         Delete
       </button>

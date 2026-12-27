@@ -21,6 +21,8 @@ export const PlanCanvas = forwardRef<
     doc: LayoutDoc;
     look: Look;
     selected: string | null;
+    extra?: string | null;
+    swapPick?: boolean;
     clashes: string[];
     walk: WalkResult | false;
     dimensions: boolean;
@@ -28,8 +30,9 @@ export const PlanCanvas = forwardRef<
     onSelect: (id: string | null) => void;
     onChange: (next: LayoutDoc, commit: boolean) => void;
     onDropItem?: (kind: string, x: number, y: number) => void;
+    onSwapPick?: (id: string) => void;
   }
->(function PlanCanvas({ doc, look, selected, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem }, ref) {
+>(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem, onSwapPick }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const viewRef = useRef<ViewBox | null>(null);
@@ -52,12 +55,13 @@ export const PlanCanvas = forwardRef<
     () =>
       drawPlan(shown, look, {
         selected,
+        extra,
         clashes,
         dimensions,
         walk,
         underlay: Boolean(underlay),
       }),
-    [shown, look, selected, clashes, walk, dimensions, underlay],
+    [shown, look, selected, extra, clashes, walk, dimensions, underlay],
   );
 
   const fit = useCallback(() => {
@@ -194,6 +198,11 @@ export const PlanCanvas = forwardRef<
         }
         if (group) {
           const id = group.getAttribute("data-id");
+          if (id && onSwapPick && selected && id !== selected && (swapPick || event.shiftKey)) {
+            onSwapPick(id);
+            drag.current = null;
+            return;
+          }
           onSelect(id);
           const entity = doc.ents.find((item) => item.id === id);
           const kids =
