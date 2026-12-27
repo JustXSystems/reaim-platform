@@ -18,7 +18,7 @@ import {
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, parseCopilot } from "./copilot";
-import { createStudioState, currentDoc, slimState } from "./document";
+import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { ImportDialog } from "./ImportDialog";
@@ -72,6 +72,7 @@ export function StudioApp({
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const planRef = useRef<PlanCanvasHandle>(null);
   const hydrated = useRef(false);
@@ -450,6 +451,9 @@ export function StudioApp({
         <button type="button" onClick={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}>
           Save file
         </button>
+        <button type="button" onClick={() => projectRef.current?.click()}>
+          Open file
+        </button>
         <button type="button" onClick={exportCsv}>
           CSV
         </button>
@@ -479,6 +483,26 @@ export function StudioApp({
         <button type="button" className="studio-go" onClick={generate}>
           Generate layouts
         </button>
+        <input
+          ref={projectRef}
+          type="file"
+          hidden
+          accept=".json,application/json"
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            try {
+              const saved = parseProjectFile(await file.text());
+              const next = createStudioState(project, saved);
+              commit(next);
+              setSelected(null);
+              setToast(`Opened ${next.meta.proj}.`);
+            } catch (error) {
+              setToast(error instanceof Error ? error.message : "This is not a ReAIM project file. Choose a .json file made with Save file.");
+            }
+          }}
+        />
         <input
           ref={fileRef}
           type="file"

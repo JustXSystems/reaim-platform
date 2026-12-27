@@ -1,7 +1,7 @@
-import { clamp, clone, finishFromProject, LIMITS } from "./catalog";
+import { ACCENTS, clamp, clone, finishFromProject, FLOORS, LIGHTS, LIMITS } from "./catalog";
 import { rememberIds } from "./ids";
 import { generateOptions } from "./layout";
-import type { Brief, LayoutDoc, ProjectBriefInput, StudioState } from "./types";
+import type { ApprovalStatus, Brief, FinishId, LayoutDoc, Look, OptionId, ProjectBriefInput, StudioState, Underlay, VersionRecord } from "./types";
 import { studioFloorFromArea } from "@/lib/api";
 
 export function defaultBrief(): Brief {
@@ -62,6 +62,107 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
     ],
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },
     under: null,
+  };
+}
+
+function asOption(value: unknown): OptionId {
+  return value === "A" || value === "C" ? value : "B";
+}
+
+function asFinish(value: unknown): FinishId {
+  return value === "essential" || value === "premium" ? value : "signature";
+}
+
+function cleanDoc(value: unknown): LayoutDoc {
+  const doc = value as Partial<LayoutDoc> | undefined;
+  if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
+  return {
+    W: clamp(Number(doc.W) || 30, 2, 200),
+    D: clamp(Number(doc.D) || 18, 2, 200),
+    ents: doc.ents,
+    fin: asFinish(doc.fin),
+    notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 20) : [],
+  };
+}
+
+export function parseProjectFile(raw: string): Partial<StudioState> {
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  if (parsed.app !== "reaim" || !parsed.opt) {
+    throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
+  }
+  const options = parsed.opt as Record<string, unknown>;
+  const briefIn = (parsed.brief ?? {}) as Partial<Brief>;
+  const lookIn = (parsed.look ?? {}) as Partial<Look>;
+  const statuses: ApprovalStatus[] = ["pending", "approved", "changes"];
+  const versions = (Array.isArray(parsed.vers) ? parsed.vers : []).slice(0, 40).map((item) => {
+    const version = item as Partial<VersionRecord>;
+    return {
+      name: String(version.name || "Version").slice(0, 60),
+      ts: Number(version.ts) || 0,
+      ...(version.sample ? { sample: 1 } : {}),
+      opt: asOption(version.opt),
+      doc: cleanDoc(version.doc),
+      ap: Object.fromEntries(
+        ["Client", "Architect", "Finance"].map((role) => [role, statuses.includes(version.ap?.[role] as ApprovalStatus) ? version.ap?.[role] : "pending"]),
+      ) as Record<string, ApprovalStatus>,
+    };
+  });
+  const underIn = parsed.under as Underlay | null | undefined;
+  const under =
+    underIn &&
+    /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(underIn.src) &&
+    ["W", "D", "x", "y", "w", "h", "op"].every((key) => Number.isFinite(Number(underIn[key as keyof Underlay])))
+      ? {
+          src: underIn.src,
+          name: String(underIn.name || "").slice(0, 120),
+          o: asOption(underIn.o),
+          W: Number(underIn.W),
+          D: Number(underIn.D),
+          x: Number(underIn.x),
+          y: Number(underIn.y),
+          w: Number(underIn.w),
+          h: Number(underIn.h),
+          op: Number(underIn.op),
+        }
+      : null;
+  const rates: Record<string, number> = {};
+  for (const [key, value] of Object.entries((parsed.rates ?? {}) as Record<string, unknown>)) {
+    if (/^\w{1,20}$/.test(key) && Number.isFinite(Number(value))) rates[key] = Math.max(0, Number(value));
+  }
+  return {
+    brief: {
+      W: clamp(Number(briefIn.W) || 30, ...LIMITS.W),
+      D: clamp(Number(briefIn.D) || 18, ...LIMITS.D),
+      ws: clamp(Number(briefIn.ws) || 60, ...LIMITS.ws),
+      meet: clamp(Number(briefIn.meet) || 0, ...LIMITS.meet),
+      cab: clamp(Number(briefIn.cab) || 0, ...LIMITS.cab),
+      booth: clamp(Number(briefIn.booth) || 0, ...LIMITS.booth),
+      budget: clamp(Number(briefIn.budget) || 16_000_000, ...LIMITS.budget),
+    },
+    look: {
+      floor: lookIn.floor && lookIn.floor in FLOORS ? lookIn.floor : "oak",
+      acc: lookIn.acc && lookIn.acc in ACCENTS ? lookIn.acc : "sage",
+      light: lookIn.light && lookIn.light in LIGHTS ? lookIn.light : "neutral",
+    },
+    rates,
+    opt: {
+      A: cleanDoc(options.A),
+      B: cleanDoc(options.B),
+      C: cleanDoc(options.C),
+    },
+    cur: asOption(parsed.cur),
+    vers: versions,
+    chat: Array.isArray(parsed.chat)
+      ? parsed.chat.slice(-40).map((item) => {
+          const message = item as { w?: number; t?: string; s?: string };
+          return { w: message.w ? 1 : 0, t: String(message.t || "").slice(0, 2000), s: message.s ? String(message.s).slice(0, 1000) : undefined };
+        })
+      : [],
+    meta: {
+      proj: String((parsed.meta as { proj?: string } | undefined)?.proj || "Corporate office").slice(0, 40),
+      by: String((parsed.meta as { by?: string } | undefined)?.by || "").slice(0, 24),
+    },
+    under,
   };
 }
 
