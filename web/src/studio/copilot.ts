@@ -68,7 +68,9 @@ export function copilotReply(
 
 export function clampBriefValue(key: keyof typeof LIMITS, value: number) {
   const [min, max] = key === "W" || key === "D" ? FLOOR_LIMITS[key] : LIMITS[key];
-  return clamp(key === "budget" ? value : Math.round(value), min, max);
+  if (key === "budget") return clamp(value, min, max);
+  if (key === "W" || key === "D") return clamp(Math.round(value * 100) / 100, min, max);
+  return clamp(Math.round(value), min, max);
 }
 
 export function knownFinish(value: string): value is FinishId {

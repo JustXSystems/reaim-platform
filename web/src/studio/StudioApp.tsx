@@ -765,7 +765,7 @@ export function StudioApp({
                 ).map(([key, label, range]) => (
                   <label key={key}>
                     {label}
-                    <input type="number" min={range[0]} max={range[1]} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
+                    <input type="number" min={range[0]} max={range[1]} step={key === "W" || key === "D" ? 0.01 : 1} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
                   </label>
                 ))}
               </div>

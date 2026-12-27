@@ -25,7 +25,7 @@ export function StudioWorkspace({
           </p>
           {floor?.clamped ? (
             <p className="mt-1 text-xs text-platinum/50">
-              Layout Studio draws this brief on a {floor.width} × {floor.depth} m floor, the closest size its generator supports.
+              Layout Studio draws this brief on a {floor.width} × {floor.depth} m floor, the closest size within studio limits.
             </p>
           ) : null}
         </div>

@@ -208,8 +208,8 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
   }
   return {
     brief: {
-      W: clamp(Number(briefIn.W) || 30, ...FLOOR_LIMITS.W),
-      D: clamp(Number(briefIn.D) || 18, ...FLOOR_LIMITS.D),
+      W: clamp(Math.round((Number(briefIn.W) || 30) * 100) / 100, ...FLOOR_LIMITS.W),
+      D: clamp(Math.round((Number(briefIn.D) || 18) * 100) / 100, ...FLOOR_LIMITS.D),
       ws: clamp(Number(briefIn.ws) || 60, ...LIMITS.ws),
       meet: clamp(Number(briefIn.meet) || 0, ...LIMITS.meet),
       cab: clamp(Number(briefIn.cab) || 0, ...LIMITS.cab),

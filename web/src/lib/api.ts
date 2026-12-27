@@ -125,15 +125,15 @@ export function studioQuery(project: Project) {
 }
 
 export function studioFloorFromArea(areaSqft: number) {
-  const squareMetres = Math.max(0, areaSqft) * 0.09290304;
+  const squareMetres = Math.max(0.01, areaSqft) * 0.09290304;
   const ratio = 30 / 18;
   const rawWidth = Math.sqrt(squareMetres * ratio);
-  const rawDepth = rawWidth ? squareMetres / rawWidth : 18;
-  const width = Math.min(50, Math.max(18, Math.round(rawWidth)));
-  const depth = Math.min(34, Math.max(14, Math.round(rawDepth)));
+  const rawDepth = squareMetres / rawWidth;
+  const width = Math.min(200, Math.max(6, Math.round(rawWidth * 100) / 100));
+  const depth = Math.min(200, Math.max(5, Math.round(rawDepth * 100) / 100));
   return {
     width,
     depth,
-    clamped: Math.round(rawWidth) !== width || Math.round(rawDepth) !== depth,
+    clamped: Math.abs(rawWidth - width) > 0.05 || Math.abs(rawDepth - depth) > 0.05,
   };
 }
