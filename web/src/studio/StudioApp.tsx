@@ -523,13 +523,13 @@ export function StudioApp({
     setPickingSample(false);
     try {
       const file = await fileFromSample(sample);
-      await openDroppedFile(file);
+      await openDroppedFile(file, sample);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "This sample could not be opened.");
     }
   };
 
-  const openDroppedFile = async (file: File) => {
+  const openDroppedFile = async (file: File, sample?: FloorSample) => {
     if (/\.json$/i.test(file.name) || file.type === "application/json") {
       try {
         const saved = parseProjectFile(await file.text());
@@ -544,8 +544,18 @@ export function StudioApp({
     }
     try {
       const drawing = await readFloorPlan(file);
-      setImporting(drawing);
-      setImportWidth(drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W);
+      const catalogWidth = sample?.widthM && sample.widthM >= 2 ? sample.widthM : undefined;
+      setImporting({
+        ...drawing,
+        suggestedWidth: catalogWidth ?? drawing.suggestedWidth,
+        catalogDepth: sample?.depthM,
+        scaleNote: sample
+          ? sample.scale === "approximate"
+            ? `Catalog start ${sample.widthM.toFixed(2)} × ${sample.depthM.toFixed(2)} m. Confirm the crop and width on this historic sheet.`
+            : `Catalog size ${sample.widthM.toFixed(2)} × ${sample.depthM.toFixed(2)} m.`
+          : undefined,
+      });
+      setImportWidth(catalogWidth ?? (drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W));
     } catch (error) {
       setToast(error instanceof Error ? error.message : "This file could not be opened.");
     }

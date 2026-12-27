@@ -102,6 +102,7 @@ export function ImportDialog({
         <h2 id="import-title">Set the scale</h2>
         <p className="studio-muted">{plan.name}</p>
         <p>Drag the amber corners onto the outside corners of the floor. Then enter its real width.</p>
+        {plan.scaleNote ? <p className="studio-muted">{plan.scaleNote}</p> : null}
         {plan.pages > 1 ? (
           <label>
             PDF page
@@ -120,6 +121,7 @@ export function ImportDialog({
         </label>
         <p>
           Floor depth: <strong>{depth ? `${depth.toFixed(2)} m` : "enter a width"}</strong>
+          {plan.catalogDepth ? ` · catalog ${plan.catalogDepth.toFixed(2)} m` : ""}
         </p>
         <button type="button" onClick={onRotate}>
           Rotate 90°

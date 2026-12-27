@@ -25,6 +25,8 @@ export type ImportedPlan = {
   width: number;
   height: number;
   suggestedWidth?: number;
+  catalogDepth?: number;
+  scaleNote?: string;
   page: number;
   pages: number;
   pdf?: ArrayBuffer;
