@@ -61,9 +61,11 @@ export function SliderView({ state }: { state: StudioState }) {
   const [playing, setPlaying] = useState(false);
   const [shots, setShots] = useState<Record<string, string>>({});
   const stage = useRef<HTMLDivElement>(null);
-  const dragging = useRef<"wipe" | "pan" | null>(null);
+  const dragging = useRef<"wipe" | "pan" | "pinch" | null>(null);
   const handle = useRef(0);
   const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+  const pointers = useRef(new Map<number, [number, number]>());
+  const pinch = useRef(0);
   const playFrame = useRef(0);
   const followed = useRef(state.cur);
 
@@ -193,7 +195,14 @@ export function SliderView({ state }: { state: StudioState }) {
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
     event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
     stopPlay();
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      dragging.current = "pinch";
+      pinch.current = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      return;
+    }
     if (zoom > 1 && !(event.target as HTMLElement).closest(".studio-wipe-handle")) {
       dragging.current = "pan";
       panStart.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
@@ -278,6 +287,15 @@ export function SliderView({ state }: { state: StudioState }) {
         onDragStart={(event) => event.preventDefault()}
         onPointerDown={onPointerDown}
         onPointerMove={(event) => {
+          if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
+          if (dragging.current === "pinch" && pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()];
+            const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+            const box = stage.current?.getBoundingClientRect();
+            if (pinch.current && box) zoomBy(length / pinch.current, (a[0] + b[0]) / 2 - box.left, (a[1] + b[1]) / 2 - box.top);
+            pinch.current = length;
+            return;
+          }
           if (dragging.current === "pan") {
             setPan({
               x: panStart.current.panX + event.clientX - panStart.current.x,
@@ -287,11 +305,15 @@ export function SliderView({ state }: { state: StudioState }) {
           }
           if (dragging.current === "wipe") moveWipe(event.clientX, event.clientY);
         }}
-        onPointerUp={() => {
-          dragging.current = null;
+        onPointerUp={(event) => {
+          pointers.current.delete(event.pointerId);
+          if (pointers.current.size < 2) pinch.current = 0;
+          if (!pointers.current.size) dragging.current = null;
         }}
-        onPointerCancel={() => {
-          dragging.current = null;
+        onPointerCancel={(event) => {
+          pointers.current.delete(event.pointerId);
+          if (pointers.current.size < 2) pinch.current = 0;
+          if (!pointers.current.size) dragging.current = null;
         }}
         onWheel={(event: WheelEvent<HTMLDivElement>) => {
           event.preventDefault();
