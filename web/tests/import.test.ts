@@ -7,6 +7,7 @@ import { canvasFromImage, canvasFromPdf, cropCanvas, croppedCanvas } from "./can
 import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
 import { defaultBrief } from "../src/studio/document";
 import { nameAndFurnish } from "../src/studio/furnishPlan";
+import { generateOptionsFromPlan } from "../src/studio/layout";
 import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readImageSize, readPdfLabels, readPdfSize } from "../src/studio/planLabels";
 import { readDxf } from "../src/studio/importDxf";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
@@ -253,6 +254,35 @@ describe("drawing labels", () => {
     assert.equal(names.includes("Reception"), true);
     assert.equal(names.includes("Meeting"), true);
     assert.equal(names.includes("Open Desks"), true);
+  });
+
+  test("Generate keeps drawing names and still names leftover Room numbers", async () => {
+    const canvas = await canvasFromImage(join(root, "public/samples/cad/cad-compact-suite.png"));
+    const crop = guessCropFromCanvas(canvas);
+    assert.ok(crop, "compact suite produced no crop");
+    const depth = 12 * (crop[3] / crop[2]);
+    const traced = tracePlan(cropCanvas(canvas, crop), 12, depth);
+    const labels = await readImageLabels(join(root, "public/samples/cad/cad-compact-suite.png"));
+    const scale = 12 / Math.max(crop[2], 1);
+    applyPlanLabels(
+      traced.entities,
+      labels,
+      { src: "", name: "compact", o: "B", W: 12, D: depth, x: -crop[0] * scale, y: -crop[1] * scale, w: canvas.width * scale, h: canvas.height * scale, op: 0.3 },
+      canvas.width,
+      canvas.height,
+    );
+    const leftover = traced.entities.find(isRoom);
+    assert.ok(leftover);
+    leftover.name = "Room 9";
+    leftover.k = "other";
+    const options = generateOptionsFromPlan({ ...defaultBrief(), W: 12, D: depth }, { W: 12, D: depth, ents: traced.entities, fin: "signature", notes: ["Converted from compact."] }, 1);
+    for (const option of ["A", "B", "C"] as const) {
+      const names = options[option].ents.filter(isRoom).map((room) => room.name || "");
+      for (const name of ["Meeting", "Cabin 1", "Open Desks", "Cabin 2", "WC"]) {
+        assert.equal(names.includes(name), true, `${option} lost ${name}: ${names.join(", ")}`);
+      }
+      assert.equal(names.includes("Room 9"), false, `${option} left Room 9 unnamed`);
+    }
   });
 });
 

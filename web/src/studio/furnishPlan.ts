@@ -33,6 +33,7 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   for (const room of rooms) {
     if (room.name && !/^Room \d+$/.test(room.name)) used.add(room.id);
   }
+  const drawingRooms = rooms.filter((room) => used.has(room.id)).map((room) => ({ id: room.id, k: room.k, name: room.name, wall: room.wall }));
   const unused = () => rooms.filter((room) => !used.has(room.id));
   const bySide = (left: Room, right: Room) => (flip ? right.x - left.x : left.x - right.x);
   const canMeet = (room: Room) => room.w >= 3.4 && room.d >= 3.1 && area(room) >= 10;
@@ -113,6 +114,13 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
       store += 1;
       assign(room, "other", store === 1 ? "Store" : `Store ${store}`);
     }
+  }
+  for (const kept of drawingRooms) {
+    const room = rooms.find((item) => item.id === kept.id);
+    if (!room) continue;
+    room.k = kept.k;
+    room.name = kept.name;
+    room.wall = kept.wall;
   }
 }
 
