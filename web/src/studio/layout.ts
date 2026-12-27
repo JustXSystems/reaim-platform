@@ -1,5 +1,5 @@
 import { ROOMS, round1 } from "./catalog";
-import { nextEntityId } from "./ids";
+import { nextEntityId, resetIds } from "./ids";
 import type { Brief, Entity, LayoutDoc, OptionId } from "./types";
 
 function add(
@@ -135,6 +135,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId): LayoutDoc {
 }
 
 export function generateOptions(brief: Brief) {
+  resetIds(1);
   return {
     A: layoutFromBrief(brief, "A"),
     B: layoutFromBrief(brief, "B"),
