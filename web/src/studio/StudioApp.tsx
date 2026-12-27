@@ -23,6 +23,8 @@ import { libraryIcon, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { readFloorPlan, type ImportedPlan } from "./importPlan";
 import { convertUnderlay, inkBounds } from "./tracePlan";
+import { inside, rect } from "./geometry";
+import { nextEntityId } from "./ids";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas } from "./PlanCanvas";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -32,6 +34,7 @@ import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { SliderView } from "./SliderView";
 import "./studio.css";
+import { useStudioKeys } from "./useStudioKeys";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
 const apiViews: ViewId[] = ["sheet", "plan", "3d", "render", "boq", "compare", "wipe"];
@@ -331,6 +334,44 @@ export function StudioApp({
     replaceDoc(nextDoc, true);
     setSelected(null);
   };
+
+  const duplicateSelected = () => {
+    if (!selected) return;
+    const nextDoc = clone(doc);
+    const entity = nextDoc.ents.find((item) => item.id === selected);
+    if (!entity) return;
+    const kids = isRoom(entity) ? nextDoc.ents.filter((item) => !isRoom(item) && inside(rect(item), rect(entity), 0.1)) : [];
+    const box = rect(entity);
+    const dx = box.x + box.w * 2 <= nextDoc.W ? box.w : -box.w;
+    const copies = [entity, ...kids].map((item) => ({ ...clone(item), id: nextEntityId(), x: item.x + dx }));
+    nextDoc.ents.push(...copies);
+    replaceDoc(nextDoc, true);
+    setSelected(copies[0].id);
+  };
+
+  const nudgeSelected = (dx: number, dy: number) => {
+    if (!selected) return;
+    const nextDoc = clone(doc);
+    const entity = nextDoc.ents.find((item) => item.id === selected);
+    if (!entity) return;
+    const kids = isRoom(entity) ? nextDoc.ents.filter((item) => !isRoom(item) && inside(rect(item), rect(entity), 0.1)) : [];
+    for (const item of [entity, ...kids]) {
+      item.x = Math.round((item.x + dx) * 100) / 100;
+      item.y = Math.round((item.y + dy) * 100) / 100;
+    }
+    replaceDoc(nextDoc, true);
+  };
+
+  useStudioKeys({
+    enabled: view === "plan" && Boolean(selected),
+    onUndo: undo,
+    onRedo: redo,
+    onDuplicate: duplicateSelected,
+    onRotate: rotateSelected,
+    onDelete: deleteSelected,
+    onDeselect: () => setSelected(null),
+    onNudge: nudgeSelected,
+  });
 
   const saveVersion = (name: string, ts: number) => {
     const next = clone(state);
@@ -677,7 +718,13 @@ export function StudioApp({
           </div>
         ) : null}
         {selectedEntity && view === "plan" ? (
-          <Inspector entity={selectedEntity} onChange={updateSelected} onRotate={rotateSelected} onDelete={deleteSelected} />
+          <Inspector
+            entity={selectedEntity}
+            onChange={updateSelected}
+            onRotate={rotateSelected}
+            onDuplicate={duplicateSelected}
+            onDelete={deleteSelected}
+          />
         ) : null}
         {importing ? (
           <div className="studio-import">
