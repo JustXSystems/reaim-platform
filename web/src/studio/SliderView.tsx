@@ -16,6 +16,8 @@ const LAYERS: Array<{ id: WipeLayer; name: string }> = [
   { id: "render", name: "Render" },
   { id: "orig", name: "Imported drawing" },
 ];
+const FOUR: WipeLayer[] = ["sheet", "plan", "3d", "render"];
+const FOUR_NAMES = ["Blueprint", "2D", "3D", "Render"];
 
 function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, shot: string | null) {
   const doc = state.opt[option];
@@ -32,12 +34,21 @@ function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, sho
   return `<svg viewBox="-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}" aria-label="Option ${option}">${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
 }
 
+function bandClip(index: number, positions: number[], vertical: boolean) {
+  const edges = [0, ...positions, 100];
+  const start = edges[index];
+  const end = edges[index + 1];
+  return vertical ? `inset(${start}% 0 ${100 - end}% 0)` : `inset(0 ${100 - end}% 0 ${start}%)`;
+}
+
 export function SliderView({ state }: { state: StudioState }) {
   const [left, setLeft] = useState<OptionId>("A");
   const [right, setRight] = useState<OptionId>("B");
   const [leftLayer, setLeftLayer] = useState<WipeLayer>("plan");
   const [rightLayer, setRightLayer] = useState<WipeLayer>("plan");
   const [split, setSplit] = useState(50);
+  const [four, setFour] = useState(false);
+  const [fourSplits, setFourSplits] = useState([25, 50, 75]);
   const [vertical, setVertical] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -45,6 +56,7 @@ export function SliderView({ state }: { state: StudioState }) {
   const [shots, setShots] = useState<Record<string, string>>({});
   const stage = useRef<HTMLDivElement>(null);
   const dragging = useRef<"wipe" | "pan" | null>(null);
+  const handle = useRef(0);
   const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const playFrame = useRef(0);
 
@@ -58,10 +70,15 @@ export function SliderView({ state }: { state: StudioState }) {
       if (layer !== "3d" && layer !== "render") return;
       next[`${layer}-${option}`] = captureTopView(state.opt[option], state.look, layer, width, height);
     };
-    capture(leftLayer, left);
-    capture(rightLayer, right);
+    if (four) {
+      capture("3d", state.cur);
+      capture("render", state.cur);
+    } else {
+      capture(leftLayer, left);
+      capture(rightLayer, right);
+    }
     setShots(next);
-  }, [left, leftLayer, right, rightLayer, state.look, state.opt]);
+  }, [four, left, leftLayer, right, rightLayer, state.cur, state.look, state.opt]);
 
   useEffect(() => () => cancelAnimationFrame(playFrame.current), []);
 
@@ -109,6 +126,7 @@ export function SliderView({ state }: { state: StudioState }) {
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setSplit(50);
+    setFourSplits([25, 50, 75]);
   };
 
   const swap = () => {
@@ -119,11 +137,29 @@ export function SliderView({ state }: { state: StudioState }) {
     setRightLayer(leftLayer);
   };
 
+  const positions = four ? fourSplits : [split];
+  const bands = four
+    ? FOUR.map((layer) => ({ layer, option: state.cur }))
+    : [
+        { layer: leftLayer, option: left },
+        { layer: rightLayer, option: right },
+      ];
+
   const moveWipe = (clientX: number, clientY: number) => {
     const box = stage.current?.getBoundingClientRect();
     if (!box) return;
     const value = vertical ? ((clientY - box.top) / Math.max(box.height, 1)) * 100 : ((clientX - box.left) / Math.max(box.width, 1)) * 100;
-    setSplit(clamp(value, 0, 100));
+    if (!four) {
+      setSplit(clamp(value, 0, 100));
+      return;
+    }
+    setFourSplits((current) => {
+      const next = [...current];
+      const min = handle.current === 0 ? 0 : next[handle.current - 1];
+      const max = handle.current === next.length - 1 ? 100 : next[handle.current + 1];
+      next[handle.current] = clamp(value, min, max);
+      return next;
+    });
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -134,67 +170,84 @@ export function SliderView({ state }: { state: StudioState }) {
       panStart.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
       return;
     }
+    const box = stage.current?.getBoundingClientRect();
+    if (box && four) {
+      const value = vertical ? ((event.clientY - box.top) / Math.max(box.height, 1)) * 100 : ((event.clientX - box.left) / Math.max(box.width, 1)) * 100;
+      handle.current = fourSplits.reduce((best, item, index) => (Math.abs(item - value) < Math.abs(fourSplits[best] - value) ? index : best), 0);
+    } else {
+      handle.current = 0;
+    }
     dragging.current = "wipe";
     moveWipe(event.clientX, event.clientY);
   };
 
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
   const layers = LAYERS.filter((item) => item.id !== "orig" || state.under);
-  const clip = vertical ? `inset(0 0 ${100 - split}% 0)` : `inset(0 ${100 - split}% 0 0)`;
 
   return (
     <div className={`studio-wipe${vertical ? " vertical" : ""}`}>
       <div className="studio-wipe-picks">
-        <label>
-          Left view
-          <select aria-label={vertical ? "Top side view" : "Left side view"} value={leftLayer} onChange={(event) => setLeftLayer(event.target.value as WipeLayer)}>
-            {layers.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {vertical ? "Top" : "Left"}
-          <select value={left} onChange={(event) => setLeft(event.target.value as OptionId)} disabled={leftLayer === "orig"}>
-            {(["A", "B", "C"] as OptionId[]).map((option) => (
-              <option key={option} value={option}>
-                {option} · {OPTIONS[option]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Right view
-          <select aria-label={vertical ? "Bottom side view" : "Right side view"} value={rightLayer} onChange={(event) => setRightLayer(event.target.value as WipeLayer)}>
-            {layers.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {vertical ? "Bottom" : "Right"}
-          <select value={right} onChange={(event) => setRight(event.target.value as OptionId)} disabled={rightLayer === "orig"}>
-            {(["A", "B", "C"] as OptionId[]).map((option) => (
-              <option key={option} value={option}>
-                {option} · {OPTIONS[option]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Slider
-          <input type="range" min={0} max={100} value={split} onChange={(event) => setSplit(Number(event.target.value))} />
-        </label>
+        {four ? null : (
+          <>
+            <label>
+              Left view
+              <select aria-label={vertical ? "Top side view" : "Left side view"} value={leftLayer} onChange={(event) => setLeftLayer(event.target.value as WipeLayer)}>
+                {layers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {vertical ? "Top" : "Left"}
+              <select value={left} onChange={(event) => setLeft(event.target.value as OptionId)} disabled={leftLayer === "orig"}>
+                {(["A", "B", "C"] as OptionId[]).map((option) => (
+                  <option key={option} value={option}>
+                    {option} · {OPTIONS[option]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Right view
+              <select aria-label={vertical ? "Bottom side view" : "Right side view"} value={rightLayer} onChange={(event) => setRightLayer(event.target.value as WipeLayer)}>
+                {layers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {vertical ? "Bottom" : "Right"}
+              <select value={right} onChange={(event) => setRight(event.target.value as OptionId)} disabled={rightLayer === "orig"}>
+                {(["A", "B", "C"] as OptionId[]).map((option) => (
+                  <option key={option} value={option}>
+                    {option} · {OPTIONS[option]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Slider
+              <input type="range" min={0} max={100} value={split} onChange={(event) => setSplit(Number(event.target.value))} />
+            </label>
+          </>
+        )}
         <div className="studio-wipe-tools">
-          <button type="button" onClick={play}>
-            {playing ? "Stop" : vertical ? "Play top to bottom" : "Play left to right"}
-          </button>
-          <button type="button" onClick={swap}>
-            Swap sides
+          {four ? null : (
+            <>
+              <button type="button" onClick={play}>
+                {playing ? "Stop" : vertical ? "Play top to bottom" : "Play left to right"}
+              </button>
+              <button type="button" onClick={swap}>
+                Swap sides
+              </button>
+            </>
+          )}
+          <button type="button" aria-pressed={four} onClick={() => setFour((current) => !current)}>
+            All four
           </button>
           <button type="button" aria-pressed={vertical} onClick={() => setVertical((current) => !current)}>
             {vertical ? "Slide left to right" : "Slide top to bottom"}
@@ -236,30 +289,63 @@ export function SliderView({ state }: { state: StudioState }) {
           zoomBy(Math.exp(-event.deltaY * 0.0015), box ? event.clientX - box.left : undefined, box ? event.clientY - box.top : undefined);
         }}
       >
-        <div className="studio-wipe-layer">
-          <div className="studio-wipe-inner" style={{ transform }} dangerouslySetInnerHTML={{ __html: layerMarkup(rightLayer, right, state, shots[`${rightLayer}-${right}`] ?? null) }} />
-        </div>
-        <div className="studio-wipe-layer" style={{ clipPath: clip }}>
-          <div className="studio-wipe-inner" style={{ transform }} dangerouslySetInnerHTML={{ __html: layerMarkup(leftLayer, left, state, shots[`${leftLayer}-${left}`] ?? null) }} />
-        </div>
-        <div
-          className="studio-wipe-handle"
-          style={vertical ? { top: `${split}%` } : { left: `${split}%` }}
-          role="slider"
-          tabIndex={0}
-          aria-label="Comparison slider"
-          aria-orientation={vertical ? "vertical" : "horizontal"}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(split)}
-          onKeyDown={(event) => {
-            const step = event.shiftKey ? 10 : 2;
-            if (!vertical && event.key === "ArrowLeft") setSplit((value) => clamp(value - step, 0, 100));
-            if (!vertical && event.key === "ArrowRight") setSplit((value) => clamp(value + step, 0, 100));
-            if (vertical && event.key === "ArrowUp") setSplit((value) => clamp(value - step, 0, 100));
-            if (vertical && event.key === "ArrowDown") setSplit((value) => clamp(value + step, 0, 100));
-          }}
-        />
+        {[...bands].reverse().map((band, reverseIndex) => {
+          const index = bands.length - 1 - reverseIndex;
+          return (
+            <div key={`${band.layer}-${band.option}-${index}`} className="studio-wipe-layer" style={{ clipPath: bandClip(index, positions, vertical) }}>
+              <div
+                className="studio-wipe-inner"
+                style={{ transform }}
+                dangerouslySetInnerHTML={{ __html: layerMarkup(band.layer, band.option, state, shots[`${band.layer}-${band.option}`] ?? null) }}
+              />
+            </div>
+          );
+        })}
+        {positions.map((value, index) => (
+          <div
+            key={`handle-${index}`}
+            className="studio-wipe-handle"
+            style={vertical ? { top: `${value}%` } : { left: `${value}%` }}
+            role="slider"
+            tabIndex={0}
+            aria-label={four ? `Slider between ${FOUR_NAMES[index]} and ${FOUR_NAMES[index + 1]}` : "Comparison slider"}
+            aria-orientation={vertical ? "vertical" : "horizontal"}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(value)}
+            onKeyDown={(event) => {
+              const step = event.shiftKey ? 10 : 2;
+              const delta =
+                (!vertical && event.key === "ArrowLeft") || (vertical && event.key === "ArrowUp")
+                  ? -step
+                  : (!vertical && event.key === "ArrowRight") || (vertical && event.key === "ArrowDown")
+                    ? step
+                    : 0;
+              if (!delta) return;
+              if (!four) setSplit((current) => clamp(current + delta, 0, 100));
+              else {
+                setFourSplits((current) => {
+                  const next = [...current];
+                  const min = index === 0 ? 0 : next[index - 1];
+                  const max = index === next.length - 1 ? 100 : next[index + 1];
+                  next[index] = clamp(next[index] + delta, min, max);
+                  return next;
+                });
+              }
+            }}
+          />
+        ))}
+        {four
+          ? FOUR_NAMES.map((name, index) => {
+              const edges = [0, ...fourSplits, 100];
+              const mid = (edges[index] + edges[index + 1]) / 2;
+              return (
+                <div key={name} className="studio-wipe-label" style={vertical ? { top: `${mid}%` } : { left: `${mid}%` }}>
+                  {name}
+                </div>
+              );
+            })
+          : null}
       </div>
     </div>
   );

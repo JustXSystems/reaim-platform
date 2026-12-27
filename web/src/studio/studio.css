@@ -255,6 +255,8 @@
 .studio-wipe.vertical .studio-wipe-handle { top: auto; bottom: auto; left: 0; right: 0; width: auto; height: 44px; margin: -22px 0 0; cursor: ns-resize; }
 .studio-wipe.vertical .studio-wipe-handle::before { left: 0; right: 0; width: auto; top: 21px; bottom: auto; height: 3px; }
 .studio-wipe.vertical .studio-wipe-handle::after { left: 50%; top: 2px; margin: 0 0 0 -20px; }
+.studio-wipe-label { position: absolute; bottom: 12px; transform: translateX(-50%); background: #101722e6; color: #fff; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 7px; pointer-events: none; z-index: 2; }
+.studio-wipe.vertical .studio-wipe-label { left: 50%; bottom: auto; transform: translate(-50%, -50%); }
 .studio-export { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-menu { position: relative; }
 .studio-menu > div {
