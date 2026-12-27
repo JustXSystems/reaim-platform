@@ -551,14 +551,15 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
   const entities: Entity[] = [];
   const { quiet, meet, amenity } = zoneDepths(floor);
   const cabins = cabinRooms();
-  const northRooms = plan.wrapRooms ? fillBandProgram([...supportRooms(floor)], floor.W) : quietRooms(floor);
+  const sideSpan = floor.D - quiet - meet - amenity;
+  const wrapCabins = plan.wrapRooms && cabins.length > 0 && sideSpan >= cabins.length * 2.9;
+  const northRooms = wrapCabins ? fillBandProgram([...supportRooms(floor)], floor.W) : quietRooms(floor);
   const placedTop = placeBand(entities, ordered(northRooms), 0, quiet / 2, floor.W, quiet, true, "s", option, floor.W, floor.D);
   if (placedTop < northRooms.length) notes.push(`Only ${placedTop} quiet or support rooms fit along the ${round1(floor.W)} m wall.`);
   const meetY = floor.D - amenity - meet / 2;
   const y0 = floor.D - amenity;
   const side = round2(Math.min(5.2, Math.max(3.2, floor.W * 0.16)));
   const wrapEast = plan.spineEast;
-  const wrapCabins = plan.wrapRooms && cabins.length > 0;
   const meetOrigin = wrapCabins && !wrapEast ? side : 0;
   const meetSpan = wrapCabins ? floor.W - side : floor.W;
   const placedMeet = placeBand(entities, meetingBand(), meetOrigin, meetY, meetSpan, meet, true, "n", option, floor.W, floor.D);
@@ -569,9 +570,9 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
   placeBand(entities, amenityRooms(floor.W), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   packDesks(
     entities,
-    (plan.wrapRooms && cabins.length && !wrapEast ? side : 0) + 0.4,
+    (wrapCabins && !wrapEast ? side : 0) + 0.4,
     quiet + 0.9,
-    floor.W - (plan.wrapRooms && cabins.length && wrapEast ? side : 0) - 0.4,
+    floor.W - (wrapCabins && wrapEast ? side : 0) - 0.4,
     floor.D - amenity - meet - 0.9,
     seatTarget(),
     option,

@@ -292,6 +292,15 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("wide Balanced and Premium plates keep the programmed cabins", () => {
+    const options = generateOptions(brief(32, 16, 40), 1);
+    for (const option of ["B", "C"] as OptionId[]) {
+      const cabins = roomsOf(options[option]).filter((room) => room.k === "cabin").length;
+      const program = architectProgram(brief(32, 16, 40), { W: 32, D: 16, area: 512 }, option);
+      if (cabins < program.cabins) fail(`32 × 16 m option ${option}`, "wide plate dropped programmed cabins", `${cabins} of ${program.cabins}`);
+    }
+  });
+
   test("studio save keeps the full architect note set", () => {
     const generated = generateOptions(brief(48, 32, 40), 1).B;
     const saved = sanitizeDoc({
