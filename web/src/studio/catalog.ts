@@ -3,8 +3,8 @@ import type { AccentId, Entity, FinishId, FloorId, FurnitureKind, LightId, RoomK
 export type Part = [string, string, number, number, number, number, number, number, number?];
 
 export const LIMITS = {
-  W: [18, 50] as const,
-  D: [14, 34] as const,
+  W: [6, 200] as const,
+  D: [5, 200] as const,
   ws: [4, 300] as const,
   meet: [0, 8] as const,
   cab: [0, 8] as const,
@@ -18,8 +18,11 @@ export const FLOOR_LIMITS = {
 };
 
 export function generateBlockReason(width: number, depth: number) {
-  if (width < LIMITS.W[0] || width > LIMITS.W[1] || depth < LIMITS.D[0] || depth > LIMITS.D[1]) {
-    return `Automatic layouts need a floor of 18 to 50 m by 14 to 34 m. This one is ${round1(width)} × ${round1(depth)} m, so place rooms and furniture from the Library instead.`;
+  if (width < LIMITS.W[0] || depth < LIMITS.D[0]) {
+    return `Automatic layouts need a floor of at least 6 × 5 m. This one is ${round1(width)} × ${round1(depth)} m, so place rooms and furniture from the Library instead.`;
+  }
+  if (width > FLOOR_LIMITS.W[1] || depth > FLOOR_LIMITS.D[1]) {
+    return `Automatic layouts support floors up to 200 × 200 m. This one is ${round1(width)} × ${round1(depth)} m.`;
   }
   return null;
 }
