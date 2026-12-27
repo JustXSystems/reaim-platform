@@ -458,6 +458,55 @@ export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
   return second.rooms || second.walls > first.walls ? second : first;
 }
 
+function guessFromCanvas(canvas: HTMLCanvasElement) {
+  const ink = inkMap(canvas);
+  const span = Math.max(ink.w, ink.h);
+  const unit = span / 2400;
+  const join = span * 0.012;
+  const horizontal = strokes(ink, false, 45 * unit, Math.max(8, 34 * unit)).filter((stroke) => stroke.c0 > ink.h * 0.025 && stroke.c0 < ink.h * 0.975);
+  const vertical = strokes(ink, true, 45 * unit, Math.max(8, 34 * unit)).filter((stroke) => stroke.c0 > ink.w * 0.025 && stroke.c0 < ink.w * 0.975);
+  const thin = Math.max(3.2, 4.5 * unit);
+  const pick = (horiz: WallStroke[], vert: WallStroke[]) => {
+    let best: [number, number, number, number] | null = null;
+    let bestLength = 0;
+    for (const group of groups(horiz, vert, 16 * unit, 95 * unit)) {
+      const length = group.reduce((sum, stroke) => sum + stroke.b - stroke.a, 0);
+      const wallsH = group.filter((stroke) => stroke.h);
+      const wallsV = group.filter((stroke) => !stroke.h);
+      if (length <= bestLength || wallsH.length < 2 || wallsV.length < 2) continue;
+      const edge = (list: typeof wallsH, sign: number) => {
+        const wall = list.reduce((current, stroke) => (sign * stroke.c < sign * current.c ? stroke : current));
+        return wall.c - (sign * wall.t) / 2;
+      };
+      const x0 = edge(wallsV, 1);
+      const x1 = edge(wallsV, -1);
+      const y0 = edge(wallsH, 1);
+      const y1 = edge(wallsH, -1);
+      if ((x1 - x0) * (y1 - y0) > ink.w * ink.h * 0.08) {
+        bestLength = length;
+        best = [x0, y0, x1 - x0, y1 - y0];
+      }
+    }
+    return best;
+  };
+  const horizWalls = wallsFrom(horizontal, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
+  const vertWalls = wallsFrom(vertical, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
+  return pick(horizWalls.W, vertWalls.W) || pick(mergeW(horizWalls.T, join, 2), mergeW(vertWalls.T, join, 2));
+}
+
+export async function guessFloorCrop(src: string, width: number, height: number) {
+  try {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = blank(width, height);
+    canvas.getContext("2d")!.drawImage(image, 0, 0, width, height);
+    return guessFromCanvas(canvas) ?? (await inkBounds(src, width, height));
+  } catch {
+    return inkBounds(src, width, height);
+  }
+}
+
 export async function inkBounds(src: string, width: number, height: number) {
   const image = new Image();
   image.src = src;

@@ -29,7 +29,7 @@ import { ImportDialog } from "./ImportDialog";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
 import { nameAndFurnish } from "./furnishPlan";
-import { convertUnderlay, inkBounds } from "./tracePlan";
+import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
@@ -909,7 +909,7 @@ export function StudioApp({
             onPage={(page) => {
               if (!importing.pdf) return;
               void renderPdfPage(importing.pdf, page).then(async (rendered) => {
-                const crop = await inkBounds(rendered.src, rendered.width, rendered.height);
+                const crop = await guessFloorCrop(rendered.src, rendered.width, rendered.height);
                 setImporting({
                   ...importing,
                   src: rendered.src,

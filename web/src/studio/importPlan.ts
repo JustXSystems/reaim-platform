@@ -1,5 +1,21 @@
 import { readDxf } from "./importDxf";
-import { inkBounds } from "./tracePlan";
+import { guessFloorCrop } from "./tracePlan";
+
+const MAX_RASTER = 2400;
+
+function fitSize(width: number, height: number) {
+  const scale = Math.min(1, MAX_RASTER / Math.max(width, height, 1));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
+}
+
+function rasterize(source: CanvasImageSource, width: number, height: number) {
+  const size = fitSize(width, height);
+  const canvas = window.document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  canvas.getContext("2d")!.drawImage(source, 0, 0, size.width, size.height);
+  return { src: canvas.toDataURL("image/jpeg", 0.85), width: canvas.width, height: canvas.height };
+}
 
 export type CropBox = [number, number, number, number];
 
@@ -16,7 +32,7 @@ export type ImportedPlan = {
 };
 
 async function withCrop(plan: Omit<ImportedPlan, "crop">): Promise<ImportedPlan> {
-  const crop = await inkBounds(plan.src, plan.width, plan.height);
+  const crop = await guessFloorCrop(plan.src, plan.width, plan.height);
   return { ...plan, crop: [crop[0], crop[1], crop[2], crop[3]] };
 }
 
@@ -25,7 +41,9 @@ export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
   pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
   const document = await pdfjs.getDocument({ data: pdf.slice(0) }).promise;
   const page = await document.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: 1.4 });
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(1.4, MAX_RASTER / Math.max(base.width, base.height, 1));
+  const viewport = page.getViewport({ scale });
   const canvas = window.document.createElement("canvas");
   canvas.width = viewport.width;
   canvas.height = viewport.height;
@@ -61,11 +79,12 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   if (/\.(dwg|rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DXF or PDF, then import that.");
   if (/\.dxf$/.test(name)) {
     const drawing = readDxf(await file.text());
+    const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
     return withCrop({
       name: file.name,
-      src: drawing.canvas.toDataURL("image/jpeg", 0.85),
-      width: drawing.canvas.width,
-      height: drawing.canvas.height,
+      src: raster.src,
+      width: raster.width,
+      height: raster.height,
       suggestedWidth: drawing.widthMetres,
       page: 1,
       pages: 1,
@@ -85,15 +104,13 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
     });
   }
   const bitmap = await createImageBitmap(file);
-  const canvas = window.document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  const raster = rasterize(bitmap, bitmap.width, bitmap.height);
+  bitmap.close();
   return withCrop({
     name: file.name,
-    src: canvas.toDataURL("image/jpeg", 0.85),
-    width: canvas.width,
-    height: canvas.height,
+    src: raster.src,
+    width: raster.width,
+    height: raster.height,
     page: 1,
     pages: 1,
   });
