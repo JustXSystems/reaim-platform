@@ -348,16 +348,35 @@ function quietRooms(floor: Floor): BandRoom[] {
 }
 
 function zoneDepths(floor: Floor) {
-  const quiet = Math.min(plan.option === "C" ? 5.2 : 4.8, Math.max(3.2, floor.D * 0.2));
-  const meet = Math.min(plan.option === "C" ? 5.4 : 4.8, Math.max(3.1, floor.D * 0.19));
-  const amenity = Math.min(plan.option === "C" ? 5.2 : 4.6, Math.max(3.1, floor.D * (plan.option === "C" ? 0.22 : 0.18)));
+  const hasBoard = program.meetings.some((room) => room.k === "board");
+  const meetMin = hasBoard ? (plan.option === "C" ? 4.6 : 4.2) : 3.6;
+  const quietMin = 3.2;
+  const amenityMin = plan.option === "C" ? 3.4 : 3.2;
+  let quiet = Math.min(plan.option === "C" ? 5.2 : 4.8, Math.max(quietMin, floor.D * 0.2));
+  let meet = Math.min(plan.option === "C" ? 5.6 : 5.0, Math.max(meetMin, floor.D * 0.22));
+  let amenity = Math.min(plan.option === "C" ? 5.2 : 4.6, Math.max(amenityMin, floor.D * (plan.option === "C" ? 0.22 : 0.18)));
+  const openNeed = 4.2;
   const open = floor.D - quiet - meet - amenity;
-  if (open >= 4.2) return { quiet: round2(quiet), meet: round2(meet), amenity: round2(amenity) };
-  const scale = Math.max(0.7, (floor.D - 4.2) / (quiet + meet + amenity));
+  if (open >= openNeed) return { quiet: round2(quiet), meet: round2(meet), amenity: round2(amenity) };
+  let deficit = openNeed - open;
+  const shrink = (value: number, min: number) => {
+    const give = Math.min(deficit, Math.max(0, value - min));
+    deficit -= give;
+    return value - give;
+  };
+  quiet = shrink(quiet, quietMin);
+  amenity = shrink(amenity, amenityMin);
+  meet = shrink(meet, meetMin);
+  if (deficit > 0) {
+    const scale = Math.max(0.82, (floor.D - 3.6) / (quiet + meet + amenity));
+    quiet *= scale;
+    meet *= scale;
+    amenity *= scale;
+  }
   return {
-    quiet: round2(Math.max(2.8, quiet * scale)),
-    meet: round2(Math.max(2.8, meet * scale)),
-    amenity: round2(Math.max(2.8, amenity * scale)),
+    quiet: round2(Math.max(2.8, quiet)),
+    meet: round2(Math.max(meetMin, meet)),
+    amenity: round2(Math.max(2.8, amenity)),
   };
 }
 
@@ -428,7 +447,7 @@ function packDesks(
   const aisle = plan.aisle;
   const openW = x1 - x0;
   const openD = y1 - y0;
-  if (split && openW >= 14 && openD >= 4.2 && want > 0) {
+  if (split && openW >= 14 && openD >= 3.2 && want > 0) {
     const spine = Math.max(1.5, aisle);
     const mid = (x0 + x1) / 2;
     const left = packDesks(entities, x0, y0, mid - spine / 2, y1, Math.ceil(want / 2), option, notes, W, D, false);
@@ -533,9 +552,9 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
   packDesks(
     entities,
     (plan.wrapRooms && cabins.length && !wrapEast ? side : 0) + 0.4,
-    quiet + 1.2,
+    quiet + 0.9,
     floor.W - (plan.wrapRooms && cabins.length && wrapEast ? side : 0) - 0.4,
-    floor.D - amenity - meet - 1.2,
+    floor.D - amenity - meet - 0.9,
     seatTarget(),
     option,
     notes,

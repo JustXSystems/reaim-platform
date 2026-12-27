@@ -289,6 +289,26 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("meeting and board rooms keep a furniture-ready depth", () => {
+    for (const floor of FLOORS.filter((item) => item.topology !== "compact")) {
+      const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+      const options = generateOptions(brief(floor.W, floor.D), 1);
+      for (const option of OPTIONS) {
+        const rooms = roomsOf(options[option]);
+        for (const room of rooms.filter((item) => item.k === "meeting")) {
+          if (Math.min(room.w, room.d) < 3.6) {
+            fail(`${label} option ${option}`, "meeting room was too shallow for furniture", `${room.name} ${room.w.toFixed(2)}×${room.d.toFixed(2)}`);
+          }
+        }
+        for (const room of rooms.filter((item) => item.k === "board")) {
+          if (Math.min(room.w, room.d) < 4.2) {
+            fail(`${label} option ${option}`, "boardroom was too shallow for furniture", `${room.name} ${room.w.toFixed(2)}×${room.d.toFixed(2)}`);
+          }
+        }
+      }
+    }
+  });
+
   test("compact floors shrink the architect program to rooms the plate can hold", () => {
     const floor = { W: 12, D: 8, area: 96 };
     const compactBrief = brief(12, 8, 24);
