@@ -154,6 +154,10 @@
 
 .studio-muted { color: #a9b7c5; font-size: 13px; }
 .studio-metric { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.studio-tools { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; z-index: 3; }
+.studio-tools button, .studio-tools input { min-height: 32px; padding: 0 10px; border: 1px solid #304052; border-radius: 5px; background: #101722ee; color: #f3f6f9; }
+.studio-tools button[aria-pressed="true"] { background: #e8a44e; border-color: #e8a44e; color: #101722; font-weight: 600; }
+.studio-tools label { display: flex; align-items: center; gap: 6px; color: #f3f6f9; font-size: 12px; background: #101722ee; padding: 0 8px; border-radius: 5px; }
 .studio-import { position: absolute; inset: 12px; background: #101722f2; color: #fff; padding: 16px; border-radius: 8px; display: grid; gap: 10px; z-index: 4; }
 .studio-inspector { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: #101722ee; color: #f3f6f9; padding: 10px; border-radius: 8px; z-index: 3; }
 .studio-inspector label { display: grid; gap: 4px; font-size: 12px; color: #a9b7c5; }

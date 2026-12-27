@@ -26,7 +26,8 @@ import { convertUnderlay, inkBounds } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
-import { PlanCanvas } from "./PlanCanvas";
+import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
+import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg } from "./sheet";
@@ -70,7 +71,9 @@ export function StudioApp({
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const planRef = useRef<PlanCanvasHandle>(null);
   const hydrated = useRef(false);
+  const [layers, setLayers] = useState({ dim: true, walk: false });
 
   const doc = currentDoc(state);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
@@ -633,16 +636,35 @@ export function StudioApp({
       <main className="studio-stage">
         {view === "sheet" ? <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} /> : null}
         {view === "plan" ? (
-          <PlanCanvas
-            doc={doc}
-            look={state.look}
-            selected={selected}
-            clashes={stats.X.flatMap((item) => [item[0], item[1]])}
-            walk={false}
-            underlay={state.under}
-            onSelect={setSelected}
-            onChange={replaceDoc}
-          />
+          <>
+            <PlanCanvas
+              ref={planRef}
+              doc={doc}
+              look={state.look}
+              selected={selected}
+              clashes={stats.X.flatMap((item) => [item[0], item[1]])}
+              walk={layers.walk ? stats.W : false}
+              dimensions={layers.dim}
+              underlay={state.under}
+              onSelect={setSelected}
+              onChange={replaceDoc}
+            />
+            <PlanTools
+              walk={layers.walk}
+              dimensions={layers.dim}
+              underlay={state.under ? state.under.op : null}
+              onWalk={() => setLayers((current) => ({ ...current, walk: !current.walk }))}
+              onDimensions={() => setLayers((current) => ({ ...current, dim: !current.dim }))}
+              onZoomIn={() => planRef.current?.zoomIn()}
+              onZoomOut={() => planRef.current?.zoomOut()}
+              onFit={() => planRef.current?.fit()}
+              onUnderlay={(value) => {
+                if (!state.under) return;
+                commit({ ...state, under: { ...state.under, op: value } });
+              }}
+              onRemove={() => commit({ ...state, under: null })}
+            />
+          </>
         ) : null}
         {view === "3d" || view === "render" ? <SceneView doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} canvasRef={canvasRef} /> : null}
         {view === "wipe" ? <SliderView state={state} /> : null}

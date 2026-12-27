@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { clone, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
 import { inside, rect } from "./geometry";
@@ -8,27 +8,30 @@ import type { LayoutDoc, Look, WalkResult } from "./types";
 
 type ViewBox = { x: number; y: number; w: number; h: number; k: number };
 
-export function PlanCanvas({
-  doc,
-  look,
-  selected,
-  clashes,
-  walk,
-  underlay,
-  onSelect,
-  onChange,
-}: {
-  doc: LayoutDoc;
-  look: Look;
-  selected: string | null;
-  clashes: string[];
-  walk: WalkResult | false;
-  underlay?: { src: string; x: number; y: number; w: number; h: number; op: number } | null;
-  onSelect: (id: string | null) => void;
-  onChange: (next: LayoutDoc, commit: boolean) => void;
-}) {
+export type PlanCanvasHandle = {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fit: () => void;
+};
+
+export const PlanCanvas = forwardRef<
+  PlanCanvasHandle,
+  {
+    doc: LayoutDoc;
+    look: Look;
+    selected: string | null;
+    clashes: string[];
+    walk: WalkResult | false;
+    dimensions: boolean;
+    underlay?: { src: string; x: number; y: number; w: number; h: number; op: number } | null;
+    onSelect: (id: string | null) => void;
+    onChange: (next: LayoutDoc, commit: boolean) => void;
+  }
+>(function PlanCanvas({ doc, look, selected, clashes, walk, dimensions, underlay, onSelect, onChange }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
+  const viewRef = useRef<ViewBox | null>(null);
+  viewRef.current = view;
   const drag = useRef<{
     type: "pan" | "move" | "size";
     x: number;
@@ -43,34 +46,63 @@ export function PlanCanvas({
       drawPlan(doc, look, {
         selected,
         clashes,
-        dimensions: true,
+        dimensions,
         walk,
         underlay: Boolean(underlay),
       }),
-    [doc, look, selected, clashes, walk, underlay],
+    [doc, look, selected, clashes, walk, dimensions, underlay],
+  );
+
+  const fit = useCallback(() => {
+    const node = svgRef.current;
+    if (!node) return;
+    const box = node.getBoundingClientRect();
+    const width = doc.W + 4.8;
+    const height = doc.D + 6.2;
+    const scale = Math.max(width / box.width, height / box.height) || 0.05;
+    setView({
+      k: scale,
+      x: doc.W / 2 - (box.width * scale) / 2,
+      y: doc.D / 2 - 0.1 - (box.height * scale) / 2,
+      w: box.width * scale,
+      h: box.height * scale,
+    });
+  }, [doc.D, doc.W]);
+
+  const zoom = useCallback((factor: number) => {
+    const current = viewRef.current;
+    if (!current) return;
+    const nextScale = Math.min(0.2, Math.max(0.006, current.k * factor));
+    const scale = nextScale / current.k;
+    const cx = current.x + current.w / 2;
+    const cy = current.y + current.h / 2;
+    setView({
+      k: nextScale,
+      w: current.w * scale,
+      h: current.h * scale,
+      x: cx - (cx - current.x) * scale,
+      y: cy - (cy - current.y) * scale,
+    });
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      zoomIn: () => zoom(0.8),
+      zoomOut: () => zoom(1.25),
+      fit,
+    }),
+    [fit, zoom],
   );
 
   useEffect(() => {
     const node = svgRef.current;
     if (!node) return;
-    const fit = () => {
-      const box = node.getBoundingClientRect();
-      const width = doc.W + 4.8;
-      const height = doc.D + 6.2;
-      const scale = Math.max(width / box.width, height / box.height) || 0.05;
-      setView({
-        k: scale,
-        x: doc.W / 2 - (box.width * scale) / 2,
-        y: doc.D / 2 - 0.1 - (box.height * scale) / 2,
-        w: box.width * scale,
-        h: box.height * scale,
-      });
-    };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [doc.W, doc.D]);
+  }, [fit]);
 
   const point = (event: PointerEvent<SVGSVGElement> | WheelEvent<SVGSVGElement>) => {
     const node = svgRef.current;
@@ -172,4 +204,4 @@ export function PlanCanvas({
       <g dangerouslySetInnerHTML={{ __html: markup }} />
     </svg>
   );
-}
+});
