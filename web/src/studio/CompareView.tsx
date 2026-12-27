@@ -1,5 +1,6 @@
 "use client";
 
+import { schemeFromNotes } from "./architects";
 import { FINISHES, formatInr, OPTIONS } from "./catalog";
 import { thumbnailSvg } from "./draw";
 import type { Look, Metrics, OptionId, StudioState } from "./types";
@@ -37,6 +38,7 @@ export function CompareView({
               <h2>
                 {option} · {OPTIONS[option]}
               </h2>
+              <p className="studio-muted">{schemeFromNotes(state.opt[option].notes) || OPTIONS[option]}</p>
               <p className="studio-muted">{FINISHES[state.opt[option].fin].n} finish</p>
               {ROWS.map(([name, read, format]) => {
                 const value = read(stats);

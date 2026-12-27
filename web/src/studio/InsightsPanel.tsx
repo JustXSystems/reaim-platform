@@ -105,6 +105,7 @@ export function InsightsPanel({
         <p className="studio-muted">No overlaps.{stats.ws ? " Every workstation can reach the exit." : ""}</p>
       )}
       <p className="studio-muted">Design concept</p>
+      {notes[0]?.startsWith("Architect scheme:") ? <p>{notes[0]}</p> : null}
       {notes.map((note) => (
         <p key={note} className="studio-muted">
           {note}

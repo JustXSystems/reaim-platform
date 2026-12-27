@@ -33,6 +33,7 @@ import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
+import { schemeFromNotes } from "./architects";
 import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, layoutFromPlan, makeLibraryItem } from "./layout";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
@@ -221,10 +222,11 @@ export function StudioApp({
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
+    const schemes = (["A", "B", "C"] as OptionId[]).map((option) => schemeFromNotes(next.opt[option].notes) || OPTIONS[option]);
     setToast(
       hasPlanGeometry(doc)
-        ? "Efficient, Balanced, and Premium options were rebuilt inside the uploaded floor plan."
-        : "Efficient, Balanced, and Premium layouts are ready.",
+        ? `${schemes.join(" · ")} were rebuilt inside the uploaded floor plan.`
+        : `${schemes.join(" · ")} are ready.`,
     );
   };
 
@@ -851,7 +853,10 @@ export function StudioApp({
               <button type="button" className="studio-go" onClick={generate}>
                 Generate layouts
               </button>
-              <p className="studio-muted">Each Generate click rebuilds three architect concepts from this floor: A Efficient uses bench neighbourhoods and compact arrival, B Balanced keeps the brief with mixed meetings, and C Premium opens a hospitality arrival with more lounge and boardroom space.</p>
+              <p className="studio-muted">
+                Each Generate click draws three new architect schemes. Current floor: {schemeFromNotes(doc.notes) || "awaiting the first scheme"}.
+                A Efficient uses bench neighbourhoods, B Balanced keeps the brief, and C Premium opens a hospitality arrival.
+              </p>
             </>
           ) : null}
           {leftTab === "lib" ? (
@@ -1067,6 +1072,9 @@ export function StudioApp({
               <strong>
                 {option} · {OPTIONS[option]}
               </strong>
+              <div className="studio-muted">
+                {schemeFromNotes(state.opt[option].notes) || OPTIONS[option]}
+              </div>
               <div className="studio-muted">
                 {allStats[option].ws} seats · {formatInr(allStats[option].Q.total)} · {allStats[option].score.toFixed(1)}
               </div>
