@@ -66,8 +66,8 @@ function strategyFor(option: OptionId, floor: Floor, variation: number): Strateg
       gap: 1.05,
       benches: floor.area >= 160,
       extraMeet: 0,
-      wrapRooms: flip && wideLike,
-      spineEast: (floor.topology === "deep" || floor.topology === "square" || floor.topology === "wide") && flip,
+      wrapRooms: false,
+      spineEast: floor.topology === "deep" && flip,
       loungeShare: 0.2,
       fillCollab: false,
       area: floor.area,
@@ -85,7 +85,7 @@ function strategyFor(option: OptionId, floor: Floor, variation: number): Strateg
       benches: false,
       extraMeet: 1,
       wrapRooms: wideLike,
-      spineEast: floor.topology === "deep" ? !flip : (floor.topology === "square" || floor.topology === "wide") && flip,
+      spineEast: floor.topology === "deep" ? !flip : wideLike && flip,
       loungeShare: 0.32,
       fillCollab: true,
       area: floor.area,
@@ -385,6 +385,13 @@ function packBenches(
         if (seats < want && tryAdd(entities, "bench", x, y + 1.6, 0, W, D)) seats += 4;
       }
     }
+    if (!seats && y1 - y0 >= 2.2) {
+      const y = (y0 + y1) / 2;
+      for (const x of scanValues(x0 + 2.9, x1 - 3, pitch)) {
+        if (seats >= want) break;
+        if (tryAdd(entities, "bench", x, y, 0, W, D)) seats += 4;
+      }
+    }
   } else {
     for (const x of scanValues(x0 + 0.9, x1 - pair - 0.3, pair + aisle)) {
       if (seats >= want) break;
@@ -392,6 +399,13 @@ function packBenches(
         if (seats >= want) break;
         if (tryAdd(entities, "bench", x, y, 1, W, D)) seats += 4;
         if (seats < want && tryAdd(entities, "bench", x + 1.6, y, 3, W, D)) seats += 4;
+      }
+    }
+    if (!seats && x1 - x0 >= 2.2) {
+      const x = (x0 + x1) / 2;
+      for (const y of scanValues(y0 + 2.9, y1 - 3, pitch)) {
+        if (seats >= want) break;
+        if (tryAdd(entities, "bench", x, y, 1, W, D)) seats += 4;
       }
     }
   }
@@ -793,6 +807,13 @@ export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0): 
           : floor.topology === "campus"
             ? layoutCampus(brief, option, floor, notes)
             : layoutWide(brief, option, floor, notes);
+  notes.push(
+    option === "A"
+      ? "Efficient concept: bench neighbourhoods, compact arrival, and fewer enclosed cabins."
+      : option === "C"
+        ? "Premium concept: hospitality arrival, larger lounge, boardroom, and wider aisles."
+        : "Balanced concept: assigned desks, mixed meetings, and focus rooms around the brief.",
+  );
   packLeftovers(entities, brief, option, floor, notes);
   return {
     W: brief.W,

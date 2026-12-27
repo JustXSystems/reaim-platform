@@ -209,6 +209,26 @@ describe("layout engine across floor sizes", () => {
     if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
   });
 
+  test("Efficient, Balanced, and Premium read as different workplace concepts", () => {
+    const label = "32 × 16 m wide";
+    const options = generateOptions(brief(32, 16, 40), 0);
+    const benches = (doc: LayoutDoc) => doc.ents.filter((entity) => entity.k === "bench").length;
+    const cabins = (doc: LayoutDoc) => roomsOf(doc).filter((room) => room.k === "cabin").length;
+    const areaOf = (doc: LayoutDoc, kind: string) =>
+      roomsOf(doc)
+        .filter((room) => room.k === kind)
+        .reduce((sum, room) => sum + room.w * room.d, 0);
+    if (benches(options.A) === 0) fail(label, "Efficient did not use bench neighbourhoods");
+    if (benches(options.C) > 0) fail(label, "Premium used dense bench seating");
+    if (cabins(options.A) > cabins(options.B)) fail(label, "Efficient enclosed more cabins than Balanced");
+    if (!roomsOf(options.C).some((room) => room.k === "board")) fail(label, "Premium missed the boardroom");
+    if (areaOf(options.C, "lounge") + areaOf(options.C, "reception") <= areaOf(options.A, "lounge") + areaOf(options.A, "reception")) {
+      fail(label, "Premium arrival was not larger than Efficient");
+    }
+    if (!options.A.notes.some((note) => note.includes("Efficient concept"))) fail(label, "Efficient concept note missing");
+    if (!options.C.notes.some((note) => note.includes("Premium concept"))) fail(label, "Premium concept note missing");
+  });
+
   test("typical floors keep reception at entry and meetings closer to arrival than cabins", () => {
     for (const floor of FLOORS.filter((item) => item.topology !== "compact")) {
       const label = `${floor.W} × ${floor.D} m ${floor.name}`;

@@ -825,7 +825,7 @@ export function StudioApp({
               <button type="button" className="studio-go" onClick={generate}>
                 Generate layouts
               </button>
-              <p className="studio-muted">Each Generate click rebuilds three plans from this floor: A Efficient packs more seats, B Balanced matches the brief, and C Premium gives more meeting and lounge space.</p>
+              <p className="studio-muted">Each Generate click rebuilds three architect concepts from this floor: A Efficient uses bench neighbourhoods and compact arrival, B Balanced keeps the brief with mixed meetings, and C Premium opens a hospitality arrival with more lounge and boardroom space.</p>
             </>
           ) : null}
           {leftTab === "lib" ? (
