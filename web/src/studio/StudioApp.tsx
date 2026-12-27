@@ -26,8 +26,10 @@ import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
+import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
+import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
@@ -80,6 +82,7 @@ export function StudioApp({
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState<ImportedPlan | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
+  const [pickingSample, setPickingSample] = useState(false);
   const [dropOver, setDropOver] = useState(false);
   const dropDepth = useRef(0);
   const generateSerial = useRef(0);
@@ -516,6 +519,16 @@ export function StudioApp({
     onNudge: nudgeSelected,
   });
 
+  const openSample = async (sample: FloorSample) => {
+    setPickingSample(false);
+    try {
+      const file = await fileFromSample(sample);
+      await openDroppedFile(file);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "This sample could not be opened.");
+    }
+  };
+
   const openDroppedFile = async (file: File) => {
     if (/\.json$/i.test(file.name) || file.type === "application/json") {
       try {
@@ -648,6 +661,9 @@ export function StudioApp({
         </button>
         <button type="button" onClick={() => fileRef.current?.click()}>
           Import plan
+        </button>
+        <button type="button" onClick={() => setPickingSample(true)}>
+          Sample plans
         </button>
         {showUnderlay ? (
           <button type="button" onClick={() => void convertCurrent()}>
@@ -932,6 +948,7 @@ export function StudioApp({
             onDelete={deleteSelected}
           />
         ) : null}
+        {pickingSample ? <SampleGallery onPick={(sample) => void openSample(sample)} onCancel={() => setPickingSample(false)} /> : null}
         {importing ? (
           <ImportDialog
             plan={importing}
