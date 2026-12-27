@@ -83,6 +83,7 @@ export function StudioApp({
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const [dropOver, setDropOver] = useState(false);
   const dropDepth = useRef(0);
+  const generateSerial = useRef(0);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
@@ -206,15 +207,21 @@ export function StudioApp({
       return;
     }
     const brief = { ...state.brief, W: width, D: depth };
+    generateSerial.current += 1;
+    const variation = generateSerial.current;
     const next = {
       ...state,
       brief,
-      opt: hasPlanGeometry(doc) ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }) : generateOptions(brief),
+      opt: hasPlanGeometry(doc) ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation) : generateOptions(brief, variation),
     };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
-    setToast(hasPlanGeometry(doc) ? "Three options were furnished inside the uploaded floor plan." : "Three layout options are ready.");
+    setToast(
+      hasPlanGeometry(doc)
+        ? "Efficient, Balanced, and Premium options were rebuilt inside the uploaded floor plan."
+        : "Efficient, Balanced, and Premium layouts are ready.",
+    );
   };
 
   const placeUnderlay = (convert: boolean) => {
@@ -816,7 +823,7 @@ export function StudioApp({
               <button type="button" className="studio-go" onClick={generate}>
                 Generate layouts
               </button>
-              <p className="studio-muted">A adds 10% more seats for growth. B matches your project. C uses 20% fewer, with more room and premium finishes.</p>
+              <p className="studio-muted">Each Generate click rebuilds three plans from this floor: A Efficient packs more seats, B Balanced matches the brief, and C Premium gives more meeting and lounge space.</p>
             </>
           ) : null}
           {leftTab === "lib" ? (

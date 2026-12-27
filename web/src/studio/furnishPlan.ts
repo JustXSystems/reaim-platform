@@ -1,7 +1,7 @@
 import { clone, FURNITURE, isRoom, ROOMS } from "./catalog";
 import { hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
-import type { Brief, Entity, FurnitureKind, Rect, RoomKind } from "./types";
+import type { Brief, Entity, FurnitureKind, OptionId, Rect, RoomKind } from "./types";
 
 type Room = Entity & { k: RoomKind; w: number; d: number };
 
@@ -19,7 +19,7 @@ function padded(box: Rect, pad: number): Rect {
   return { x: box.x + pad, y: box.y + pad, w: box.w - pad * 2, d: box.d - pad * 2 };
 }
 
-function nameRooms(rooms: Room[], W: number, D: number, brief: Brief) {
+function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: OptionId = "B") {
   const used = new Set<string>();
   const assign = (room: Room, kind: RoomKind, name: string) => {
     room.k = kind;
@@ -31,22 +31,26 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief) {
 
   let meetings = 0;
   let cabins = 0;
+  const meetNeed = brief.meet + (option === "C" ? 1 : 0);
+  const cabinNeed = option === "A" ? Math.max(0, brief.cab - 1) : brief.cab;
   const top = rooms.filter((room) => room.y < D * 0.42).sort((left, right) => left.x - right.x);
   for (const room of top) {
-    if (meetings < brief.meet && room.w >= 3.4 && area(room) >= 10) {
+    if (meetings < meetNeed && room.w >= 3.4 && area(room) >= 10) {
       meetings += 1;
-      assign(room, "meeting", `Meeting ${meetings}`);
-    } else if (cabins < brief.cab && room.w >= 2.2 && area(room) >= 7) {
+      assign(room, meetings === 1 && option === "C" && area(room) >= 18 ? "board" : "meeting", meetings === 1 && option === "C" && area(room) >= 18 ? "Boardroom" : `Meeting ${meetings}`);
+    } else if (cabins < cabinNeed && room.w >= 2.2 && area(room) >= 7) {
       cabins += 1;
       assign(room, "cabin", `Cabin ${cabins}`);
     }
   }
 
   for (const room of unused().sort((left, right) => area(right) - area(left))) {
-    if (meetings < brief.meet && area(room) >= 12 && Math.min(room.w, room.d) >= 3.2) {
+    if (meetings < meetNeed && area(room) >= 12 && Math.min(room.w, room.d) >= 3.2) {
       meetings += 1;
       assign(room, "meeting", `Meeting ${meetings}`);
-    } else if (cabins < brief.cab && area(room) >= 8 && area(room) <= 22) {
+    } else if (option === "C" && area(room) >= 8 && area(room) <= 16) {
+      assign(room, "focus", "Focus room");
+    } else if (cabins < cabinNeed && area(room) >= 8 && area(room) <= 22) {
       cabins += 1;
       assign(room, "cabin", `Cabin ${cabins}`);
     }
@@ -76,10 +80,10 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief) {
   }
 }
 
-export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: Brief) {
+export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: Brief, option: OptionId = "B") {
   const next = clone(entities);
   const rooms = next.filter(isRoom);
-  nameRooms(rooms, W, D, brief);
+  nameRooms(rooms, W, D, brief, option);
 
   const furniture = next.filter((entity) => !isRoom(entity));
   const occupied = furniture.map((entity) => rect(entity));
@@ -128,12 +132,22 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       const right = rect(room).x + room.w - 1.1;
       const top = rect(room).y + 1.2;
       const bottom = rect(room).y + room.d - 1.2;
-      for (let y = top; y <= bottom && desks < brief.ws; y += 2.1) {
-        for (let x = left; x <= right && desks < brief.ws; x += 1.5) {
-          const rotation = Math.round((y - top) / 2.1) % 2 === 0 ? 2 : 0;
+      const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
+      const pitch = option === "C" ? 1.7 : option === "A" ? 1.4 : 1.5;
+      if (option === "A") {
+        for (let y = top; y <= bottom && desks + 4 <= brief.ws; y += 3.3) {
+          for (let x = left + 1.6; x <= right - 1.6 && desks + 4 <= brief.ws; x += 5.8) {
+            if (tryPlace("bench", x, y, 0, room)) desks += 4;
+          }
+        }
+      }
+      for (let y = top; y <= bottom && desks < brief.ws; y += row) {
+        for (let x = left; x <= right && desks < brief.ws; x += pitch) {
+          const rotation = Math.round((y - top) / row) % 2 === 0 ? 2 : 0;
           if (tryPlace("desk", x, y, rotation, room)) desks += 1;
         }
       }
+      if (option !== "A") tryPlace(option === "C" ? "huddle" : "high", room.x, room.y, 0, room);
       if (booths < brief.booth) {
         if (tryPlace("booth", rect(room).x + 0.8, rect(room).y + room.d - 0.8, 0, room)) booths += 1;
       }
@@ -152,8 +166,10 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       name: "Open workspace",
       wall: "open",
     };
-    for (let y = 5.2; y <= D - 5.2 && desks < brief.ws; y += 2.1) {
-      for (let x = 1.4; x <= W - 1.4 && desks < brief.ws; x += 1.5) {
+    const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
+    const pitch = option === "C" ? 1.7 : option === "A" ? 1.4 : 1.5;
+    for (let y = 5.2; y <= D - 5.2 && desks < brief.ws; y += row) {
+      for (let x = 1.4; x <= W - 1.4 && desks < brief.ws; x += pitch) {
         const insideRoom = rooms.some((room) => {
           const box = rect(room);
           return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && room.wall !== "open";
