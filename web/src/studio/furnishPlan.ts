@@ -1,5 +1,5 @@
 import { clone, FURNITURE, isRoom, ROOMS } from "./catalog";
-import { hit, inside, rect } from "./geometry";
+import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
 import type { Brief, Entity, FurnitureKind, OptionId, Rect, RoomKind } from "./types";
 
@@ -93,6 +93,12 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
     const box = itemBox(kind, x, y, rotation);
     if (!inside(box, padded(rect(room), 0.12), 0.02)) return false;
     if (occupied.some((other) => hit(box, other, 0.08))) return false;
+    if (room.wall !== "open") {
+      const door = doorAt(room);
+      if (Math.hypot(x - door.x, y - door.y) < 0.85) return false;
+    }
+    if (furniture.some((entity) => (entity.k === "psolid" || entity.k === "pglass") && hit(box, rect(entity), 0.06))) return false;
+    if (rooms.some((item) => item.id !== room.id && item.wall !== "open" && hit(box, rect(item), 0.04))) return false;
     const entity: Entity = { id: nextEntityId(), k: kind, x: round2(x), y: round2(y), r: rotation };
     placed.push(entity);
     occupied.push(box);
@@ -100,40 +106,76 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
   };
 
   const placeCenter = (room: Room, kind: FurnitureKind, rotation = 0) => tryPlace(kind, room.x, room.y, rotation, room);
+  const backWall = (room: Room) => {
+    const box = rect(room);
+    if (room.door === "n") return { x: room.x, y: box.y + box.d - 0.45, r: 2 };
+    if (room.door === "s") return { x: room.x, y: box.y + 0.45, r: 0 };
+    if (room.door === "w") return { x: box.x + box.w - 0.45, y: room.y, r: 1 };
+    return { x: box.x + 0.45, y: room.y, r: 3 };
+  };
 
-  let desks = next.filter((entity) => entity.k === "desk").length;
+  let desks = next.filter((entity) => entity.k === "desk").length + next.filter((entity) => entity.k === "bench").length * 4;
   let booths = next.filter((entity) => entity.k === "booth").length;
 
   for (const room of rooms) {
-    if (room.k === "meeting") {
-      if (!placeCenter(room, room.w >= 3.8 && room.d >= 2.8 ? "meet8" : "meet4")) placeCenter(room, "meet4");
-      tryPlace("plant", room.x - room.w / 2 + 0.45, room.y - room.d / 2 + 0.45, 0, room);
+    const short = Math.min(room.w, room.d);
+    const long = Math.max(room.w, room.d);
+    if (room.k === "meeting" || room.k === "board") {
+      const table = room.k === "board" || (long >= 4.6 && short >= 3.4) ? "meet8" : short >= 2.6 ? "meet4" : "huddle";
+      if (!placeCenter(room, table) && !placeCenter(room, "meet4")) placeCenter(room, "huddle");
+      const wall = backWall(room);
+      if (long >= 3.4) tryPlace("display", wall.x, wall.y, wall.r, room);
+      if (long >= 4.2) tryPlace("wboard", room.x + (room.w > room.d ? room.w / 2 - 0.2 : 0), room.y + (room.d >= room.w ? room.d / 2 - 0.2 : 0), room.w >= room.d ? 1 : 0, room);
+      if (option !== "A" && short >= 3.6) tryPlace("plant", room.x - room.w / 2 + 0.45, room.y - room.d / 2 + 0.45, 0, room);
     } else if (room.k === "cabin") {
-      if (!placeCenter(room, "exec")) tryPlace("exec", room.x, room.y + 0.1, 0, room);
-      tryPlace("plant", room.x + room.w / 2 - 0.45, room.y - room.d / 2 + 0.45, 0, room);
+      if (short >= 2.6 && !placeCenter(room, "exec")) tryPlace("exec", room.x, room.y + 0.1, 0, room);
+      else placeCenter(room, "desk");
+      if (room.d >= 3.3 && room.w >= 3.1) tryPlace("credenza", room.x, rect(room).y + 0.4, 0, room);
+      if (option !== "A") tryPlace("plant", room.x + room.w / 2 - 0.45, room.y - room.d / 2 + 0.45, 0, room);
     } else if (room.k === "pantry") {
       tryPlace("counter", room.x, room.y + room.d / 2 - 0.5, 0, room);
-      const tables = room.w > 5 ? 2 : 1;
-      for (let index = 0; index < tables; index += 1) {
-        tryPlace("cafe", room.x - room.w / 2 + ((index + 0.5) * room.w) / tables, room.y - 0.2, 0, room);
+      if (room.w >= 3.6) tryPlace("fridge", rect(room).x + 0.5, room.y + room.d / 2 - 0.5, 0, room);
+      if (room.w >= 4.2) tryPlace("water", rect(room).x + room.w - 0.4, room.y + room.d / 2 - 0.45, 0, room);
+      if (room.w >= 5.6 && room.d >= 4) tryPlace("island", room.x, room.y, 0, room);
+      if (area(room) >= 22) tryPlace("dining", room.x, room.y - 0.2, 0, room);
+      else {
+        const tables = room.w > 5 ? 2 : 1;
+        for (let index = 0; index < tables; index += 1) {
+          tryPlace("cafe", room.x - room.w / 2 + ((index + 0.5) * room.w) / tables, room.y - 0.15, 0, room);
+        }
       }
     } else if (room.k === "reception") {
-      tryPlace("recep", room.x, room.y - 0.2, 0, room);
-      if (room.w > 6) tryPlace("sofa", room.x - room.w / 2 + 1.2, room.y + room.d / 2 - 1.1, 1, room);
+      tryPlace("recep", room.x, room.y - 0.15, 0, room);
+      if (room.w > 5.4) tryPlace("sofa", room.x - room.w / 2 + 1.2, room.y + room.d / 2 - 1.05, 1, room);
+      if (room.w > 7.2) tryPlace("arm", room.x + room.w / 2 - 1.1, room.y + 0.4, 1, room);
       tryPlace("plant", room.x + room.w / 2 - 0.5, room.y + room.d / 2 - 0.5, 0, room);
     } else if (room.k === "lounge") {
       tryPlace("sofa", room.x, room.y + room.d / 2 - 0.7, 0, room);
       tryPlace("coffee", room.x, room.y, 0, room);
-      tryPlace("arm", room.x - 0.9, room.y - room.d / 2 + 1.1, 2, room);
-      tryPlace("arm", room.x + 0.9, room.y - room.d / 2 + 1.1, 2, room);
+      if (room.d > 3.3) {
+        tryPlace("arm", room.x - 0.9, room.y - room.d / 2 + 1.05, 2, room);
+        tryPlace("arm", room.x + 0.9, room.y - room.d / 2 + 1.05, 2, room);
+      }
+      if (room.w > 6.4) tryPlace("sofa", room.x, room.y - room.d / 2 + 0.7, 2, room);
       tryPlace("plant", room.x + room.w / 2 - 0.5, room.y + room.d / 2 - 0.5, 0, room);
+    } else if (room.k === "focus") {
+      placeCenter(room, short >= 2.4 ? "huddle" : "desk");
+    } else if (room.k === "training") {
+      for (let y = rect(room).y + 1.3; y <= rect(room).y + room.d - 1.3; y += 1.8) {
+        for (let x = rect(room).x + 1.2; x <= rect(room).x + room.w - 1.2; x += 1.6) tryPlace("desk", x, y, 0, room);
+      }
+    } else if (room.k === "it") {
+      tryPlace("rack", room.x, room.y, 0, room);
+    } else if (room.k === "storeroom" || room.name?.startsWith("Store")) {
+      tryPlace("store", room.x, room.y, 0, room);
+      if (room.w >= 3.2) tryPlace("filing", room.x + 0.8, room.y, 0, room);
     } else if (room.name?.startsWith("Open workspace")) {
       const left = rect(room).x + 1.1;
       const right = rect(room).x + room.w - 1.1;
       const top = rect(room).y + 1.2;
       const bottom = rect(room).y + room.d - 1.2;
       const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
-      const pitch = option === "C" ? 1.7 : option === "A" ? 1.4 : 1.5;
+      const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
       if (option === "A") {
         for (let y = top; y <= bottom && desks + 4 <= brief.ws; y += 3.3) {
           for (let x = left + 1.6; x <= right - 1.6 && desks + 4 <= brief.ws; x += 5.8) {
@@ -147,7 +189,7 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
           if (tryPlace("desk", x, y, rotation, room)) desks += 1;
         }
       }
-      if (option !== "A") tryPlace(option === "C" ? "huddle" : "high", room.x, room.y, 0, room);
+      if (option !== "A") tryPlace(option === "C" ? "huddle" : "high", room.x, room.y + room.d / 2 - 1.3, 0, room);
       if (booths < brief.booth) {
         if (tryPlace("booth", rect(room).x + 0.8, rect(room).y + room.d - 0.8, 0, room)) booths += 1;
       }
@@ -167,15 +209,16 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       wall: "open",
     };
     const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
-    const pitch = option === "C" ? 1.7 : option === "A" ? 1.4 : 1.5;
-    for (let y = 5.2; y <= D - 5.2 && desks < brief.ws; y += row) {
-      for (let x = 1.4; x <= W - 1.4 && desks < brief.ws; x += pitch) {
-        const insideRoom = rooms.some((room) => {
-          const box = rect(room);
-          return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && room.wall !== "open";
+    const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
+    const alongX = W >= D;
+    for (let y = 1.3; y <= D - 1.3 && desks < brief.ws; y += alongX ? row : pitch) {
+      for (let x = 1.2; x <= W - 1.2 && desks < brief.ws; x += alongX ? pitch : row) {
+        const insideRoom = rooms.some((item) => {
+          const box = rect(item);
+          return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && item.wall !== "open";
         });
         if (insideRoom) continue;
-        const rotation = Math.round((y - 5.2) / 2.1) % 2 === 0 ? 2 : 0;
+        const rotation = alongX ? (Math.round((y - 1.3) / row) % 2 === 0 ? 2 : 0) : Math.round((x - 1.2) / row) % 2 === 0 ? 1 : 3;
         if (tryPlace("desk", x, y, rotation, openFloor)) desks += 1;
       }
     }
