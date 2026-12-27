@@ -12,7 +12,7 @@ const ROWS: Array<[string, (stats: Metrics) => number, (value: number) => string
   ["Floor per person", (stats) => stats.per, (value) => `${value.toFixed(1)} m²`],
   ["Longest walk to exit", (stats) => stats.W.max, (value) => `${value.toFixed(1)} m`],
   ["Clashes", (stats) => stats.X.length, (value) => String(value)],
-  ["Layout score", (stats) => stats.score, (value) => value.toFixed(1)],
+  ["Layout score", (stats) => stats.score, (value) => `${value.toFixed(1)} / 10`],
 ];
 
 export function CompareView({

@@ -1203,7 +1203,7 @@ export function StudioApp({
                 {schemeFromNotes(state.opt[option].notes) || OPTIONS[option]}
               </div>
               <div className="studio-muted">
-                {allStats[option].ws} seats · {formatInr(allStats[option].Q.total)} · {allStats[option].score.toFixed(1)}
+                {allStats[option].ws} seats · {formatInr(allStats[option].Q.total)} · {allStats[option].score.toFixed(1)} / 10
               </div>
             </span>
           </button>
