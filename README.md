@@ -38,6 +38,8 @@ npm run dev --prefix web -- --port 3005
 - Layout Studio: http://localhost:3005/studio
 - API health: http://127.0.0.1:8000/health
 
+Commercial floor-plan samples for upload testing live in [`web/public/samples`](web/public/samples). The pack includes architect scans, CAD images, PDF sheets, and DXF drawings, with suggested sizes in `catalog.json`.
+
 GitHub Actions runs API tests, web lint, TypeScript checks, and the Next.js build on pull requests and `main`.
 
 ## Layout
