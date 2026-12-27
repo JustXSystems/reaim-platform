@@ -827,6 +827,29 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
   if (filled) notes.push(`Packed ${filled} leftover pieces into unused open-floor strips.`);
 }
 
+function drawnSeats(entities: Entity[]) {
+  return entities.reduce((sum, entity) => sum + (entity.k === "desk" ? 1 : entity.k === "bench" ? 4 : 0), 0);
+}
+
+function reconcileNotes(notes: string[], entities: Entity[]) {
+  const seats = drawnSeats(entities);
+  const rooms = entities.filter(isRoom);
+  const meetings = rooms.filter((room) => room.k === "meeting" || room.k === "board").length;
+  const cabins = rooms.filter((room) => room.k === "cabin").length;
+  const keptAisle = notes.some((note) => note.includes("two neighbourhoods")) ? Math.max(1.5, plan.aisle) : plan.aisle;
+  const filled = seats >= program.seats;
+  const next = notes
+    .filter((note) => !(filled && (note.includes("workstations fit") || note.includes("workstations did not fit"))))
+    .map((note) =>
+      note
+        .replace(/a \d\.\d m primary aisle/g, `a ${keptAisle.toFixed(1)} m primary aisle`)
+        .replace(/Kept a \d\.\d m primary aisle/g, `Kept a ${keptAisle.toFixed(1)} m primary aisle`),
+    );
+  next.push(`The drawn plan places ${seats} seats, ${meetings} meeting rooms, and ${cabins} cabins.`);
+  notes.length = 0;
+  notes.push(...next);
+}
+
 export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0): LayoutDoc {
   const floor = analyzeFloor(brief.W, brief.D);
   plan = strategyFor(option, floor, variation);
@@ -852,6 +875,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0): 
         : "Balanced concept: assigned desks, mixed meetings, and focus rooms around the brief.",
   );
   packLeftovers(entities, brief, option, floor, notes);
+  reconcileNotes(notes, entities);
   return {
     W: brief.W,
     D: brief.D,
@@ -895,6 +919,7 @@ export function layoutFromPlan(brief: Brief, option: OptionId, doc: LayoutDoc, v
   const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
   const notes = [source, ...conceptNotes({ ...brief, W: doc.W, D: doc.D }, floor, option), `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
   packLeftovers(furnished.entities, optionBrief, option, floor, notes);
+  reconcileNotes(notes, furnished.entities);
   return {
     W: doc.W,
     D: doc.D,

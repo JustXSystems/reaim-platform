@@ -167,6 +167,6 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
     compactFloor(floor)
       ? "Zoning: compact arrival at the entry, open collaboration in the remaining plate, and enclosed rooms only where the depth can hold them."
       : "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
-    `Circulation: a ${program.aisle.toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
+    `Circulation: a ${Math.max(program.aisle, floor.W >= 14 ? 1.5 : program.aisle).toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
   ];
 }

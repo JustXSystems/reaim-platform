@@ -289,6 +289,25 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("concept notes match the seats and aisle that were drawn", () => {
+    const options = generateOptions(brief(32, 16, 40), 1);
+    for (const option of OPTIONS) {
+      const doc = options[option];
+      const seats = seatCount(doc);
+      const label = `32 × 16 m option ${option}`;
+      if (!doc.notes.some((note) => note.includes(`places ${seats} seats`))) {
+        fail(label, "drawn seat count missing from the notes", doc.notes.at(-1));
+      }
+      const aisleNotes = doc.notes.filter((note) => note.includes("primary aisle"));
+      const widths = [...new Set(aisleNotes.flatMap((note) => [...note.matchAll(/(\d\.\d) m primary aisle/g)].map((match) => match[1])))];
+      if (widths.length > 1) fail(label, "primary aisle notes disagreed", widths.join(" / "));
+      const program = architectProgram(brief(32, 16, 40), { W: 32, D: 16, area: 512 }, option);
+      if (seats >= program.seats && doc.notes.some((note) => note.includes("workstations fit"))) {
+        fail(label, "stale packing notes remained after the seats were filled");
+      }
+    }
+  });
+
   test("meeting and board rooms keep a furniture-ready depth", () => {
     for (const floor of FLOORS.filter((item) => item.topology !== "compact")) {
       const label = `${floor.W} × ${floor.D} m ${floor.name}`;
