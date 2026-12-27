@@ -38,6 +38,7 @@ import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { SliderView } from "./SliderView";
+import { ToolbarMenus } from "./ToolbarMenus";
 import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
@@ -379,6 +380,7 @@ export function StudioApp({
     enabled: view === "plan" && Boolean(selected),
     onUndo: undo,
     onRedo: redo,
+    onSave: () => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2)),
     onDuplicate: duplicateSelected,
     onRotate: rotateSelected,
     onDelete: deleteSelected,
@@ -475,41 +477,27 @@ export function StudioApp({
             Convert to 2D and 3D
           </button>
         ) : null}
-        <button type="button" onClick={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}>
-          Save file
-        </button>
-        <button type="button" onClick={() => projectRef.current?.click()}>
-          Open file
-        </button>
-        <button type="button" onClick={exportCsv}>
-          CSV
-        </button>
-        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q))}>
-          Excel
-        </button>
-        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look))}>
-          SVG
-        </button>
-        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur))}>
-          Blueprint SVG
-        </button>
-        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc))}>
-          DXF
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur)).then(
-              (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
-              () => setToast("This browser could not draw the PDF. Try Save SVG."),
-            );
+        <ToolbarMenus
+          onSaveProject={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}
+          onSaveVersion={() => {
+            setRightTab("ver");
+            saveVersion("", new Date().getTime());
           }}
-        >
-          PDF
-        </button>
-        <button type="button" onClick={() => void exportPng()}>
-          PNG
-        </button>
+          onOpenProject={() => projectRef.current?.click()}
+          onExport={(kind) => {
+            if (kind === "csv") exportCsv();
+            else if (kind === "xlsx") download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q));
+            else if (kind === "svg") download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look));
+            else if (kind === "blueprint") download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur));
+            else if (kind === "dxf") download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc));
+            else if (kind === "pdf") {
+              void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur)).then(
+                (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
+                () => setToast("This browser could not draw the PDF. Try Save SVG."),
+              );
+            } else void exportPng();
+          }}
+        />
         <button type="button" className="studio-go" onClick={generate}>
           Generate layouts
         </button>

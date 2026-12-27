@@ -6,6 +6,7 @@ export function useStudioKeys({
   enabled,
   onUndo,
   onRedo,
+  onSave,
   onDuplicate,
   onRotate,
   onDelete,
@@ -15,6 +16,7 @@ export function useStudioKeys({
   enabled: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  onSave: () => void;
   onDuplicate: () => void;
   onRotate: () => void;
   onDelete: () => void;
@@ -36,6 +38,11 @@ export function useStudioKeys({
       if (command && key === "y") {
         event.preventDefault();
         onRedo();
+        return;
+      }
+      if (command && key === "s") {
+        event.preventDefault();
+        onSave();
         return;
       }
       if (!enabled) return;
@@ -66,5 +73,5 @@ export function useStudioKeys({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [enabled, onDelete, onDeselect, onDuplicate, onNudge, onRedo, onRotate, onUndo]);
+  }, [enabled, onDelete, onDeselect, onDuplicate, onNudge, onRedo, onRotate, onSave, onUndo]);
 }
