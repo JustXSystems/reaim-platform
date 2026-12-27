@@ -827,6 +827,9 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
     }
     return false;
   };
+  if (plan.benches) {
+    while (desks + 4 <= want && trySpot("bench", floor.W >= floor.D ? 0 : 1)) desks = seatCount();
+  }
   while (desks < want && trySpot("desk", floor.W >= floor.D ? 0 : 1)) desks = seatCount();
   const fillers: Array<[FurnitureKind, number]> =
     plan.option === "A"

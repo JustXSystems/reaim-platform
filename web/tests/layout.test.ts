@@ -419,6 +419,8 @@ describe("layout engine across floor sizes", () => {
     if (!options.C.notes.some((note) => note.includes("Premium concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Premium concept note missing");
     if (signature(options.A) === signature(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient and Premium furnishing matched");
     if (seatCount(options.A) <= seatCount(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient did not keep more seats than Premium");
+    if (!options.A.ents.some((entity) => entity.k === "bench")) fail(`${source.W} × ${source.D} m converted`, "converted Efficient leftover packing skipped benches");
+    if (options.C.ents.some((entity) => entity.k === "bench")) fail(`${source.W} × ${source.D} m converted`, "converted Premium used dense bench seating");
     const original = source.ents.filter(isRoom);
     for (const option of OPTIONS) {
       const doc = options[option];

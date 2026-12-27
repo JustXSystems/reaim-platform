@@ -286,6 +286,27 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       ys.reverse();
       xs.reverse();
     }
+    if (option === "A") {
+      const benchY = [];
+      const benchX = [];
+      for (let y = 2.2; y <= D - 2.2; y += 3.3) benchY.push(y);
+      for (let x = 3.2; x <= W - 3.2; x += 6.0) benchX.push(x);
+      if (flip) {
+        benchY.reverse();
+        benchX.reverse();
+      }
+      for (const y of benchY) {
+        for (const x of benchX) {
+          if (desks + 4 > furnishedBrief.ws) break;
+          const insideRoom = rooms.some((item) => {
+            const box = rect(item);
+            return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && item.wall !== "open";
+          });
+          if (insideRoom) continue;
+          if (tryPlace("bench", x, y, alongX ? 0 : 1, openFloor)) desks += 4;
+        }
+      }
+    }
     for (const y of ys) {
       for (const x of xs) {
         if (desks >= furnishedBrief.ws) break;
