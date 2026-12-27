@@ -100,6 +100,30 @@ function assertLayout(floor: string, option: OptionId, doc: LayoutDoc, expectedW
   assertFurnitureFits(floor, doc);
 }
 
+function occupancy(doc: LayoutDoc) {
+  const cell = 0.1;
+  const nx = Math.ceil(doc.W / cell);
+  const ny = Math.ceil(doc.D / cell);
+  const used = new Uint8Array(nx * ny);
+  for (const entity of doc.ents) {
+    const box = rect(entity);
+    const x0 = Math.max(0, Math.floor(box.x / cell));
+    const y0 = Math.max(0, Math.floor(box.y / cell));
+    const x1 = Math.min(nx, Math.ceil((box.x + box.w) / cell));
+    const y1 = Math.min(ny, Math.ceil((box.y + box.d) / cell));
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) used[y * nx + x] = 1;
+    }
+  }
+  let filled = 0;
+  for (const value of used) filled += value;
+  return (filled / (nx * ny)) * 100;
+}
+
+function seatCount(doc: LayoutDoc) {
+  return doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" ? 1 : entity.k === "bench" ? 4 : 0), 0);
+}
+
 function signature(doc: LayoutDoc) {
   return doc.ents
     .map((entity) => `${entity.k}:${entity.x.toFixed(2)},${entity.y.toFixed(2)},${entity.w ?? ""},${entity.d ?? ""}`)
@@ -169,6 +193,19 @@ describe("layout engine across floor sizes", () => {
         }
       }
     }
+  });
+
+  test("48 × 32 m large floors fill from measured area instead of stopping at the brief seat count", () => {
+    const W = 48;
+    const D = 32;
+    const label = `${W} × ${D} m large`;
+    const options = generateOptions(brief(W, D, 40), 1);
+    for (const option of OPTIONS) assertLayout(`${label} option ${option}`, option, options[option], W, D);
+    if (seatCount(options.A) < 80) fail(label, "Efficient seat count ignored the large floor", `${seatCount(options.A)} seats`);
+    if (occupancy(options.A) < 52) fail(label, "Efficient leftover floor stayed sparse", `${occupancy(options.A).toFixed(1)}% occupied`);
+    if (occupancy(options.B) < 48) fail(label, "Balanced leftover floor stayed sparse", `${occupancy(options.B).toFixed(1)}% occupied`);
+    if (occupancy(options.C) < 46) fail(label, "Premium leftover floor stayed sparse", `${occupancy(options.C).toFixed(1)}% occupied`);
+    if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
   });
 
   test("23.47 × 14.20 m floor keeps centimetre size and rooms inside the plate", () => {

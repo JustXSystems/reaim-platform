@@ -29,6 +29,7 @@ type Strategy = {
   spineEast: boolean;
   loungeShare: number;
   fillCollab: boolean;
+  area: number;
 };
 
 let plan: Strategy = {
@@ -45,6 +46,7 @@ let plan: Strategy = {
   spineEast: false,
   loungeShare: 0.24,
   fillCollab: true,
+  area: 540,
 };
 
 function strategyFor(option: OptionId, floor: Floor, variation: number): Strategy {
@@ -65,6 +67,7 @@ function strategyFor(option: OptionId, floor: Floor, variation: number): Strateg
       spineEast: (floor.topology === "deep" || floor.topology === "square" || floor.topology === "wide") && flip,
       loungeShare: 0.2,
       fillCollab: false,
+      area: floor.area,
     };
   }
   if (option === "C") {
@@ -82,6 +85,7 @@ function strategyFor(option: OptionId, floor: Floor, variation: number): Strateg
       spineEast: floor.topology === "deep" ? !flip : (floor.topology === "square" || floor.topology === "wide") && flip,
       loungeShare: 0.32,
       fillCollab: true,
+      area: floor.area,
     };
   }
   return {
@@ -98,6 +102,7 @@ function strategyFor(option: OptionId, floor: Floor, variation: number): Strateg
     spineEast: flip && (floor.topology === "deep" || floor.topology === "square" || floor.topology === "wide"),
     loungeShare: 0.24,
     fillCollab: true,
+    area: floor.area,
   };
 }
 
@@ -484,7 +489,12 @@ function bandDepth(floor: Floor) {
 }
 
 function seatTarget(brief: Brief) {
-  return Math.round(brief.ws * plan.seatFactor);
+  const fromBrief = Math.round(brief.ws * plan.seatFactor);
+  const density = plan.option === "A" ? 8.5 : plan.option === "C" ? 16 : 11.5;
+  const fromArea = Math.round(plan.area / density);
+  if (plan.option === "A") return Math.min(300, Math.max(fromBrief, fromArea));
+  if (plan.option === "C") return Math.min(300, Math.max(4, Math.min(fromBrief, Math.max(fromArea, Math.round(fromBrief * 0.9)))));
+  return Math.min(300, Math.max(fromBrief, Math.round(fromArea * 0.82)));
 }
 
 function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
@@ -759,7 +769,7 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
             ["printer", 0],
             ["plant", 0],
           ];
-  const budget = Math.min(16, Math.max(3, Math.round(floor.area / (floor.area < 180 ? 36 : 55))));
+  const budget = Math.min(72, Math.max(3, Math.round(floor.area / (plan.option === "C" ? 20 : plan.option === "A" ? 26 : 24))));
   let filled = 0;
   for (const [kind, rotation] of fillers) {
     const limit = kind === "plant" ? Math.max(2, Math.round(budget * 0.6)) : kind === "huddle" || kind === "high" ? Math.max(1, Math.round(budget / 4)) : Math.max(1, Math.round(budget / 5));
@@ -811,7 +821,7 @@ export function hasPlanGeometry(doc: LayoutDoc) {
 function briefForOption(brief: Brief, option: OptionId): Brief {
   return {
     ...brief,
-    ws: Math.round(brief.ws * plan.seatFactor),
+    ws: seatTarget(brief),
     booth: option === "C" ? Math.min(6, brief.booth + 1) : brief.booth,
   };
 }
