@@ -15,7 +15,7 @@ export function StudioWorkspace({
   const floor = project ? studioFloorFromArea(project.area_sqft) : null;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <AppHeader current="studio" projectId={project?.id} />
       {project ? (
         <div className="border-b border-white/10 bg-slate px-6 py-3">

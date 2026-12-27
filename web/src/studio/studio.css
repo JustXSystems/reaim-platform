@@ -10,6 +10,7 @@
   display: grid;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
   gap: 8px;
   padding: 8px;
   background: var(--bg);
@@ -94,7 +95,7 @@
 
 .studio-panel.left { grid-area: left; }
 .studio-panel.right { grid-area: right; }
-.studio-panel .body { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.studio-panel .body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .studio-panel label { display: grid; gap: 4px; font-size: 13px; color: var(--mut); }
 .studio-panel input,
 .studio-panel select,
@@ -154,7 +155,7 @@
 .studio-ghost { position: fixed; z-index: 40; width: 72px; pointer-events: none; transform: translate(-50%, -50%); opacity: 0.92; }
 .studio-ghost svg { width: 100%; height: 48px; }
 
-.studio-chat { display: flex; flex-direction: column; gap: 8px; }
+.studio-chat { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: auto; }
 .studio-chat p { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--in); white-space: pre-line; }
 .studio-chat p.me { background: #e8a44e; color: #101722; margin-left: 24px; }
 .studio-ask { display: flex; gap: 6px; }
