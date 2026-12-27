@@ -126,6 +126,8 @@
 .studio-options button[aria-pressed="true"] { border-color: #e8a44e; }
 .studio-options svg { width: 100%; background: #edf0f2; border-radius: 4px; }
 
+.studio-version { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid #304052; }
+.studio-version svg { width: 100%; background: #edf0f2; border-radius: 4px; }
 .studio-lib { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .studio-lib button { height: auto; padding: 8px 6px; display: grid; gap: 4px; justify-items: center; font-size: 12px; }
 .studio-lib svg { height: 42px; width: 100%; }

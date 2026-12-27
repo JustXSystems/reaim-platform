@@ -35,6 +35,7 @@ import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { SliderView } from "./SliderView";
+import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
@@ -825,43 +826,22 @@ export function StudioApp({
               ))}
             </>
           ) : (
-            <>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const input = event.currentTarget.elements.namedItem("version") as HTMLInputElement;
-                  saveVersion(input.value, new Date().getTime());
-                  input.value = "";
-                }}
-              >
-                <label>
-                  Version name
-                  <input name="version" maxLength={60} />
-                </label>
-                <button className="studio-go" type="submit">
-                  Save version
-                </button>
-              </form>
-              {state.vers.map((version) => (
-                <div key={`${version.name}-${version.ts}`}>
-                  <strong>{version.name}</strong>
-                  <p className="studio-muted">
-                    Option {version.opt}, {version.doc.ents.filter((entity) => entity.k === "desk").length} seats
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = clone(state);
-                      next.opt[version.opt] = clone(version.doc);
-                      next.cur = version.opt;
-                      commit(next);
-                    }}
-                  >
-                    Restore
-                  </button>
-                </div>
-              ))}
-            </>
+            <VersionPanel
+              versions={state.vers}
+              look={state.look}
+              onSave={(name) => saveVersion(name, new Date().getTime())}
+              onRestore={(version) => {
+                const next = clone(state);
+                next.opt[version.opt] = clone(version.doc);
+                next.cur = version.opt;
+                commit(next);
+              }}
+              onApprove={(index, role, status) => {
+                const next = clone(state);
+                next.vers[index] = { ...next.vers[index], ap: { ...next.vers[index].ap, [role]: status } };
+                commit(next);
+              }}
+            />
           )}
         </div>
         <button

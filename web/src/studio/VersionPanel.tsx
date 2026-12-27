@@ -1,0 +1,79 @@
+"use client";
+
+import { FormEvent } from "react";
+import { thumbnailSvg } from "./draw";
+import type { ApprovalStatus, Look, VersionRecord } from "./types";
+
+const roles = ["Client", "Architect", "Finance"] as const;
+
+function versionLabel(approvals: Record<string, ApprovalStatus>) {
+  const values = roles.map((role) => approvals[role] ?? "pending");
+  if (values.includes("changes")) return "Changes requested";
+  if (values.every((value) => value === "approved")) return "Approved";
+  return "Waiting";
+}
+
+export function VersionPanel({
+  versions,
+  look,
+  onSave,
+  onRestore,
+  onApprove,
+}: {
+  versions: VersionRecord[];
+  look: Look;
+  onSave: (name: string) => void;
+  onRestore: (version: VersionRecord) => void;
+  onApprove: (index: number, role: string, status: ApprovalStatus) => void;
+}) {
+  return (
+    <>
+      <form
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem("version") as HTMLInputElement;
+          onSave(input.value);
+          input.value = "";
+        }}
+      >
+        <label>
+          Version name
+          <input name="version" maxLength={60} />
+        </label>
+        <button className="studio-go" type="submit">
+          Save version
+        </button>
+      </form>
+      {versions.map((version, index) => (
+        <div key={`${version.name}-${version.ts}`} className="studio-version">
+          <div className="studio-metric">
+            <strong>{version.name}</strong>
+            <span>{versionLabel(version.ap)}</span>
+          </div>
+          <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(version.doc, version.opt, look) }} />
+          <p className="studio-muted">
+            Option {version.opt}, {version.doc.ents.filter((entity) => entity.k === "desk").length} seats
+            {version.sample ? " · Sample" : ` · ${new Date(version.ts).toLocaleString()}`}
+          </p>
+          {roles.map((role) => (
+            <label key={role}>
+              {role}
+              <select
+                aria-label={`${role} approval for ${version.name}`}
+                value={version.ap[role] ?? "pending"}
+                onChange={(event) => onApprove(index, role, event.target.value as ApprovalStatus)}
+              >
+                <option value="pending">Waiting</option>
+                <option value="approved">Approved</option>
+                <option value="changes">Changes requested</option>
+              </select>
+            </label>
+          ))}
+          <button type="button" onClick={() => onRestore(version)}>
+            Restore to option {version.opt}
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
