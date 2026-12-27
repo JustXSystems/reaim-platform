@@ -52,11 +52,12 @@ export async function loadRemoteStudio(projectId: string): Promise<{ document: P
 }
 
 export async function saveRemoteStudio(projectId: string, state: StudioState) {
-  await fetch(`${apiBase}/projects/${projectId}/studio`, {
+  const response = await fetch(`${apiBase}/projects/${projectId}/studio`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ document: slimState(state), underlay: state.under ?? null }),
   });
+  if (!response.ok) throw new Error("The layout could not be saved to the project.");
 }
 
 export async function clearRemoteStudio(projectId: string) {

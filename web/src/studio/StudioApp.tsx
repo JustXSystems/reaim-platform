@@ -102,7 +102,11 @@ export function StudioApp({
     if (!project?.id) return;
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      saveRemoteStudio(project.id!, next).catch(() => undefined);
+      saveRemoteStudio(project.id!, next)
+        .then(() => {
+          setToast((current) => (current === "The layout could not be saved to the project." ? null : current));
+        })
+        .catch(() => setToast("The layout could not be saved to the project."));
     }, 400);
   };
 
