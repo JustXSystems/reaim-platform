@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type PointerEvent, type WheelEvent } from "react";
 import { clone, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
 import { inside, rect } from "./geometry";
@@ -12,6 +12,7 @@ export type PlanCanvasHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
   fit: () => void;
+  worldPoint: (clientX: number, clientY: number) => [number, number] | null;
 };
 
 export const PlanCanvas = forwardRef<
@@ -26,8 +27,9 @@ export const PlanCanvas = forwardRef<
     underlay?: { src: string; x: number; y: number; w: number; h: number; op: number } | null;
     onSelect: (id: string | null) => void;
     onChange: (next: LayoutDoc, commit: boolean) => void;
+    onDropItem?: (kind: string, x: number, y: number) => void;
   }
->(function PlanCanvas({ doc, look, selected, clashes, walk, dimensions, underlay, onSelect, onChange }, ref) {
+>(function PlanCanvas({ doc, look, selected, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const viewRef = useRef<ViewBox | null>(null);
@@ -85,14 +87,31 @@ export const PlanCanvas = forwardRef<
     });
   }, []);
 
+  const worldPoint = useCallback((clientX: number, clientY: number) => {
+    const node = svgRef.current;
+    const current = viewRef.current;
+    if (!node || !current) return null;
+    const box = node.getBoundingClientRect();
+    const ctm = node.getScreenCTM();
+    if (ctm) {
+      const point = node.createSVGPoint();
+      point.x = clientX;
+      point.y = clientY;
+      const mapped = point.matrixTransform(ctm.inverse());
+      return [mapped.x, mapped.y] as [number, number];
+    }
+    return [current.x + (clientX - box.left) * current.k, current.y + (clientY - box.top) * current.k] as [number, number];
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
       zoomIn: () => zoom(0.8),
       zoomOut: () => zoom(1.25),
       fit,
+      worldPoint,
     }),
-    [fit, zoom],
+    [fit, worldPoint, zoom],
   );
 
   useEffect(() => {
@@ -118,6 +137,17 @@ export const PlanCanvas = forwardRef<
       role="application"
       aria-label="Floor plan"
       tabIndex={0}
+      onDragOver={(event: DragEvent<SVGSVGElement>) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(event: DragEvent<SVGSVGElement>) => {
+        event.preventDefault();
+        const kind = event.dataTransfer.getData("text/plain");
+        const mapped = worldPoint(event.clientX, event.clientY);
+        if (!kind || !mapped || !onDropItem) return;
+        onDropItem(kind, mapped[0], mapped[1]);
+      }}
       onWheel={(event) => {
         event.preventDefault();
         if (!view) return;

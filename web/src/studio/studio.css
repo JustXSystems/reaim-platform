@@ -148,8 +148,11 @@
 .studio-version { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 .studio-version svg { width: 100%; background: var(--stage); border-radius: 4px; }
 .studio-lib { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.studio-lib button { height: auto; padding: 8px 6px; display: grid; gap: 4px; justify-items: center; font-size: 12px; }
-.studio-lib svg { height: 42px; width: 100%; }
+.studio-lib .studio-muted { grid-column: 1 / -1; }
+.studio-lib button { height: auto; padding: 8px 6px; display: grid; gap: 4px; justify-items: center; font-size: 12px; cursor: grab; touch-action: none; }
+.studio-lib svg { height: 42px; width: 100%; pointer-events: none; }
+.studio-ghost { position: fixed; z-index: 40; width: 72px; pointer-events: none; transform: translate(-50%, -50%); opacity: 0.92; }
+.studio-ghost svg { width: 100%; height: 48px; }
 
 .studio-chat { display: flex; flex-direction: column; gap: 8px; }
 .studio-chat p { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--in); white-space: pre-line; }

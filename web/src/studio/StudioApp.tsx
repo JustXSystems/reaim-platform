@@ -8,18 +8,16 @@ import {
   FINISHES,
   FLOORS,
   formatInr,
-  FURNITURE,
   isRoom,
   LIBRARY,
   LIGHTS,
   LIMITS,
   OPTIONS,
-  ROOMS,
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
-import { libraryIcon, thumbnailSvg } from "./draw";
+import { thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
@@ -37,6 +35,7 @@ import { SceneView } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
+import { LibraryPanel } from "./LibraryPanel";
 import { SliderView } from "./SliderView";
 import { ToolbarMenus } from "./ToolbarMenus";
 import { VersionPanel } from "./VersionPanel";
@@ -306,13 +305,30 @@ export function StudioApp({
     commit(next);
   };
 
-  const addFromLibrary = (kind: (typeof LIBRARY)[number]) => {
+  const addFromLibrary = (kind: (typeof LIBRARY)[number], x = doc.W / 2, y = doc.D / 2) => {
     const nextDoc = clone(doc);
-    const item = makeLibraryItem(kind, doc.W / 2, doc.D / 2);
+    const item = makeLibraryItem(kind, Math.round(x * 10) / 10, Math.round(y * 10) / 10);
     nextDoc.ents.push(item);
     replaceDoc(nextDoc, true);
     setSelected(item.id);
     setView("plan");
+  };
+
+  const placeFromLibrary = (kind: (typeof LIBRARY)[number], clientX?: number, clientY?: number) => {
+    if (clientX == null || clientY == null) {
+      addFromLibrary(kind);
+      return;
+    }
+    const mapped = planRef.current?.worldPoint(clientX, clientY);
+    if (mapped) {
+      addFromLibrary(kind, mapped[0], mapped[1]);
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const later = planRef.current?.worldPoint(clientX, clientY);
+      if (later) addFromLibrary(kind, later[0], later[1]);
+      else addFromLibrary(kind);
+    });
   };
 
   const selectedEntity = doc.ents.find((item) => item.id === selected) ?? null;
@@ -654,14 +670,7 @@ export function StudioApp({
             </>
           ) : null}
           {leftTab === "lib" ? (
-            <div className="studio-lib">
-              {LIBRARY.map((kind) => (
-                <button key={kind} type="button" onClick={() => addFromLibrary(kind)}>
-                  <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, state.look) }} />
-                  {kind in ROOMS ? ROOMS[kind as keyof typeof ROOMS].n : FURNITURE[kind as keyof typeof FURNITURE].n}
-                </button>
-              ))}
-            </div>
+            <LibraryPanel look={state.look} onDragBegin={() => setView("plan")} onPlace={placeFromLibrary} />
           ) : null}
           {leftTab === "cop" ? <CopilotPanel chat={state.chat} onAsk={applyCopilot} /> : null}
         </div>
@@ -682,6 +691,9 @@ export function StudioApp({
               underlay={state.under}
               onSelect={setSelected}
               onChange={replaceDoc}
+              onDropItem={(kind, x, y) => {
+                if ((LIBRARY as string[]).includes(kind)) addFromLibrary(kind as (typeof LIBRARY)[number], x, y);
+              }}
             />
             <PlanTools
               walk={layers.walk}
