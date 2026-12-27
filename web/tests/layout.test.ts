@@ -289,6 +289,20 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("deep and square plates keep programmed cabins and the boardroom", () => {
+    const deep = generateOptions(brief(16, 28, 40), 1);
+    for (const option of OPTIONS) {
+      const cabins = roomsOf(deep[option]).filter((room) => room.k === "cabin").length;
+      const program = architectProgram(brief(16, 28, 40), { W: 16, D: 28, area: 448 }, option);
+      if (cabins < Math.min(program.cabins, 3) && !deep[option].notes.some((note) => note.includes("cabins"))) {
+        fail(`16 × 28 m option ${option}`, "deep plate dropped cabins without saying so", `${cabins} cabins`);
+      }
+      if (cabins === 0) fail(`16 × 28 m option ${option}`, "deep plate drew no cabins");
+    }
+    const square = generateOptions(brief(22, 20, 40), 1).C;
+    if (!roomsOf(square).some((room) => room.k === "board")) fail("22 × 20 m option C", "square Premium dropped the boardroom");
+  });
+
   test("concept notes match the seats and aisle that were drawn", () => {
     const options = generateOptions(brief(32, 16, 40), 1);
     for (const option of OPTIONS) {

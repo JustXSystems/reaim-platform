@@ -95,7 +95,7 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
       k: "meeting",
       name: `Meeting ${meetings}`,
       seats: large ? 8 : option === "A" ? 4 : 6,
-      min: option === "C" ? 3.8 : 3.4,
+      min: option === "C" ? 3.8 : 3.6,
       target: large ? (option === "C" ? 5.8 : 5.2) : option === "A" ? 4.2 : 4.8,
     });
   }
