@@ -21,6 +21,7 @@ export function InsightsPanel({
       <p className="studio-muted">
         {formatInr(Math.abs(budget - stats.Q.total))} {stats.Q.total > budget ? "over" : "under"} the {formatInr(budget)} budget
       </p>
+      <p className="studio-muted">Costs use sample rates. Edit them in BOQ.</p>
       <div className="studio-metric">
         <span>Workstations</span>
         <strong>{stats.ws}</strong>
