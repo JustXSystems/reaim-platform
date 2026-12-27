@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ACCENTS,
   clamp,
@@ -21,6 +21,7 @@ import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
+import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
 import { convertUnderlay, inkBounds } from "./tracePlan";
@@ -645,31 +646,7 @@ export function StudioApp({
               ))}
             </div>
           ) : null}
-          {leftTab === "cop" ? (
-            <>
-              <div className="studio-chat">
-                {state.chat.map((message, index) => (
-                  <p key={`${message.t}-${index}`} className={message.w ? "me" : undefined}>
-                    {message.t}
-                  </p>
-                ))}
-              </div>
-              <form
-                className="studio-ask"
-                onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                  event.preventDefault();
-                  const input = event.currentTarget.elements.namedItem("ask") as HTMLInputElement;
-                  if (input.value.trim()) applyCopilot(input.value.trim());
-                  input.value = "";
-                }}
-              >
-                <input name="ask" placeholder="Describe a change" />
-                <button className="studio-go" type="submit">
-                  Send
-                </button>
-              </form>
-            </>
-          ) : null}
+          {leftTab === "cop" ? <CopilotPanel chat={state.chat} onAsk={applyCopilot} /> : null}
         </div>
       </aside>
 
