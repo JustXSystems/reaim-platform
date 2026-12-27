@@ -347,7 +347,7 @@ function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean
     const boxW = region.x1 - region.x0;
     const boxH = region.y1 - region.y0;
     const area = region.n * grid * grid;
-    if (area < 1.2 || area > W * D * 0.42 || boxW * grid < 0.8 || boxH * grid < 0.8 || region.n < 0.84 * boxW * boxH) continue;
+    if (area < 1.2 || area > W * D * 0.98 || boxW * grid < 0.8 || boxH * grid < 0.8 || region.n < 0.84 * boxW * boxH) continue;
     const snap = (value: number, horizontal: number, a: number, b: number, limit: number) => {
       let nearest = value;
       let best = 0.4;
@@ -448,6 +448,23 @@ function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean
     }
   }
 
+  if (!rooms && walls.length) {
+    const inset = 0.18;
+    entities.unshift({
+      id: nextEntityId(),
+      k: "other",
+      x: round2(W / 2),
+      y: round2(D / 2),
+      r: 0,
+      w: round2(Math.max(0.8, W - inset * 2)),
+      d: round2(Math.max(0.8, D - inset * 2)),
+      door: "s",
+      wall: "open",
+      name: "Open floor",
+    });
+    return { entities, rooms: 1, walls: wallsAdded };
+  }
+
   return { entities, rooms, walls: wallsAdded };
 }
 
@@ -518,12 +535,10 @@ function coversPlate(box: [number, number, number, number], plate: [number, numb
   return box[2] >= plate[2] * 0.62 && box[3] >= plate[3] * 0.62 && area >= plate[2] * plate[3] * 0.45;
 }
 
-function padCrop(box: [number, number, number, number], width: number, height: number): [number, number, number, number] {
-  const padX = Math.max(2, box[2] * 0.008);
-  const padY = Math.max(2, box[3] * 0.008);
-  const x = Math.max(0, box[0] - padX);
-  const y = Math.max(0, box[1] - padY);
-  return [x, y, Math.min(width - x, box[2] + padX * 2), Math.min(height - y, box[3] + padY * 2)];
+function padCrop(box: [number, number, number, number], width: number, height: number, pad = 2): [number, number, number, number] {
+  const x = Math.max(0, box[0] - pad);
+  const y = Math.max(0, box[1] - pad);
+  return [x, y, Math.min(width - x, box[2] + pad * 2), Math.min(height - y, box[3] + pad * 2)];
 }
 
 export function guessCropFromCanvas(canvas: HTMLCanvasElement) {
@@ -561,8 +576,9 @@ export function guessCropFromCanvas(canvas: HTMLCanvasElement) {
   const horizWalls = wallsFrom(horizontal, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
   const vertWalls = wallsFrom(vertical, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
   const walls = pick(horizWalls.W, vertWalls.W) || pick(mergeW(horizWalls.T, join, 2), mergeW(vertWalls.T, join, 2));
-  const chosen = walls || tightenToLongWalls(plate, horizWalls, vertWalls) || plate;
-  return chosen ? padCrop(chosen, ink.w, ink.h) : null;
+  if (walls) return padCrop(walls, ink.w, ink.h, 1);
+  const chosen = tightenToLongWalls(plate, horizWalls, vertWalls) || plate;
+  return chosen ? padCrop(chosen, ink.w, ink.h, 2) : null;
 }
 
 function tightenToLongWalls(

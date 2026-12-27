@@ -18,3 +18,11 @@ export async function canvasFromImage(file: string) {
   canvas.getContext("2d").drawImage(image, 0, 0);
   return canvas as unknown as HTMLCanvasElement;
 }
+
+export async function croppedCanvas(file: string, crop: [number, number, number, number]) {
+  const { loadImage } = await import("@napi-rs/canvas");
+  const image = await loadImage(file);
+  const canvas = createCanvas(Math.max(1, Math.round(crop[2])), Math.max(1, Math.round(crop[3])));
+  canvas.getContext("2d").drawImage(image, crop[0], crop[1], crop[2], crop[3], 0, 0, canvas.width, canvas.height);
+  return canvas as unknown as HTMLCanvasElement;
+}

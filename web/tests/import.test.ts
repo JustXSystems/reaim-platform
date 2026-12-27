@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { canvasFromImage } from "./canvasEnv";
+import { isRoom } from "../src/studio/catalog";
+import { canvasFromImage, croppedCanvas } from "./canvasEnv";
 import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
-import { guessCropFromCanvas } from "../src/studio/tracePlan";
+import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -56,5 +57,27 @@ describe("import raster", () => {
     const scale = pdfReadingScale(841.89, 595.28);
     assert.ok(scale > 3, `PDF scale ${scale}`);
     assert.ok(Math.abs(841.89 * scale - MAX_RASTER) < 1);
+  });
+});
+
+async function traceSample(file: string, W: number) {
+  const canvas = await canvasFromImage(join(root, file));
+  const crop = guessCropFromCanvas(canvas);
+  assert.ok(crop, `${file} produced no crop`);
+  return tracePlan(await croppedCanvas(join(root, file), crop), W, W * (crop[3] / crop[2]));
+}
+
+describe("open floor conversion", () => {
+  test("core-and-shell plates keep the open floor as a room", async () => {
+    const traced = await traceSample("public/samples/cad/cad-core-shell.png", 36);
+    const rooms = traced.entities.filter(isRoom);
+    assert.ok(rooms.length >= 1, "core-and-shell produced no rooms");
+    const open = rooms.reduce((best, room) => (room.w * room.d > best.w * best.d ? room : best));
+    assert.ok(open.w * open.d > 36 * 24 * 0.7, `open floor area ${open.w * open.d}`);
+  });
+
+  test("compact suites still keep the smaller enclosed rooms", async () => {
+    const traced = await traceSample("public/samples/cad/cad-compact-suite.png", 12);
+    assert.ok(traced.rooms >= 5, `compact suite rooms ${traced.rooms}`);
   });
 });
