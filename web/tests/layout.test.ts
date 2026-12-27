@@ -209,6 +209,26 @@ describe("layout engine across floor sizes", () => {
     if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
   });
 
+  test("open floors keep a primary aisle from reception into the work neighbourhoods", () => {
+    const W = 32;
+    const D = 16;
+    const label = `${W} × ${D} m wide`;
+    const doc = generateOptions(brief(W, D), 0).B;
+    const rooms = roomsOf(doc);
+    const reception = rooms.find((room) => room.k === "reception");
+    if (!reception) fail(label, "reception missing for the circulation check");
+    const quiet = rooms.filter((room) => ["cabin", "focus", "wc", "storeroom", "it", "training"].includes(room.k));
+    const meetings = rooms.filter((room) => room.k === "meeting" || room.k === "board");
+    const y0 = quiet.length ? Math.max(...quiet.map((room) => room.y + room.d / 2)) + 0.2 : 0.4;
+    const y1 = meetings.length ? Math.min(...meetings.map((room) => room.y - room.d / 2)) - 0.2 : reception.y - reception.d / 2 - 0.2;
+    const spine = { x: W / 2 - 0.7, y: y0, w: 1.4, d: Math.max(1, y1 - y0) };
+    for (const entity of doc.ents) {
+      if (isRoom(entity) || entity.k === "plant") continue;
+      if (hit(rect(entity), spine, 0.05)) fail(label, "furniture blocked the primary aisle", entity.k);
+    }
+    if (!doc.notes.some((note) => note.includes("primary aisle"))) fail(label, "circulation note missing");
+  });
+
   test("Efficient, Balanced, and Premium read as different workplace concepts", () => {
     const label = "32 × 16 m wide";
     const options = generateOptions(brief(32, 16, 40), 0);

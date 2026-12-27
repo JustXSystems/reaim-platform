@@ -423,10 +423,23 @@ function packDesks(
   notes: string[],
   W: number,
   D: number,
-) {
+  split = true,
+): number {
   const aisle = plan.aisle;
   const openW = x1 - x0;
   const openD = y1 - y0;
+  if (split && openW >= 14 && openD >= 4.2 && want > 0) {
+    const spine = Math.max(1.5, aisle);
+    const mid = (x0 + x1) / 2;
+    const left = packDesks(entities, x0, y0, mid - spine / 2, y1, Math.ceil(want / 2), option, notes, W, D, false);
+    const right = packDesks(entities, mid + spine / 2, y0, x1, y1, Math.floor(want / 2), option, notes, W, D, false);
+    if (option !== "A") {
+      tryAdd(entities, option === "C" ? "huddle" : "high", mid - spine / 2 - 1.4, y0 + 1.3, 0, W, D);
+      tryAdd(entities, option === "C" ? "high" : "huddle", mid + spine / 2 + 1.4, y1 - 1.3, 0, W, D);
+    }
+    notes.push(`Kept a ${spine.toFixed(1)} m primary aisle from reception and packed desks in two neighbourhoods.`);
+    return left + right;
+  }
   if (openW < 2.2 || openD < 2.4 || want <= 0) {
     if (want > 0) notes.push(`${want} workstations did not fit in the open floor.`);
     return 0;
@@ -536,7 +549,7 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
     [
       [1.1, quiet + 1.5],
       [floor.W - 1.1, quiet + 1.5],
-      [floor.W / 2, y0 - meet - 1.4],
+      [floor.W / 2 - 2.4, y0 - meet - 1.4],
       [2.4, y0 - 1.4],
     ],
     notes,
@@ -685,7 +698,7 @@ function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: strin
     [
       [1.1, quiet + 1.5],
       [floor.W - 1.1, quiet + 1.5],
-      [floor.W / 2, (quiet + floor.D - amenity - meet) / 2],
+      [floor.W / 2 - 2.4, (quiet + floor.D - amenity - meet) / 2],
     ],
     notes,
     floor.W,
@@ -733,6 +746,11 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
       } else {
         markBox(blocked, nx, ny, cell, rect(entity), 0.08);
       }
+    }
+    const reception = entities.find((entity) => entity.k === "reception");
+    if (reception) {
+      const spine = Math.max(1.5, plan.aisle);
+      markBox(blocked, nx, ny, cell, { x: floor.W / 2 - spine / 2, y: 0.3, w: spine, d: Math.max(1, reception.y - (reception.d ?? 4) / 2 - 0.3) }, 0);
     }
   };
   refresh();
