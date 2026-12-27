@@ -97,11 +97,19 @@ export type StudioDocumentResponse = {
 };
 
 export async function getStudioDocument(id: string) {
+  let response: Response;
   try {
-    return await request<StudioDocumentResponse>(`/projects/${id}/studio`);
+    response = await fetch(`${apiBase}/projects/${id}/studio`, { cache: "no-store" });
   } catch {
+    throw new Error(`Cannot reach the API at ${apiBase}. Start the API on port 8000.`);
+  }
+  if (response.status === 404) {
     return null;
   }
+  if (!response.ok) {
+    throw new Error(`/projects/${id}/studio failed with ${response.status}`);
+  }
+  return (await response.json()) as StudioDocumentResponse;
 }
 
 export function studioQuery(project: Project) {

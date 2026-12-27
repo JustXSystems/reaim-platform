@@ -31,7 +31,20 @@ export default async function ProjectStudioPage({
     );
   }
 
-  const studio = await getStudioDocument(project.id);
+  let studio = null;
+  try {
+    studio = await getStudioDocument(project.id);
+  } catch (error) {
+    return (
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-6 py-16">
+        <h1 className="text-2xl font-semibold">Studio could not be loaded</h1>
+        <p className="text-platinum/70">{error instanceof Error ? error.message : "The studio document is unavailable."}</p>
+        <Link href="/" className="text-sm text-amber hover:underline">
+          Back to projects
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <StudioWorkspace
