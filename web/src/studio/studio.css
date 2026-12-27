@@ -8,6 +8,7 @@
   --stage: #edf0f2;
   --overlay: #101722ee;
   display: grid;
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: hidden;
@@ -107,6 +108,21 @@
   border-radius: 5px;
   background: var(--in);
   color: var(--ink);
+}
+
+.studio-shell.drop::after {
+  content: "Drop the drawing to import it";
+  position: absolute;
+  inset: 8px;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #e8a44e;
+  border-radius: 8px;
+  background: #101722e0;
+  color: #fff;
+  font-size: 18px;
+  pointer-events: none;
 }
 
 .studio-stage {

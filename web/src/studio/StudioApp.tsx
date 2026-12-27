@@ -73,6 +73,8 @@ export function StudioApp({
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState<ImportedPlan | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
+  const [dropOver, setDropOver] = useState(false);
+  const dropDepth = useRef(0);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
@@ -404,6 +406,28 @@ export function StudioApp({
     onNudge: nudgeSelected,
   });
 
+  const openDroppedFile = async (file: File) => {
+    if (/\.json$/i.test(file.name) || file.type === "application/json") {
+      try {
+        const saved = parseProjectFile(await file.text());
+        const next = createStudioState(project, saved);
+        commit(next);
+        setSelected(null);
+        setToast(`Opened ${next.meta.proj}.`);
+      } catch (error) {
+        setToast(error instanceof Error ? error.message : "This is not a ReAIM project file. Choose a .json file made with Save file.");
+      }
+      return;
+    }
+    try {
+      const drawing = await readFloorPlan(file);
+      setImporting(drawing);
+      setImportWidth(drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "This file could not be opened.");
+    }
+  };
+
   const saveVersion = (name: string, ts: number) => {
     const next = clone(state);
     next.vers = [
@@ -448,7 +472,34 @@ export function StudioApp({
   };
 
   return (
-    <div className="studio-shell" data-theme={theme}>
+    <div
+      className={`studio-shell${dropOver ? " drop" : ""}`}
+      data-theme={theme}
+      onDragEnter={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        dropDepth.current += 1;
+        setDropOver(true);
+      }}
+      onDragOver={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        dropDepth.current = Math.max(0, dropDepth.current - 1);
+        if (!dropDepth.current) setDropOver(false);
+      }}
+      onDrop={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        dropDepth.current = 0;
+        setDropOver(false);
+        const file = event.dataTransfer.files[0];
+        if (file) void openDroppedFile(file);
+      }}
+    >
       <div className="studio-toolbar">
         <strong>{state.meta.proj}</strong>
         <div className="studio-seg" aria-label="View">
@@ -526,15 +577,7 @@ export function StudioApp({
             const file = event.target.files?.[0];
             event.target.value = "";
             if (!file) return;
-            try {
-              const saved = parseProjectFile(await file.text());
-              const next = createStudioState(project, saved);
-              commit(next);
-              setSelected(null);
-              setToast(`Opened ${next.meta.proj}.`);
-            } catch (error) {
-              setToast(error instanceof Error ? error.message : "This is not a ReAIM project file. Choose a .json file made with Save file.");
-            }
+            void openDroppedFile(file);
           }}
         />
         <input
@@ -546,13 +589,7 @@ export function StudioApp({
             const file = event.target.files?.[0];
             event.target.value = "";
             if (!file) return;
-            try {
-              const drawing = await readFloorPlan(file);
-              setImporting(drawing);
-              setImportWidth(drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W);
-            } catch (error) {
-              setToast(error instanceof Error ? error.message : "This file could not be opened.");
-            }
+            void openDroppedFile(file);
           }}
         />
       </div>
