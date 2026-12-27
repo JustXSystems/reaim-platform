@@ -284,3 +284,19 @@
       "left right";
   }
 }
+
+@media (max-width: 640px) {
+  .studio-shell {
+    overflow: auto;
+    grid-template: auto 48vh auto minmax(360px, auto) minmax(360px, auto) / minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "mid"
+      "opt"
+      "left"
+      "right";
+  }
+  .studio-panel { min-height: 360px; max-height: 70vh; }
+  .studio-options { grid-template-columns: 1fr; }
+  .studio-toolbar { align-items: stretch; }
+}
