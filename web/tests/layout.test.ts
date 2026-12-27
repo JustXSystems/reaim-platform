@@ -4,6 +4,7 @@ import { isRoom } from "../src/studio/catalog";
 import { hit, inside, rect } from "../src/studio/geometry";
 import { sanitizeDoc } from "../src/studio/document";
 import { analyzeFloor, generateOptions, generateOptionsFromPlan, hasPlanGeometry } from "../src/studio/layout";
+import { schemeFromNotes } from "../src/studio/architects";
 import { architectProgram } from "../src/studio/program";
 import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
 
@@ -204,6 +205,27 @@ describe("layout engine across floor sizes", () => {
       }
     });
   }
+
+  test("six Generate variations stay unique for every option and floor type", () => {
+    for (const floor of FLOORS) {
+      const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+      for (const option of OPTIONS) {
+        const seen = new Set<string>();
+        const schemes = new Set<string>();
+        for (let variation = 0; variation < 6; variation += 1) {
+          const doc = generateOptions(brief(floor.W, floor.D), variation)[option];
+          assertLayout(`${label} option ${option} variation ${variation}`, option, doc, floor.W, floor.D);
+          seen.add(signature(doc));
+          schemes.add(schemeFromNotes(doc.notes));
+        }
+        if (seen.size < 6) fail(`${label} option ${option}`, "Generate repeated a layout within six clicks", `${seen.size} unique`);
+        if (schemes.size < 6) fail(`${label} option ${option}`, "Generate repeated an architect scheme within six clicks", [...schemes].join(", "));
+      }
+      const click = generateOptions(brief(floor.W, floor.D), 3);
+      const labels = OPTIONS.map((option) => schemeFromNotes(click[option].notes));
+      if (new Set(labels).size < 3) fail(label, "A, B, and C used the same architect scheme", labels.join(", "));
+    }
+  });
 
   test("a second Generate click rebuilds Efficient, Balanced, and Premium on every floor type", () => {
     for (const floor of FLOORS) {
@@ -506,6 +528,21 @@ describe("layout engine across floor sizes", () => {
     if (!roomsOf(options.C).some((room) => room.k === "board")) fail(label, "converted Premium missed the boardroom");
     if (roomsOf(options.A).filter((room) => room.k === "cabin").length > roomsOf(options.B).filter((room) => room.k === "cabin").length) {
       fail(label, "converted Efficient enclosed more cabins than Balanced");
+    }
+  });
+
+  test("converted Generate clicks change the fit-out without moving uploaded rooms", () => {
+    const source = convertedPlan();
+    const first = generateOptionsFromPlan(brief(source.W, source.D), source, 1);
+    const second = generateOptionsFromPlan(brief(source.W, source.D), source, 2);
+    for (const option of OPTIONS) {
+      assertLayout(`converted option ${option} click 2`, option, second[option], source.W, source.D);
+      if (signature(first[option]) === signature(second[option])) {
+        fail(`converted option ${option}`, "Generate left the converted fit-out unchanged");
+      }
+      const before = source.ents.filter(isRoom).map((room) => `${room.id}:${room.x}:${room.y}:${room.w}:${room.d}`).sort().join("|");
+      const after = roomsOf(second[option]).map((room) => `${room.id}:${room.x}:${room.y}:${room.w}:${room.d}`).sort().join("|");
+      if (before !== after) fail(`converted option ${option}`, "Generate moved uploaded rooms");
     }
   });
 });
