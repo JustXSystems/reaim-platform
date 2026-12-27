@@ -38,6 +38,7 @@ import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
 import { BoqView } from "./BoqView";
+import { CompareView } from "./CompareView";
 import { SliderView } from "./SliderView";
 import { ToolbarMenus } from "./ToolbarMenus";
 import { VersionPanel } from "./VersionPanel";
@@ -861,28 +862,14 @@ export function StudioApp({
           />
         ) : null}
         {view === "compare" ? (
-          <div className="studio-page" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
-            {(["A", "B", "C"] as OptionId[]).map((option) => (
-              <div key={option}>
-                <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, state.look) }} />
-                <h2>
-                  {option} · {OPTIONS[option]}
-                </h2>
-                <p>{allStats[option].ws} seats</p>
-                <p>{formatInr(allStats[option].Q.total)}</p>
-                <p>Score {allStats[option].score.toFixed(1)}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    commit({ ...state, cur: option });
-                    setView("plan");
-                  }}
-                >
-                  Open option {option}
-                </button>
-              </div>
-            ))}
-          </div>
+          <CompareView
+            state={state}
+            allStats={allStats}
+            onUse={(option) => {
+              commit({ ...state, cur: option });
+              setView("plan");
+            }}
+          />
         ) : null}
         {selectedEntity && view === "plan" ? (
           <Inspector
