@@ -3,6 +3,7 @@
 import { useRef, type PointerEvent } from "react";
 import { clamp } from "./catalog";
 import type { CropBox, ImportedPlan } from "./importPlan";
+import { classifyLabel } from "./planLabels";
 
 export function ImportDialog({
   plan,
@@ -31,6 +32,15 @@ export function ImportDialog({
   const handle = Math.max(plan.width, plan.height) / 60;
   const depth = width >= 2 && width <= 200 ? (width * h) / Math.max(w, 1) : null;
   const ready = width >= 2 && width <= 200 && w > 8 && h > 8;
+  const labels = [
+    ...new Set(
+      (plan.labels || [])
+        .map((label) => classifyLabel(label.text))
+        .filter((label) => label && (label.kind !== "other" || /open|shop|hall|desk|floor/i.test(label.name)))
+        .map((label) => label!.name),
+    ),
+  ];
+  const suggested = plan.suggestedWidth && plan.suggestedWidth >= 2 ? plan.suggestedWidth : null;
 
   const point = (event: PointerEvent<SVGSVGElement>) => {
     const node = svgRef.current;
@@ -103,6 +113,20 @@ export function ImportDialog({
         <p className="studio-muted">{plan.name}</p>
         <p>Drag the amber corners onto the outside corners of the floor. Then enter its real width.</p>
         {plan.scaleNote ? <p className="studio-muted">{plan.scaleNote}</p> : null}
+        <div className="studio-import-report" aria-label="Import reading report">
+          <p>
+            Scale:{" "}
+            <strong>
+              {suggested
+                ? `${suggested.toFixed(2)} m from the ${plan.scaleNote ? "catalog or title block" : "title block"}`
+                : "type the floor width"}
+            </strong>
+            {plan.suggestedDepth ? ` · depth ${plan.suggestedDepth.toFixed(2)} m` : ""}
+          </p>
+          <p>{plan.cropLocked ? "Crop locked onto the floor plate." : "Crop is using the sheet bounds. Check the amber corners."}</p>
+          <p>{labels.length ? `Labels: ${labels.join(", ")}` : "No room labels were read from this sheet."}</p>
+          {plan.unread ? <p className="studio-import-warn">This sheet looks unread. Confirm the crop and width before converting.</p> : null}
+        </div>
         {plan.pages > 1 ? (
           <label>
             PDF page

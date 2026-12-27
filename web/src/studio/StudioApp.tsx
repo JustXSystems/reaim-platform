@@ -53,6 +53,13 @@ import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
+function convertToast(traced: { entities: { name?: string; w?: number; d?: number }[]; rooms: number; walls: number }) {
+  if (!traced.entities.length) return "No walls were found. Check the scale, or draw rooms from the Library.";
+  const kept = [...new Set(traced.entities.filter((entity) => entity.w && entity.d && entity.name && !/^Room \d+$/.test(entity.name)).map((entity) => entity.name as string))];
+  const summary = `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`;
+  return kept.length ? `${summary} Kept drawing names: ${kept.join(", ")}.` : `${summary} Named leftover rooms from the brief.`;
+}
+
 const apiViews: ViewId[] = ["sheet", "plan", "3d", "render", "boq", "compare", "wipe"];
 const viewLabel: Record<ViewId, string> = {
   sheet: "Blueprint",
@@ -288,11 +295,7 @@ export function StudioApp({
         setImporting(null);
         setSelected(null);
         setView("plan");
-        setToast(
-          traced.entities.length
-            ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}. Named them and placed furniture from the brief.`
-            : "No walls were found. Check the scale, or draw rooms from the Library.",
-        );
+        setToast(convertToast(traced));
       } catch (error) {
         commit({ ...state, under: underlay });
         setImporting(null);
@@ -328,11 +331,7 @@ export function StudioApp({
       commit(next);
       setSelected(null);
       setView("plan");
-      setToast(
-        traced.entities.length
-          ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}. Named them and placed furniture from the brief.`
-          : "No walls were found. Check the scale, or draw rooms from the Library.",
-      );
+      setToast(convertToast(traced));
     } catch (error) {
       setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
     }
@@ -997,6 +996,8 @@ export function StudioApp({
                   labels,
                   suggestedWidth: size.width ?? importing.suggestedWidth,
                   suggestedDepth: size.depth ?? importing.suggestedDepth,
+                  cropLocked: crop[2] < rendered.width * 0.98 || crop[3] < rendered.height * 0.98,
+                  unread: !(labels && labels.length) && !((size.width ?? importing.suggestedWidth) && (size.width ?? importing.suggestedWidth)! >= 2),
                 });
                 if (size.width && size.width >= 2) setImportWidth(size.width);
               });

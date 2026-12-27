@@ -46,6 +46,8 @@ export type ImportedPlan = {
   pdf?: ArrayBuffer;
   crop: CropBox;
   labels?: PlanLabel[];
+  cropLocked?: boolean;
+  unread?: boolean;
 };
 
 async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
@@ -70,7 +72,9 @@ async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasEl
   } catch {
     labels ??= [];
   }
-  return { ...plan, labels, suggestedWidth, suggestedDepth, crop: [crop[0], crop[1], crop[2], crop[3]] };
+  const cropLocked = crop[2] < plan.width * 0.98 || crop[3] < plan.height * 0.98;
+  const unread = !(labels && labels.length) && !(suggestedWidth && suggestedWidth >= 2);
+  return { ...plan, labels, suggestedWidth, suggestedDepth, crop: [crop[0], crop[1], crop[2], crop[3]], cropLocked, unread };
 }
 
 export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
@@ -113,6 +117,8 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
     suggestedWidth: plan.suggestedDepth ?? plan.suggestedWidth,
     suggestedDepth: plan.suggestedWidth ?? plan.suggestedDepth,
     labels: plan.labels?.map((label) => ({ ...label, x: plan.height - label.y, y: label.x })),
+    cropLocked: plan.cropLocked,
+    unread: plan.unread,
   };
 }
 
