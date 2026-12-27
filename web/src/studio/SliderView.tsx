@@ -30,7 +30,7 @@ function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, sho
     return wipeSheetSvg(doc, option);
   }
   if ((layer === "3d" || layer === "render") && shot) {
-    return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" />`;
+    return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" data-floor-view="${floorViewBox(doc)}" />`;
   }
   return `<svg viewBox="${floorViewBox(doc)}" aria-label="Option ${option}">${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
 }

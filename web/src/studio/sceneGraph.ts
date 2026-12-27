@@ -147,19 +147,30 @@ export function populateStudioScene(scene: THREE.Scene, doc: LayoutDoc, look: Lo
   addPart(scene, "b", shell, (doc.W * 3) / 4 + 0.45, doc.D, 0, doc.W / 2 - 0.9, 0.16, wallHeight, 0, doc.W, doc.D);
 }
 
+export function floorViewSize(doc: LayoutDoc) {
+  return { w: doc.W + 4.8, h: doc.D + 6.2 };
+}
+
 export function captureTopView(doc: LayoutDoc, look: Look, mode: "3d" | "render", width: number, height: number) {
+  const view = floorViewSize(doc);
+  const aspect = view.w / view.h;
+  let pixelW = Math.max(320, Math.round(width));
+  let pixelH = Math.max(240, Math.round(pixelW / aspect));
+  if (pixelH < height) {
+    pixelH = Math.max(240, Math.round(height));
+    pixelW = Math.max(320, Math.round(pixelH * aspect));
+  }
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
   renderer.setPixelRatio(1);
-  renderer.setSize(Math.max(1, width), Math.max(1, height), false);
+  renderer.setSize(pixelW, pixelH, false);
   renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
   populateStudioScene(scene, doc, look, mode);
-  const span = Math.max(doc.W, doc.D) * 0.62;
-  const aspect = width / Math.max(height, 1);
-  const camera = new THREE.OrthographicCamera(-span * aspect, span * aspect, span, -span, 1, 120);
-  camera.position.set(0, 60, 0);
+  const camera = new THREE.OrthographicCamera(-view.w / 2, view.w / 2, view.h / 2, -view.h / 2, 1, 120);
+  const cz = 0.7;
+  camera.position.set(0, 60, cz);
   camera.up.set(0, 0, -1);
-  camera.lookAt(0, 0, 0);
+  camera.lookAt(0, 0, cz);
   renderer.render(scene, camera);
   const url = renderer.domElement.toDataURL("image/png");
   scene.traverse((node) => {
