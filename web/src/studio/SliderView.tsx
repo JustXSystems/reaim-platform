@@ -60,6 +60,7 @@ export function SliderView({ state }: { state: StudioState }) {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [playing, setPlaying] = useState(false);
   const [shots, setShots] = useState<Record<string, string>>({});
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const dragging = useRef<"wipe" | "pan" | "pinch" | null>(null);
   const handle = useRef(0);
@@ -72,8 +73,27 @@ export function SliderView({ state }: { state: StudioState }) {
   useEffect(() => {
     const node = stage.current;
     if (!node) return;
-    const width = Math.max(320, Math.round(node.clientWidth));
-    const height = Math.max(240, Math.round(node.clientHeight));
+    let timer = 0;
+    const measure = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setStageSize({ width: node.clientWidth, height: node.clientHeight });
+      }, 120);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const width = Math.max(320, Math.round(stageSize.width || node.clientWidth));
+    const height = Math.max(240, Math.round(stageSize.height || node.clientHeight));
     const next: Record<string, string> = {};
     const capture = (layer: WipeLayer, option: OptionId) => {
       if (layer !== "3d" && layer !== "render") return;
@@ -87,7 +107,7 @@ export function SliderView({ state }: { state: StudioState }) {
       capture(rightLayer, right);
     }
     setShots(next);
-  }, [four, left, leftLayer, right, rightLayer, state.cur, state.look, state.opt]);
+  }, [four, left, leftLayer, right, rightLayer, stageSize.height, stageSize.width, state.cur, state.look, state.opt]);
 
   useEffect(() => () => cancelAnimationFrame(playFrame.current), []);
 
