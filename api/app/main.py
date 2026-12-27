@@ -1,0 +1,80 @@
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.db import Base, SessionLocal, engine, get_db
+from app.models import Project
+from app.schemas import HealthOut, ProjectCreate, ProjectOut
+from app.settings import settings
+
+
+def seed_if_empty() -> None:
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        if db.scalar(select(Project.id).limit(1)) is None:
+            db.add(
+                Project(
+                    name="Corporate office pilot",
+                    city="Bengaluru",
+                    area_sqft=4200,
+                    seats=40,
+                    finish_level="standard",
+                    status="draft",
+                )
+            )
+            db.commit()
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    seed_if_empty()
+    yield
+
+
+app = FastAPI(title="ReAIM AI API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", response_model=HealthOut)
+def health(db: Session = Depends(get_db)) -> HealthOut:
+    try:
+        db.execute(text("SELECT 1"))
+        database = "ok"
+    except Exception:
+        database = "unavailable"
+    return HealthOut(status="ok" if database == "ok" else "degraded", service="reaim-api", database=database)
+
+
+@app.get("/projects", response_model=list[ProjectOut])
+def list_projects(db: Session = Depends(get_db)) -> list[Project]:
+    return list(db.scalars(select(Project).order_by(Project.created_at.desc())))
+
+
+@app.post("/projects", response_model=ProjectOut, status_code=201)
+def create_project(payload: ProjectCreate, db: Session = Depends(get_db)) -> Project:
+    project = Project(**payload.model_dump())
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+@app.get("/projects/{project_id}", response_model=ProjectOut)
+def get_project(project_id: UUID, db: Session = Depends(get_db)) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project

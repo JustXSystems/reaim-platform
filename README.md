@@ -1,0 +1,48 @@
+# ReAIM AI Platform
+
+Layout Studio and commercial fit-out platform for **ReAIM AI**, built by **JustXSystems**.
+
+| | |
+|--|--|
+| **Client** | ReAIM AI |
+| **Phase 1** | Layout Studio — brief or floor plan to an editable 2D/3D design |
+| **Stack** | Next.js · FastAPI · PostgreSQL |
+| **Repo** | https://github.com/JustXSystems/reaim-platform |
+
+## Documentation
+
+| Goal | Document |
+|------|----------|
+| Product | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
+| Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Phase 1 scope | [`docs/PHASE1.md`](docs/PHASE1.md) |
+
+## Local development
+
+```bash
+copy .env.example .env
+docker compose up -d
+python -m venv api\.venv
+api\.venv\Scripts\pip install -r api\requirements.txt
+npm install --prefix web
+```
+
+Start the API and web app in two terminals:
+
+```bash
+api\.venv\Scripts\python -m uvicorn app.main:app --app-dir api --reload --host 0.0.0.0 --port 8000
+npm run dev --prefix web -- --port 3005
+```
+
+- Dashboard: http://localhost:3005
+- Studio prototype: http://localhost:3005/studio
+- API health: http://127.0.0.1:8000/health
+
+## Layout
+
+```
+web/         Next.js dashboard and studio shell
+api/         FastAPI project API
+prototype/   Current working Layout Studio HTML
+docs/        Product and architecture notes
+```

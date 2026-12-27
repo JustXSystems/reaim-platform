@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: reaim-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reaim
+      POSTGRES_USER: reaim
+      POSTGRES_PASSWORD: devpassword
+    ports:
+      - "5433:5432"
+    volumes:
+      - reaim_pg_data:/var/lib/postgresql/data
+      - ./api/sql/001_init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reaim -d reaim"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  reaim_pg_data:
