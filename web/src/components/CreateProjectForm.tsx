@@ -11,7 +11,8 @@ export function CreateProjectForm() {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setPending(true);
     setError(null);
     try {
@@ -22,7 +23,7 @@ export function CreateProjectForm() {
         seats: Number(form.get("seats") ?? 0),
         finish_level: String(form.get("finish_level") ?? "standard"),
       });
-      event.currentTarget.reset();
+      formElement.reset();
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the project");
