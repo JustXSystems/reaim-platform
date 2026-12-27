@@ -393,8 +393,14 @@ export function SliderView({ state }: { state: StudioState }) {
         {bands.map((_, index) => {
           const edges = [0, ...positions, 100];
           const mid = (edges[index] + edges[index + 1]) / 2;
+          const span = ((edges[index + 1] - edges[index]) / 100) * (vertical ? stageSize.height : stageSize.width);
+          const cramped = stageSize.width > 0 && span < (vertical ? 70 : 56);
           return (
-            <div key={`label-${index}`} className="studio-wipe-label" style={vertical ? { top: `${mid}%` } : { left: `${mid}%` }}>
+            <div
+              key={`label-${index}`}
+              className="studio-wipe-label"
+              style={{ ...(vertical ? { top: `${mid}%` } : { left: `${mid}%` }), visibility: cramped ? "hidden" : "visible" }}
+            >
               {bandName(index)}
             </div>
           );

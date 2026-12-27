@@ -262,7 +262,7 @@
 .studio-wipe.vertical .studio-wipe-handle { top: auto; bottom: auto; left: 0; right: 0; width: auto; height: 44px; margin: -22px 0 0; cursor: ns-resize; }
 .studio-wipe.vertical .studio-wipe-handle::before { left: 0; right: 0; width: auto; top: 21px; bottom: auto; height: 2px; }
 .studio-wipe.vertical .studio-wipe-handle::after { left: 50%; top: 2px; margin: 0 0 0 -20px; transform: rotate(90deg); }
-.studio-wipe-label { position: absolute; top: 12px; bottom: auto; transform: translateX(-50%); background: #101722e6; color: #fff; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 7px; pointer-events: none; z-index: 2; }
+.studio-wipe-label { position: absolute; top: 12px; bottom: auto; transform: translateX(-50%); background: #101722e6; color: #fff; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 7px; pointer-events: none; z-index: 2; white-space: nowrap; }
 .studio-wipe.vertical .studio-wipe-label { left: 50%; top: auto; transform: translate(-50%, -50%); }
 .studio-wipe-sides { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 3; }
 .studio-wipe-sides fieldset { pointer-events: auto; border: 0; margin: 0; padding: 6px 8px 6px 12px; background: var(--overlay); color: var(--ink); border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0b121b33; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(10px); }
