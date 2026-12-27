@@ -139,6 +139,7 @@
 .studio-ask input { flex: 1; }
 .studio-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-chips button { height: auto; min-height: 0; padding: 7px 8px; font-size: 12px; text-align: left; color: #a9b7c5; }
+.studio-clash { height: auto; min-height: 0; padding: 8px; text-align: left; font-size: 13px; color: #f0b4ae; }
 
 .studio-table { width: 100%; border-collapse: collapse; color: #101722; }
 .studio-table th, .studio-table td { padding: 7px 8px; border-bottom: 1px solid #cdd5dc; text-align: left; }
