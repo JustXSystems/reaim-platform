@@ -60,7 +60,7 @@ export const LIGHTS: Record<LightId, string> = {
   cool: "Cool 5000K",
 };
 
-export type LibraryGroup = "rooms" | "work" | "meet" | "lounge" | "pantry" | "storage" | "fitout";
+export type LibraryGroup = "rooms" | "work" | "meet" | "lounge" | "pantry" | "storage" | "support" | "fitout";
 
 export const LIBRARY_GROUPS: Array<{ id: LibraryGroup; n: string }> = [
   { id: "rooms", n: "Rooms" },
@@ -69,6 +69,7 @@ export const LIBRARY_GROUPS: Array<{ id: LibraryGroup; n: string }> = [
   { id: "lounge", n: "Lounge" },
   { id: "pantry", n: "Pantry" },
   { id: "storage", n: "Storage" },
+  { id: "support", n: "Support" },
   { id: "fitout", n: "Fit-out" },
 ];
 
@@ -484,6 +485,74 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
       ["b", "metal", 0, 0, 0, 0.45, 0.5, 1.85],
       ["b", "dark", 0, 0.24, 1.2, 0.08, 0.02, 0.06],
       ["b", "dark", 0, 0.24, 0.55, 0.08, 0.02, 0.06],
+    ],
+  },
+  printer: {
+    n: "Multifunction printer",
+    w: 0.7,
+    d: 0.65,
+    rate: 86000,
+    g: "support",
+    solid: [0, 0, 0.7, 0.65],
+    p: [
+      ["b", "white", 0, 0, 0, 0.7, 0.65, 1.05],
+      ["b", "dark", 0, 0, 1.05, 0.62, 0.55, 0.08],
+      ["b", "scr", 0.18, 0.22, 1.13, 0.22, 0.12, 0.04],
+    ],
+  },
+  filing: {
+    n: "Filing cabinet",
+    w: 0.5,
+    d: 0.62,
+    rate: 18500,
+    g: "support",
+    solid: [0, 0, 0.5, 0.62],
+    p: [
+      ["b", "metal", 0, 0, 0, 0.5, 0.62, 1.25],
+      ["b", "dark", 0, 0.3, 0.95, 0.22, 0.02, 0.04],
+      ["b", "dark", 0, 0.3, 0.62, 0.22, 0.02, 0.04],
+      ["b", "dark", 0, 0.3, 0.29, 0.22, 0.02, 0.04],
+    ],
+  },
+  lockbank: {
+    n: "Locker bank",
+    w: 1.8,
+    d: 0.5,
+    rate: 54000,
+    g: "support",
+    solid: [0, 0, 1.8, 0.5],
+    p: [
+      ["b", "metal", 0, 0, 0, 1.8, 0.5, 1.85],
+      ["b", "dark", -0.6, 0.24, 1.1, 0.08, 0.02, 0.06],
+      ["b", "dark", 0, 0.24, 1.1, 0.08, 0.02, 0.06],
+      ["b", "dark", 0.6, 0.24, 1.1, 0.08, 0.02, 0.06],
+    ],
+  },
+  coat: {
+    n: "Coat stand",
+    w: 0.5,
+    d: 0.5,
+    rate: 6500,
+    g: "support",
+    solid: [0, 0, 0.35, 0.35],
+    p: [
+      ["c", "dark", 0, 0, 0, 0.32, 0.32, 0.04],
+      ["c", "dwood", 0, 0, 0.04, 0.06, 0.06, 1.55],
+      ["b", "dwood", 0, 0, 1.45, 0.42, 0.04, 0.04],
+      ["b", "dwood", 0, 0, 1.45, 0.04, 0.42, 0.04],
+    ],
+  },
+  rack: {
+    n: "Server rack",
+    w: 0.7,
+    d: 0.9,
+    rate: 125000,
+    g: "support",
+    solid: [0, 0, 0.7, 0.9],
+    p: [
+      ["b", "dark", 0, 0, 0, 0.7, 0.9, 2],
+      ["b", "scr", 0, 0.42, 0.2, 0.58, 0.04, 1.6],
+      ["b", "metal", 0, 0.44, 1.7, 0.2, 0.02, 0.08],
     ],
   },
   plant: { n: "Planter", w: 0.6, d: 0.6, rate: 6500, g: "fitout", solid: [0, 0, 0.5, 0.5], p: plant(0, 0) },

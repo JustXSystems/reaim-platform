@@ -51,6 +51,11 @@ export type FurnitureKind =
   | "cafe"
   | "store"
   | "locker"
+  | "printer"
+  | "filing"
+  | "lockbank"
+  | "coat"
+  | "rack"
   | "plant"
   | "pglass"
   | "psolid";

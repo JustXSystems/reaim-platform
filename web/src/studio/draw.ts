@@ -48,6 +48,11 @@ function detailMarkup(kind: string, look: Look, index: number) {
   if (kind === "task") return arms(0, 0);
   if (kind === "credenza") return box(-0.45, 0, 0.7, 0.28, "none") + box(0.45, 0, 0.7, 0.28, "none");
   if (kind === "locker") return box(0, 0, 0.32, 0.36, "none") + dot(0.12, 0.08, 0.03, palette.dark);
+  if (kind === "printer") return box(0.16, 0.18, 0.18, 0.1, palette.scr);
+  if (kind === "filing") return box(0, 0.18, 0.18, 0.03, palette.dark);
+  if (kind === "lockbank") return [-0.6, 0, 0.6].map((x) => box(x, 0, 0.5, 0.36, "none")).join("");
+  if (kind === "coat") return box(0, 0, 0.36, 0.03, palette.dwood) + box(0, 0, 0.03, 0.36, palette.dwood);
+  if (kind === "rack") return box(0, 0.28, 0.5, 0.04, palette.scr);
   if (kind === "desk") {
     return (
       arms(0, 0.32) +
