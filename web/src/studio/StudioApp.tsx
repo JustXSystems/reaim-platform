@@ -20,7 +20,7 @@ import { metrics } from "./analysis";
 import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
-import { readFloorPlan } from "./importPlan";
+import { readFloorPlan, type ImportedPlan } from "./importPlan";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas } from "./PlanCanvas";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -47,7 +47,7 @@ export function StudioApp({
   const [history, setHistory] = useState<string[]>([]);
   const [future, setFuture] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [importing, setImporting] = useState<{ name: string; src: string; width: number } | null>(null);
+  const [importing, setImporting] = useState<ImportedPlan | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -265,7 +265,7 @@ export function StudioApp({
           ref={fileRef}
           type="file"
           hidden
-          accept=".pdf,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
+          accept=".pdf,.dxf,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
           onChange={async (event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
@@ -273,7 +273,7 @@ export function StudioApp({
             try {
               const drawing = await readFloorPlan(file);
               setImporting(drawing);
-              setImportWidth(doc.W);
+              setImportWidth(drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W);
             } catch (error) {
               setToast(error instanceof Error ? error.message : "This file could not be opened.");
             }
@@ -527,7 +527,7 @@ export function StudioApp({
                 className="studio-go"
                 onClick={() => {
                   const width = clamp(importWidth, 2, 200);
-                  const height = (width * doc.D) / doc.W;
+                  const height = (width * importing.height) / Math.max(importing.width, 1);
                   const underlay: Underlay = {
                     src: importing.src,
                     name: importing.name,
