@@ -1,6 +1,7 @@
-import { FURNITURE, isRoom, ROOMS, round1 } from "./catalog";
+import { FURNITURE, furnitureSpec, isRoom, ROOMS, round1 } from "./catalog";
+import { nameAndFurnish } from "./furnishPlan";
 import { hit, inside, rect } from "./geometry";
-import { nextEntityId, resetIds } from "./ids";
+import { nextEntityId, rememberIds, resetIds } from "./ids";
 import type { Brief, DoorSide, Entity, FurnitureKind, LayoutDoc, OptionId, RoomKind, WallKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -470,6 +471,42 @@ export function generateOptions(brief: Brief) {
     A: layoutFromBrief(brief, "A"),
     B: layoutFromBrief(brief, "B"),
     C: layoutFromBrief(brief, "C"),
+  };
+}
+
+export function hasPlanGeometry(doc: LayoutDoc) {
+  return doc.notes.some((note) => note.startsWith("Converted from")) || doc.ents.some((entity) => entity.k === "psolid" || entity.k === "pglass");
+}
+
+function briefForOption(brief: Brief, option: OptionId): Brief {
+  return {
+    ...brief,
+    ws: Math.round(brief.ws * (option === "A" ? 1.1 : option === "C" ? 0.8 : 1)),
+    booth: option === "C" ? Math.min(6, brief.booth + 1) : brief.booth,
+  };
+}
+
+export function layoutFromPlan(brief: Brief, option: OptionId, doc: LayoutDoc): LayoutDoc {
+  const structure = doc.ents.filter((entity) => isRoom(entity) || furnitureSpec(entity)?.part);
+  if (!structure.some(isRoom)) return layoutFromBrief({ ...brief, W: doc.W, D: doc.D }, option);
+  const optionBrief = briefForOption({ ...brief, W: doc.W, D: doc.D }, option);
+  const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief);
+  const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
+  return {
+    W: doc.W,
+    D: doc.D,
+    ents: furnished.entities,
+    fin: option === "A" ? "essential" : option === "C" ? "premium" : "signature",
+    notes: [source, `Option ${option} kept the uploaded rooms and walls, then named and furnished them from the brief.`],
+  };
+}
+
+export function generateOptionsFromPlan(brief: Brief, doc: LayoutDoc) {
+  rememberIds(doc.ents.map((entity) => entity.id));
+  return {
+    A: layoutFromPlan(brief, "A", doc),
+    B: layoutFromPlan(brief, "B", doc),
+    C: layoutFromPlan(brief, "C", doc),
   };
 }
 

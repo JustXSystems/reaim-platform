@@ -32,7 +32,7 @@ import { nameAndFurnish } from "./furnishPlan";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
-import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
+import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -198,16 +198,23 @@ export function StudioApp({
   };
 
   const generate = () => {
-    const blocked = generateBlockReason(doc.W, doc.D) ?? (state.under ? generateBlockReason(state.under.W, state.under.D) : null);
+    const width = state.under && underlayVisible(state.under, state.cur, doc) ? state.under.W : doc.W;
+    const depth = state.under && underlayVisible(state.under, state.cur, doc) ? state.under.D : doc.D;
+    const blocked = generateBlockReason(width, depth);
     if (blocked) {
       setToast(blocked);
       return;
     }
-    const next = { ...state, opt: generateOptions(state.brief) };
+    const brief = { ...state.brief, W: width, D: depth };
+    const next = {
+      ...state,
+      brief,
+      opt: hasPlanGeometry(doc) ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }) : generateOptions(brief),
+    };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
-    setToast("Three layout options are ready.");
+    setToast(hasPlanGeometry(doc) ? "Three options were furnished inside the uploaded floor plan." : "Three layout options are ready.");
   };
 
   const placeUnderlay = (convert: boolean) => {
@@ -375,7 +382,9 @@ export function StudioApp({
     if (change.floor) next.look.floor = change.floor;
     if (change.accent) next.look.acc = change.accent;
     if (geometry) {
-      if (change.W || change.D) next.opt = generateOptions(next.brief);
+      const plan = hasPlanGeometry(state.opt[state.cur]) ? state.opt[state.cur] : null;
+      if (plan) next.opt = generateOptionsFromPlan(next.brief, plan);
+      else if (change.W || change.D) next.opt = generateOptions(next.brief);
       else next.opt[next.cur] = layoutFromBrief(next.brief, next.cur);
     }
     if (change.finish) next.opt[next.cur].fin = change.finish;
