@@ -785,7 +785,7 @@ export function StudioApp({
 
       <main className="studio-stage">
         {view === "sheet" ? (
-          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} onWide={() => setWide((current) => !current)} />
+          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={state.under} onWide={() => setWide((current) => !current)} />
         ) : null}
         {view === "plan" ? (
           <>
