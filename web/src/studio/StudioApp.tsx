@@ -892,6 +892,7 @@ export function StudioApp({
             rates={state.rates}
             onRate={(key, value) => commit({ ...state, rates: { ...state.rates, [key]: value } })}
             onReset={() => commit({ ...state, rates: {} })}
+            onExcel={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q))}
           />
         ) : null}
         {view === "compare" ? (

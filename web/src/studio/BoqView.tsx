@@ -9,12 +9,14 @@ export function BoqView({
   rates,
   onRate,
   onReset,
+  onExcel,
 }: {
   option: string;
   quantity: BoqResult;
   rates: Record<string, number>;
   onRate: (key: string, value: number) => void;
   onReset: () => void;
+  onExcel: () => void;
 }) {
   const copy = async () => {
     const lines = [
@@ -35,6 +37,9 @@ export function BoqView({
           <p>Option {option}, measured from the plan. Sample rates: type your own.</p>
         </div>
         <div className="studio-page-actions">
+          <button type="button" onClick={onExcel}>
+            Download Excel
+          </button>
           <button type="button" onClick={() => void copy()}>
             Copy table
           </button>
