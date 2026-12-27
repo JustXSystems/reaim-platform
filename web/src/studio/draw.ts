@@ -42,6 +42,12 @@ function detailMarkup(kind: string, look: Look, index: number) {
   const dot = (x: number, y: number, r: number, fill: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
   const arms = (x: number, y: number) => box(x - 0.28, y, 0.06, 0.32, palette.dark) + box(x + 0.28, y, 0.06, 0.32, palette.dark);
   const laptop = (x: number, y: number) => box(x, y, 0.34, 0.24, palette.metal) + box(x, y - 0.11, 0.32, 0.03, palette.scr);
+  if (kind === "bench") {
+    return [-2.1, -0.7, 0.7, 2.1].map((x) => arms(x, 0.32) + laptop(x, -0.28)).join("");
+  }
+  if (kind === "task") return arms(0, 0);
+  if (kind === "credenza") return box(-0.45, 0, 0.7, 0.28, "none") + box(0.45, 0, 0.7, 0.28, "none");
+  if (kind === "locker") return box(0, 0, 0.32, 0.36, "none") + dot(0.12, 0.08, 0.03, palette.dark);
   if (kind === "desk") {
     return (
       arms(0, 0.32) +

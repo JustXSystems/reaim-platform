@@ -26,6 +26,9 @@ export type Look = {
 
 export type FurnitureKind =
   | "desk"
+  | "bench"
+  | "task"
+  | "credenza"
   | "exec"
   | "meet8"
   | "meet4"
@@ -37,6 +40,7 @@ export type FurnitureKind =
   | "counter"
   | "cafe"
   | "store"
+  | "locker"
   | "plant"
   | "pglass"
   | "psolid";

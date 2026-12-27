@@ -49,6 +49,9 @@ DoorSide = Literal["n", "s", "e", "w"]
 RoomKind = Literal["meeting", "cabin", "pantry", "reception", "lounge", "other"]
 FurnitureKind = Literal[
     "desk",
+    "bench",
+    "task",
+    "credenza",
     "exec",
     "meet8",
     "meet4",
@@ -60,6 +63,7 @@ FurnitureKind = Literal[
     "counter",
     "cafe",
     "store",
+    "locker",
     "plant",
     "pglass",
     "psolid",

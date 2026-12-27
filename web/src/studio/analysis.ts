@@ -155,7 +155,10 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
   const walls = wallLengths(doc);
   const multiplier = FINISHES[doc.fin].m;
   const count = (kind: string) => doc.ents.filter((entity) => entity.k === kind).length;
-  const workstations = count("desk");
+  const workstations = doc.ents.reduce((sum, entity) => {
+    if (entity.k === "desk" || entity.k === "bench") return sum + (furnitureSpec(entity).seats || 1);
+    return sum;
+  }, 0);
   const row = (group: string, key: string, name: string, unit: string, quantity: number, base: number, factor = multiplier) => {
     const own = rates[key];
     return {
@@ -190,7 +193,10 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
 
 export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number): Metrics {
   const area = doc.W * doc.D;
-  const workstations = doc.ents.filter((entity) => entity.k === "desk").length;
+  const workstations = doc.ents.reduce((sum, entity) => {
+    if (entity.k === "desk" || entity.k === "bench") return sum + (furnitureSpec(entity).seats || 1);
+    return sum;
+  }, 0);
   const quantity = billOfQuantities(doc, look, rates);
   const walking = walk(doc);
   const found = clashes(doc);
