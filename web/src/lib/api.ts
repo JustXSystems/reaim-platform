@@ -97,6 +97,7 @@ export function studioQuery(project: Project) {
     area_sqft: String(project.area_sqft),
     seats: String(project.seats),
     finish_level: project.finish_level,
+    api: apiBase,
   }).toString();
 }
 

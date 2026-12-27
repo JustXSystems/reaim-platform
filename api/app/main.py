@@ -7,8 +7,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db import Base, SessionLocal, engine, get_db
-from app.models import Project
-from app.schemas import HealthOut, ProjectCreate, ProjectOut, ProjectUpdate
+from app.models import Project, StudioDocument
+from app.schemas import HealthOut, ProjectCreate, ProjectOut, ProjectUpdate, StudioDocumentIn, StudioDocumentOut
 from app.settings import settings
 
 
@@ -97,5 +97,50 @@ def delete_project(project_id: UUID, db: Session = Depends(get_db)) -> None:
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
+    studio = db.get(StudioDocument, project_id)
+    if studio is not None:
+        db.delete(studio)
     db.delete(project)
     db.commit()
+
+
+def get_project_or_404(project_id: UUID, db: Session) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+@app.get("/projects/{project_id}/studio", response_model=StudioDocumentOut)
+def get_studio_document(project_id: UUID, db: Session = Depends(get_db)) -> StudioDocument:
+    get_project_or_404(project_id, db)
+    studio = db.get(StudioDocument, project_id)
+    if studio is None:
+        raise HTTPException(status_code=404, detail="Studio document not found")
+    return studio
+
+
+@app.put("/projects/{project_id}/studio", response_model=StudioDocumentOut)
+def save_studio_document(
+    project_id: UUID, payload: StudioDocumentIn, db: Session = Depends(get_db)
+) -> StudioDocument:
+    get_project_or_404(project_id, db)
+    studio = db.get(StudioDocument, project_id)
+    if studio is None:
+        studio = StudioDocument(project_id=project_id, document=payload.document, underlay=payload.underlay)
+        db.add(studio)
+    else:
+        studio.document = payload.document
+        studio.underlay = payload.underlay
+    db.commit()
+    db.refresh(studio)
+    return studio
+
+
+@app.delete("/projects/{project_id}/studio", status_code=204)
+def delete_studio_document(project_id: UUID, db: Session = Depends(get_db)) -> None:
+    get_project_or_404(project_id, db)
+    studio = db.get(StudioDocument, project_id)
+    if studio is not None:
+        db.delete(studio)
+        db.commit()

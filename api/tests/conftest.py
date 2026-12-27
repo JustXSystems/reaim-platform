@@ -21,7 +21,7 @@ def prepare_test_database() -> None:
 def clean_projects() -> None:
     db = SessionLocal()
     try:
-        db.execute(text("TRUNCATE projects RESTART IDENTITY CASCADE"))
+        db.execute(text("TRUNCATE studio_documents, projects RESTART IDENTITY CASCADE"))
         db.commit()
     finally:
         db.close()

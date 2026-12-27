@@ -38,6 +38,20 @@ class ProjectOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class StudioDocumentIn(BaseModel):
+    document: dict
+    underlay: dict | None = None
+
+
+class StudioDocumentOut(BaseModel):
+    project_id: UUID
+    document: dict
+    underlay: dict | None
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class HealthOut(BaseModel):
     status: str
     service: str

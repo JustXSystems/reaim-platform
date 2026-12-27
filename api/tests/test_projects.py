@@ -53,6 +53,28 @@ def test_update_and_delete_project() -> None:
         assert missing.status_code == 404
 
 
+def test_save_and_load_studio_document() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Studio persist", "seats": 24, "finish_level": "premium"})
+        project_id = created.json()["id"]
+        missing = client.get(f"/projects/{project_id}/studio")
+        assert missing.status_code == 404
+
+        saved = client.put(
+            f"/projects/{project_id}/studio",
+            json={"document": {"brief": {"ws": 24}, "meta": {"proj": "Studio persist"}}, "underlay": None},
+        )
+        assert saved.status_code == 200
+        loaded = client.get(f"/projects/{project_id}/studio")
+        assert loaded.status_code == 200
+        assert loaded.json()["document"]["brief"]["ws"] == 24
+
+        cleared = client.delete(f"/projects/{project_id}/studio")
+        assert cleared.status_code == 204
+        missing_again = client.get(f"/projects/{project_id}/studio")
+        assert missing_again.status_code == 404
+
+
 def test_rejects_unknown_finish_level() -> None:
     with TestClient(app) as client:
         response = client.post(
