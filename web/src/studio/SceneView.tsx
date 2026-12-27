@@ -59,30 +59,47 @@ export function SceneView({
     let theta = 0.7;
     let phi = mode === "render" ? 0.18 : 0.85;
     let radius = mode === "render" ? 8 : Math.max(doc.W, doc.D) * 1.3;
+    let yaw = 0;
+    let pitch = 0;
+    const eye = new THREE.Vector3(0, 1.6, 0);
     const pointers = new Map<number, [number, number]>();
     let pinch = 0;
     const zoomBy = (factor: number) => {
-      radius = Math.min(90, Math.max(mode === "render" ? 2 : 8, radius * factor));
+      if (preset === "air" || mode !== "render") {
+        radius = Math.min(90, Math.max(mode === "render" ? 2 : 8, radius * factor));
+      } else {
+        const forward = new THREE.Vector3(Math.sin(yaw), Math.sin(pitch), Math.cos(yaw)).normalize();
+        eye.addScaledVector(forward, (1 - factor) * 2.4);
+        eye.y = Math.min(2.4, Math.max(1.2, eye.y));
+      }
       place();
     };
     const roomKind = { rec: "reception", meet: "meeting", cabin: "cabin", pantry: "pantry", lounge: "lounge" } as const;
+    const lookFromEye = () => {
+      camera.position.copy(eye);
+      camera.lookAt(eye.x + Math.sin(yaw) * Math.cos(pitch), eye.y + Math.sin(pitch), eye.z + Math.cos(yaw) * Math.cos(pitch));
+    };
     const place = () => {
       if (preset === "air") {
         camera.position.set(Math.sin(theta) * Math.cos(phi) * radius, Math.sin(phi) * radius, Math.cos(theta) * Math.cos(phi) * radius);
         camera.lookAt(0, 0.4, 0);
         return;
       }
-      if (preset !== "desk") {
+      lookFromEye();
+    };
+    const resetInterior = () => {
+      yaw = Math.PI;
+      pitch = -0.08;
+      if (preset !== "desk" && preset !== "air") {
         const room = doc.ents.find((entity) => entity.k === roomKind[preset] && isRoom(entity));
         if (room && isRoom(room)) {
-          camera.position.set(room.x - doc.W / 2, 1.65, room.y - doc.D / 2 + 0.4);
-          camera.lookAt(room.x - doc.W / 2, 1.4, room.y - doc.D / 2 - 1.2);
+          eye.set(room.x - doc.W / 2, 1.65, room.y - doc.D / 2 + 0.4);
           return;
         }
       }
-      camera.position.set(Math.sin(theta) * radius, 1.6, Math.cos(theta) * radius);
-      camera.lookAt(0, 1.4, 0);
+      eye.set(Math.sin(theta) * radius, 1.6, Math.cos(theta) * radius);
     };
+    resetInterior();
     place();
     const down = (event: PointerEvent) => {
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
@@ -106,8 +123,13 @@ export function SceneView({
         return;
       }
       if (!dragging) return;
-      theta -= (event.clientX - lastX) * 0.006;
-      if (preset === "air") phi = Math.min(1.4, Math.max(0.15, phi - (event.clientY - lastY) * 0.005));
+      if (preset === "air") {
+        theta -= (event.clientX - lastX) * 0.006;
+        phi = Math.min(1.4, Math.max(0.15, phi - (event.clientY - lastY) * 0.005));
+      } else {
+        yaw -= (event.clientX - lastX) * 0.006;
+        pitch = Math.min(0.7, Math.max(-0.7, pitch - (event.clientY - lastY) * 0.005));
+      }
       lastX = event.clientX;
       lastY = event.clientY;
       place();
