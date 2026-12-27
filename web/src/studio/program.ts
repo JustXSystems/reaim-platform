@@ -55,9 +55,7 @@ function seatsFor(brief: Brief, floor: FloorMeasure, option: OptionId, density: 
     if (option === "C") return Math.min(300, Math.max(4, Math.min(briefSeats, Math.round(capacity * 0.82), capacity)));
     return Math.min(300, Math.max(4, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
   }
-  if (option === "A") return Math.min(300, Math.max(briefSeats, capacity));
-  if (option === "C") return Math.min(300, Math.max(4, Math.min(briefSeats, capacity)));
-  return Math.min(300, Math.max(4, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
+  return Math.min(300, Math.max(4, capacity));
 }
 
 function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: number): MeetingSpec[] {

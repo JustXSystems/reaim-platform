@@ -229,6 +229,8 @@ describe("layout engine across floor sizes", () => {
     if (occupancy(options.B) < 48) fail(label, "Balanced leftover floor stayed sparse", `${occupancy(options.B).toFixed(1)}% occupied`);
     if (occupancy(options.C) < 46) fail(label, "Premium leftover floor stayed sparse", `${occupancy(options.C).toFixed(1)}% occupied`);
     if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
+    if (seatCount(options.C) < 70) fail(label, "Premium froze near the brief instead of the measured 18 m² density", `${seatCount(options.C)} seats`);
+    if (seatCount(options.B) <= seatCount(options.C)) fail(label, "Balanced should keep more seats than Premium on a large floor");
   });
 
   test("open floors keep a primary aisle from reception into the work neighbourhoods", () => {
