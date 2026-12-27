@@ -158,7 +158,13 @@
 .studio-tools button, .studio-tools input { min-height: 32px; padding: 0 10px; border: 1px solid #304052; border-radius: 5px; background: #101722ee; color: #f3f6f9; }
 .studio-tools button[aria-pressed="true"] { background: #e8a44e; border-color: #e8a44e; color: #101722; font-weight: 600; }
 .studio-tools label { display: flex; align-items: center; gap: 6px; color: #f3f6f9; font-size: 12px; background: #101722ee; padding: 0 8px; border-radius: 5px; }
-.studio-import { position: absolute; inset: 12px; background: #101722f2; color: #fff; padding: 16px; border-radius: 8px; display: grid; gap: 10px; z-index: 4; }
+.studio-import { position: absolute; inset: 12px; background: #101722f2; color: #fff; padding: 16px; border-radius: 8px; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px; z-index: 4; overflow: auto; }
+.studio-import-view { width: 100%; height: min(66vh, 520px); background: #c9d1d8; border-radius: 5px; touch-action: none; }
+.studio-import-side { display: flex; flex-direction: column; gap: 10px; }
+.studio-import-side label { display: grid; gap: 4px; font-size: 13px; color: #a9b7c5; }
+.studio-import-side input, .studio-import-side select { min-height: 34px; padding: 0 8px; border: 1px solid #304052; border-radius: 5px; background: #111b27; color: #f3f6f9; }
+.studio-import-side button { min-height: 34px; }
+@media (max-width: 760px) { .studio-import { grid-template-columns: 1fr; } .studio-import-view { height: 42vh; } }
 .studio-inspector { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: #101722ee; color: #f3f6f9; padding: 10px; border-radius: 8px; z-index: 3; }
 .studio-inspector label { display: grid; gap: 4px; font-size: 12px; color: #a9b7c5; }
 .studio-inspector input, .studio-inspector select { min-height: 32px; padding: 0 8px; border: 1px solid #304052; border-radius: 5px; background: #111b27; color: #f3f6f9; }

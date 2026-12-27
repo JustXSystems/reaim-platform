@@ -21,7 +21,8 @@ import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
-import { readFloorPlan, type ImportedPlan } from "./importPlan";
+import { ImportDialog } from "./ImportDialog";
+import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
 import { convertUnderlay, inkBounds } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
@@ -149,7 +150,7 @@ export function StudioApp({
   const placeUnderlay = (convert: boolean) => {
     if (!importing) return;
     const apply = async () => {
-      const [cropX, cropY, cropW, cropH] = await inkBounds(importing.src, importing.width, importing.height);
+      const [cropX, cropY, cropW, cropH] = importing.crop;
       const width = clamp(importWidth, 2, 200);
       const scale = width / Math.max(cropW, 1);
       const height = cropH * scale;
@@ -749,26 +750,33 @@ export function StudioApp({
           />
         ) : null}
         {importing ? (
-          <div className="studio-import">
-            <strong>Place {importing.name}</strong>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={importing.src} alt="" style={{ maxHeight: 280, objectFit: "contain", background: "#fff" }} />
-            <label>
-              Real floor width, m
-              <input type="number" min={2} max={200} value={importWidth} onChange={(event) => setImportWidth(Number(event.target.value))} />
-            </label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="studio-go" onClick={() => placeUnderlay(true)}>
-                Convert to 2D and 3D
-              </button>
-              <button type="button" onClick={() => placeUnderlay(false)}>
-                Use as background
-              </button>
-              <button type="button" onClick={() => setImporting(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
+          <ImportDialog
+            plan={importing}
+            width={importWidth}
+            onWidth={setImportWidth}
+            onCrop={(crop) => setImporting((current) => (current ? { ...current, crop } : current))}
+            onRotate={() => {
+              void rotateImported(importing).then(setImporting);
+            }}
+            onPage={(page) => {
+              if (!importing.pdf) return;
+              void renderPdfPage(importing.pdf, page).then(async (rendered) => {
+                const crop = await inkBounds(rendered.src, rendered.width, rendered.height);
+                setImporting({
+                  ...importing,
+                  src: rendered.src,
+                  width: rendered.width,
+                  height: rendered.height,
+                  page,
+                  pages: rendered.pages,
+                  crop: [crop[0], crop[1], crop[2], crop[3]],
+                });
+              });
+            }}
+            onConvert={() => placeUnderlay(true)}
+            onBackground={() => placeUnderlay(false)}
+            onCancel={() => setImporting(null)}
+          />
         ) : null}
         {toast ? <div className="studio-toast">{toast}</div> : null}
       </main>
