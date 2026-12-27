@@ -58,3 +58,32 @@ export function createProject(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export function getProject(id: string) {
+  return request<Project>(`/projects/${id}`);
+}
+
+export function studioQuery(project: Project) {
+  return new URLSearchParams({
+    projectId: project.id,
+    name: project.name,
+    city: project.city,
+    area_sqft: String(project.area_sqft),
+    seats: String(project.seats),
+    finish_level: project.finish_level,
+  }).toString();
+}
+
+export function studioFloorFromArea(areaSqft: number) {
+  const squareMetres = Math.max(0, areaSqft) * 0.09290304;
+  const ratio = 30 / 18;
+  const rawWidth = Math.sqrt(squareMetres * ratio);
+  const rawDepth = rawWidth ? squareMetres / rawWidth : 18;
+  const width = Math.min(50, Math.max(18, Math.round(rawWidth)));
+  const depth = Math.min(34, Math.max(14, Math.round(rawDepth)));
+  return {
+    width,
+    depth,
+    clamped: Math.round(rawWidth) !== width || Math.round(rawDepth) !== depth,
+  };
+}

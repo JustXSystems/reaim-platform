@@ -376,7 +376,11 @@ const S={brief:{W:30,D:18,ws:60,meet:3,cab:3,booth:3,budget:16e6},look:{floor:'o
 let view='sheet',sel=null,M=null,vb=null,layers={dim:true,walk:false},hist=[],fut=[],base='',raf=0;
 const doc=()=>S.opt[S.cur],ent=()=>doc().ents.find(e=>e.id==sel);
 const core=()=>JSON.stringify({brief:S.brief,look:S.look,rates:S.rates,opt:S.opt,cur:S.cur});
-const slim=()=>({...S,under:undefined}),persist=()=>{try{localStorage.setItem('reaim1',JSON.stringify(slim()))}catch{}};
+const slim=()=>({...S,under:undefined});
+const projectQuery=new URLSearchParams(location.search),projectId=projectQuery.get('projectId')||'',storeKey=projectId?'reaim1:'+projectId:'reaim1',underKey=projectId?'reaim1u:'+projectId:'reaim1u';
+const persist=()=>{try{localStorage.setItem(storeKey,JSON.stringify(slim()))}catch{}};
+function seedProjectBrief(){const name=(projectQuery.get('name')||'').trim();if(name)S.meta.proj=name.slice(0,40);const seats=+projectQuery.get('seats');if(Number.isFinite(seats)&&seats>0)S.brief.ws=clamp(Math.round(seats),...LIM.ws);const area=+projectQuery.get('area_sqft');if(Number.isFinite(area)&&area>0){const m2=area*0.09290304,ratio=30/18;let W=Math.sqrt(m2*ratio),D=W?m2/W:18;S.brief.W=clamp(Math.round(W),...LIM.W);S.brief.D=clamp(Math.round(D),...LIM.D)}}
+function applyProjectFinish(){const level=projectQuery.get('finish_level');if(!level)return;const fin=level=='premium'?'premium':level=='compact'?'essential':'signature';for(const o of['A','B','C'])if(S.opt[o])S.opt[o].fin=fin}
 function commit(){const n=core();if(n!=base){hist.push(base);if(hist.length>60)hist.shift();fut=[];base=n}persist();paint()}
 function step(a,b){if(!a.length)return;b.push(base);base=a.pop();Object.assign(S,JSON.parse(base));sel=null;persist();form();paint();scene3d()}
 const generate=(which=['A','B','C'])=>{for(const o of which)S.opt[o]=layout(S.brief,o)};
@@ -608,7 +612,7 @@ let orig=false,seer=false,uURL='',uKey='',IM=null;
 function uOn(){const u=S.under;if(!u)return false;const d=doc();return u.o==S.cur||Math.abs(d.W-u.W)<.2&&Math.abs(d.D-u.D)<.2}
 function mkURL(){if(uURL)URL.revokeObjectURL(uURL);const[h,b]=S.under.src.split(','),a=Uint8Array.from(atob(b),c=>c.charCodeAt(0));uURL=URL.createObjectURL(new Blob([a],{type:h.slice(5).split(';')[0]}))}
 function paintUnder(){const el=$('under');if(!uOn()){el.innerHTML='';uKey='';return}const u=S.under,d=doc(),k=[uURL,d.W,d.D].join();if(k!=uKey){uKey=k;el.innerHTML=`<rect width="${d.W}" height="${d.D}" fill="#fff"/><image href="${uURL}" x="${u.x}" y="${u.y}" width="${u.w}" height="${u.h}" preserveAspectRatio="none"/>`}el.lastChild.setAttribute('opacity',u.op)}
-function keepU(){try{S.under?localStorage.setItem('reaim1u',JSON.stringify(S.under)):localStorage.removeItem('reaim1u');return true}catch{return false}}
+function keepU(){try{S.under?localStorage.setItem(underKey,JSON.stringify(S.under)):localStorage.removeItem(underKey);return true}catch{return false}}
 function unload(){S.under=null;orig=false;keepU();paint();toast('Imported drawing removed. Your layout is unchanged.')}
 const script=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.append(s)});
 const blank=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);return c};
@@ -777,9 +781,9 @@ const dark=()=>{const t=document.documentElement.dataset.theme;return t?t=='dark
 $('theme').onclick=()=>{document.documentElement.dataset.theme=dark()?'light':'dark'};new MutationObserver(tl).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});tl();
 let wr;const ro=new ResizeObserver(()=>{if(!M)return;fit();frame();if(view=='wipe'){clearTimeout(wr);wr=setTimeout(paintWipe,120)}});ro.observe($('main'));
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['sheet','plan','3d','render','boq','compare','wipe'].includes(h)&&h!=view)setView(h,false)});
-const start=d=>{let s=d?.opt?d:null;try{s??=JSON.parse(localStorage.getItem('reaim1'))}catch{}
- if(s?.opt?.B)Object.assign(S,s,{under:null});else{generate();S.vers=[{name:'Client review',ts:0,sample:1,opt:'B',doc:copy(S.opt.B),ap:{Client:'pending',Architect:'approved',Finance:'pending'}},{name:'First space test',ts:0,sample:1,opt:'A',doc:copy(S.opt.A),ap:{Client:'changes',Architect:'approved',Finance:'approved'}}];S.chat=[{w:0,t:'I drew three layouts for 60 workstations on a 30 × 18 m floor. Tell me what to change, or drag anything on the plan.'}]}
- uid=1+Math.max(0,...[...Object.values(S.opt),...S.vers.map(v=>v.doc)].flatMap(d=>d.ents.map(e=>+e.id.slice(1))));try{const u=JSON.parse(localStorage.getItem('reaim1u'));if(u?.src){S.under=u;mkURL()}}catch{}base=core();form();lib();log();const h=location.hash.slice(1);setView(['plan','3d','render','boq','compare','wipe'].includes(h)?h:'sheet',false)};
+const start=d=>{let s=d?.opt?d:null;try{s??=JSON.parse(localStorage.getItem(storeKey))}catch{}
+ if(s?.opt?.B)Object.assign(S,s,{under:null});else{seedProjectBrief();generate();applyProjectFinish();S.vers=[{name:'Client review',ts:0,sample:1,opt:'B',doc:copy(S.opt.B),ap:{Client:'pending',Architect:'approved',Finance:'pending'}},{name:'First space test',ts:0,sample:1,opt:'A',doc:copy(S.opt.A),ap:{Client:'changes',Architect:'approved',Finance:'approved'}}];S.chat=[{w:0,t:`I drew three layouts for ${S.brief.ws} workstations on a ${S.brief.W} × ${S.brief.D} m floor. Tell me what to change, or drag anything on the plan.`}]}
+ uid=1+Math.max(0,...[...Object.values(S.opt),...S.vers.map(v=>v.doc)].flatMap(d=>d.ents.map(e=>+e.id.slice(1))));try{const u=JSON.parse(localStorage.getItem(underKey));if(u?.src){S.under=u;mkURL()}}catch{}base=core();form();lib();log();const h=location.hash.slice(1);setView(['plan','3d','render','boq','compare','wipe'].includes(h)?h:'sheet',false)};
 window.claude?.hot?.snapshot?.(slim);
 if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
 const use=n=>{try{return Promise.resolve(window.claude?.use?.(n)).catch(()=>null)}catch{return Promise.resolve(null)}};
@@ -791,5 +795,5 @@ use('sample').then(async s=>{sample=s||null;try{seer=!!(s&&(await s.limits()).im
 <form method="dialog"><button autofocus>Cancel</button><button type="button" id="rsyes" onclick="resetAll()">Delete and reset</button></form>
 </dialog>
 <style>#resetdlg{max-width:min(400px,92vw);border:1px solid var(--line);border-radius:12px;padding:20px;background:var(--pan);color:var(--ink)}#resetdlg::backdrop{background:#0008}#resetdlg h2{margin:0 0 8px;font-size:18px}#resetdlg form{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}#resetdlg button{padding:8px 16px}#rsyes{background:#b3261e;color:#fff;border-color:#b3261e}</style>
-<script>function resetAll(){try{localStorage.removeItem('reaim1');localStorage.removeItem('reaim1u')}catch{}history.replaceState(null,'',location.pathname+location.search);location.reload()}</script>
+<script>function resetAll(){try{const id=new URLSearchParams(location.search).get('projectId')||'';localStorage.removeItem(id?'reaim1:'+id:'reaim1');localStorage.removeItem(id?'reaim1u:'+id:'reaim1u')}catch{}history.replaceState(null,'',location.pathname+location.search);location.reload()}</script>
 </body></html>

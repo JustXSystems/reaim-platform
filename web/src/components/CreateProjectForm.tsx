@@ -16,7 +16,7 @@ export function CreateProjectForm() {
     setPending(true);
     setError(null);
     try {
-      await createProject({
+      const project = await createProject({
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? "Bengaluru"),
         area_sqft: Number(form.get("area_sqft") ?? 0),
@@ -24,7 +24,7 @@ export function CreateProjectForm() {
         finish_level: String(form.get("finish_level") ?? "standard"),
       });
       formElement.reset();
-      router.refresh();
+      router.push(`/studio/${project.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the project");
     } finally {

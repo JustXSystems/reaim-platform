@@ -64,7 +64,7 @@ export default async function HomePage() {
                         {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} seats · {project.finish_level}
                       </p>
                     </div>
-                    <Link href="/studio" className="text-sm text-amber hover:underline">
+                    <Link href={`/studio/${project.id}`} className="text-sm text-amber hover:underline">
                       Open
                     </Link>
                   </li>
