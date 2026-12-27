@@ -24,6 +24,7 @@ import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
+import { nameAndFurnish } from "./furnishPlan";
 import { convertUnderlay, inkBounds } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
@@ -214,14 +215,15 @@ export function StudioApp({
       setToast("Reading the walls and rooms");
       try {
         const traced = await convertUnderlay(underlay);
+        const furnished = nameAndFurnish(traced.entities, underlay.W, underlay.D, state.brief);
         next.opt = {
           ...next.opt,
           [next.cur]: {
             W: underlay.W,
             D: underlay.D,
-            ents: traced.entities,
+            ents: furnished.entities,
             fin: doc.fin,
-            notes: [`Converted from ${underlay.name}. Check it against the drawing.`],
+            notes: [`Converted from ${underlay.name}. Rooms are named from the brief. Check them against the drawing.`],
           },
         };
         next.brief = {
@@ -235,7 +237,7 @@ export function StudioApp({
         setView("plan");
         setToast(
           traced.entities.length
-            ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`
+            ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}. Named them and placed furniture from the brief.`
             : "No walls were found. Check the scale, or draw rooms from the Library.",
         );
       } catch (error) {
@@ -252,13 +254,14 @@ export function StudioApp({
     setToast("Reading the walls and rooms");
     try {
       const traced = await convertUnderlay(state.under);
+      const furnished = nameAndFurnish(traced.entities, state.under.W, state.under.D, state.brief);
       const next = clone(state);
       next.opt[next.cur] = {
         W: state.under.W,
         D: state.under.D,
-        ents: traced.entities,
+        ents: furnished.entities,
         fin: doc.fin,
-        notes: [`Converted from ${state.under.name}. Check it against the drawing.`],
+        notes: [`Converted from ${state.under.name}. Rooms are named from the brief. Check them against the drawing.`],
       };
       next.brief = {
         ...next.brief,
@@ -271,12 +274,31 @@ export function StudioApp({
       setView("plan");
       setToast(
         traced.entities.length
-          ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`
+          ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}. Named them and placed furniture from the brief.`
           : "No walls were found. Check the scale, or draw rooms from the Library.",
       );
     } catch (error) {
       setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
     }
+  };
+
+  const furnishCurrent = () => {
+    const rooms = doc.ents.filter(isRoom);
+    if (!rooms.length) {
+      setToast("Convert the drawing first, or add rooms from the Library.");
+      return;
+    }
+    const furnished = nameAndFurnish(doc.ents, doc.W, doc.D, state.brief);
+    const next = clone(state);
+    next.opt[next.cur] = {
+      ...doc,
+      ents: furnished.entities,
+      notes: [...doc.notes.filter((note) => !note.startsWith("Named ")), "Named rooms and placed furniture from the brief."],
+    };
+    commit(next);
+    setSelected(null);
+    setView("plan");
+    setToast(`Named ${furnished.rooms} room${furnished.rooms === 1 ? "" : "s"} and placed ${furnished.furniture} furniture item${furnished.furniture === 1 ? "" : "s"}.`);
   };
 
   const undo = () => {
@@ -584,6 +606,11 @@ export function StudioApp({
         {state.under ? (
           <button type="button" onClick={() => void convertCurrent()}>
             Convert to 2D and 3D
+          </button>
+        ) : null}
+        {state.under || doc.ents.some(isRoom) ? (
+          <button type="button" onClick={furnishCurrent}>
+            Name and furnish
           </button>
         ) : null}
         <ToolbarMenus
