@@ -1,6 +1,13 @@
 import Link from "next/link";
 
-export function AppHeader({ current }: { current: "projects" | "studio" }) {
+export function AppHeader({
+  current,
+  projectId,
+}: {
+  current: "projects" | "studio";
+  projectId?: string;
+}) {
+  const studioHref = projectId ? `/studio/${projectId}` : "/studio";
   return (
     <header className="border-b border-white/10 bg-slate">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
@@ -21,7 +28,7 @@ export function AppHeader({ current }: { current: "projects" | "studio" }) {
             Projects
           </Link>
           <Link
-            href="/studio"
+            href={studioHref}
             className={`rounded-md px-3 py-2 ${current === "studio" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
           >
             Studio

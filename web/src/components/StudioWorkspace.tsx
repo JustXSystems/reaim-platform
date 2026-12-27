@@ -7,7 +7,7 @@ export function StudioWorkspace({ project }: { project?: Project }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <AppHeader current="studio" />
+      <AppHeader current="studio" projectId={project?.id} />
       {project ? (
         <div className="border-b border-white/10 bg-slate px-6 py-3">
           <p className="text-sm font-medium">{project.name}</p>
