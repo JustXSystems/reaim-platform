@@ -267,7 +267,9 @@
 .studio-verify-card { width: min(520px, 100%); max-height: 100%; overflow: auto; background: var(--pan); color: var(--ink); padding: 16px; border-radius: 8px; display: grid; gap: 10px; }
 .studio-verify-card h2 { margin: 0; font-size: 20px; }
 .studio-verify-list { display: grid; gap: 8px; }
-.studio-verify-list small { display: block; color: var(--mut); font-size: 12px; }
+.studio-verify-list small, .studio-clash small, .studio-measure-room small { display: block; color: var(--mut); font-size: 12px; }
+.studio-measure-room { display: flex; justify-content: space-between; gap: 8px; width: 100%; height: auto; min-height: 0; padding: 8px; text-align: left; }
+.studio-panel.right .studio-seg { flex-wrap: wrap; }
 .studio-verify-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .studio-inspector { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: var(--overlay); color: var(--ink); padding: 10px; border-radius: 8px; z-index: 3; }
 .studio-inspector label { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }

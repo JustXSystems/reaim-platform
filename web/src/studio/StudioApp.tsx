@@ -28,6 +28,8 @@ import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
+import { MeasurementsPanel } from "./MeasurementsPanel";
+import { measurePlan } from "./measurePlan";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
 import { readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
@@ -89,7 +91,7 @@ export function StudioApp({
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
   const [view, setView] = useState<ViewId>("sheet");
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
-  const [rightTab, setRightTab] = useState<"ins" | "ver">("ins");
+  const [rightTab, setRightTab] = useState<"ins" | "meas" | "ver">("ins");
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [swapPick, setSwapPick] = useState(false);
@@ -1115,6 +1117,9 @@ export function StudioApp({
           <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => { setRightTab("ins"); setFocusVersionName(false); }}>
             Insights
           </button>
+          <button type="button" className="tab" aria-pressed={rightTab === "meas"} onClick={() => setRightTab("meas")}>
+            Measurements
+          </button>
           <button type="button" className="tab" aria-pressed={rightTab === "ver"} onClick={() => setRightTab("ver")}>
             Versions
           </button>
@@ -1127,6 +1132,14 @@ export function StudioApp({
               stats={stats}
               notes={doc.notes}
               onClash={(id) => {
+                setSelected(id);
+                setView("plan");
+              }}
+            />
+          ) : rightTab === "meas" ? (
+            <MeasurementsPanel
+              report={measurePlan(doc, stats)}
+              onRoom={(id) => {
                 setSelected(id);
                 setView("plan");
               }}
