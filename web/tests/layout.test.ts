@@ -289,6 +289,28 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("compact floors shrink the architect program to rooms the plate can hold", () => {
+    const floor = { W: 12, D: 8, area: 96 };
+    const compactBrief = brief(12, 8, 24);
+    for (const option of OPTIONS) {
+      const program = architectProgram(compactBrief, floor, option);
+      if (program.meetings.length > 0) fail("12 × 8 m program", `${STRATEGY[option]} still claimed enclosed meetings`);
+      if (program.cabins > 0) fail("12 × 8 m program", `${STRATEGY[option]} still claimed cabins`);
+      if (program.focus > 0) fail("12 × 8 m program", `${STRATEGY[option]} still claimed focus rooms`);
+    }
+    const generated = generateOptions(compactBrief, 1);
+    if (generated.B.notes.some((note) => note.includes("3 meeting rooms"))) {
+      fail("12 × 8 m option B", "compact notes still claimed a full meeting program");
+    }
+    if (!generated.B.notes.some((note) => note.includes("compact arrival"))) {
+      fail("12 × 8 m option B", "compact zoning note missing");
+    }
+    const deeper = generateOptions(brief(12, 9.4, 24), 1).B;
+    if (!roomsOf(deeper).some((room) => room.k === "meeting" || room.k === "board")) {
+      fail("12 × 9.4 m option B", "a compact floor deep enough for one meeting missed that room");
+    }
+  });
+
   test("architect programs differ by strategy before rooms are drawn", () => {
     const floor = { W: 32, D: 16, area: 512 };
     const brief32 = brief(32, 16, 40);

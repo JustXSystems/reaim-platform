@@ -651,15 +651,18 @@ function layoutSquare(brief: Brief, option: OptionId, floor: Floor, notes: strin
 
 function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
   const entities: Entity[] = [];
-  const amenity = round2(Math.min(plan.option === "C" ? 3.6 : 3.3, Math.max(2.8, floor.D * (plan.option === "C" ? 0.32 : 0.28))));
-  const room = round2(Math.min(3.4, Math.max(2.7, Math.min(floor.W, floor.D) * 0.28)));
-  const canEnclose = room + amenity + (plan.option === "A" ? 5.2 : 4.4) < floor.D;
+  const amenity = round2(Math.min(plan.option === "C" ? 3.4 : 3.1, Math.max(2.6, floor.D * (plan.option === "C" ? 0.3 : 0.26))));
+  const room = round2(Math.min(3.4, Math.max(2.6, Math.min(floor.W, floor.D) * 0.27)));
+  const canEnclose = room + amenity + 3.6 < floor.D;
   const top: BandRoom[] = [];
-  if (canEnclose && brief.meet && floor.W >= 7.2 && plan.option !== "A") top.push({ k: plan.option === "C" ? "board" : "meeting", name: plan.option === "C" ? "Boardroom" : "Meeting 1", min: 3.4, target: Math.min(plan.option === "C" ? 5.4 : 5, floor.W * 0.48), wall: "glass" });
-  if (canEnclose && brief.cab && floor.W >= 10.2 && plan.option === "B") top.push({ k: "cabin", name: "Cabin 1", min: 2.8, target: Math.min(3.6, floor.W * 0.34), wall: "glass" });
-  if (canEnclose && plan.option === "C" && floor.W >= 11) top.push({ k: "focus", name: "Focus room", min: 2.4, target: 2.6, wall: "glass" });
+  if (canEnclose && program.meetings[0] && floor.W >= 7.2) {
+    const meeting = program.meetings[0];
+    top.push({ k: meeting.k, name: meeting.name, min: meeting.min, target: Math.min(meeting.target, floor.W * 0.48), wall: "glass" });
+  }
+  if (canEnclose && program.cabins && floor.W >= 10.2) top.push({ k: "cabin", name: "Cabin 1", min: 2.8, target: Math.min(program.cabinTarget, floor.W * 0.34), wall: "glass" });
+  if (canEnclose && program.focus && floor.W >= 11) top.push({ k: "focus", name: "Focus room", min: 2.4, target: 2.6, wall: "glass" });
   if (top.length) placeBand(entities, ordered(top), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
-  else if (brief.meet || brief.cab) notes.push("The compact floor kept collaboration open instead of extra enclosed rooms.");
+  else notes.push("The compact floor kept collaboration open because the plate cannot hold extra enclosed rooms.");
   const amenities: BandRoom[] = [{ k: "reception", name: "Reception", min: 3.4, target: Math.max(3.4, floor.W * 0.4), wall: "open" }];
   if (floor.W >= 12 || plan.option === "C") amenities.push({ k: "lounge", name: "Lounge", min: 3, target: Math.max(3, floor.W * (plan.option === "C" ? 0.3 : 0.26)), wall: "open" });
   amenities.push({ k: "pantry", name: "Pantry", min: 2.8, target: Math.max(2.8, floor.W * 0.32), wall: "solid" });

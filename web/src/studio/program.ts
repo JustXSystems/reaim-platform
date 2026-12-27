@@ -43,9 +43,18 @@ function densityFor(option: OptionId) {
   return 13;
 }
 
+function compactFloor(floor: FloorMeasure) {
+  return Math.min(floor.W, floor.D) < 11.5 || floor.area < 160;
+}
+
 function seatsFor(brief: Brief, floor: FloorMeasure, option: OptionId, density: number) {
   const capacity = Math.max(4, Math.floor(floor.area / density));
   const briefSeats = Math.max(4, Math.round(brief.ws));
+  if (compactFloor(floor)) {
+    if (option === "A") return Math.min(300, capacity);
+    if (option === "C") return Math.min(300, Math.max(4, Math.min(briefSeats, Math.round(capacity * 0.82), capacity)));
+    return Math.min(300, Math.max(4, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
+  }
   if (option === "A") return Math.min(300, Math.max(briefSeats, capacity));
   if (option === "C") return Math.min(300, Math.max(4, Math.min(briefSeats, capacity)));
   return Math.min(300, Math.max(4, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
@@ -55,6 +64,18 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
   const rooms: MeetingSpec[] = [];
   const briefMeet = Math.max(0, brief.meet);
   const ratio = option === "A" ? 18 : option === "C" ? 12 : 15;
+  if (compactFloor(floor)) {
+    if (floor.W >= 10 && floor.D >= 8.6 && (briefMeet > 0 || seats >= 8)) {
+      rooms.push({
+        k: option === "C" && floor.W >= 12 && floor.D >= 9.4 ? "board" : "meeting",
+        name: option === "C" && floor.W >= 12 && floor.D >= 9.4 ? "Boardroom" : "Meeting 1",
+        seats: option === "A" ? 4 : 6,
+        min: 3.4,
+        target: option === "C" ? 4.8 : 4.2,
+      });
+    }
+    return rooms;
+  }
   const needed = Math.max(briefMeet, Math.ceil(seats / ratio), floor.area >= 180 ? 1 : 0);
   const wantBoard = option === "C" || seats >= 36 || floor.area >= 420;
   if (wantBoard && floor.area >= 160) {
@@ -88,14 +109,20 @@ export function architectProgram(brief: Brief, floor: FloorMeasure, option: Opti
   const density = densityFor(option);
   const seats = seatsFor(brief, floor, option, density);
   const name = option === "A" ? "Efficient" : option === "C" ? "Premium" : "Balanced";
-  const cabins =
-    option === "A"
+  const cabins = compactFloor(floor)
+    ? option === "A" || floor.W < 10.2 || floor.D < 9
+      ? 0
+      : Math.min(1, brief.cab)
+    : option === "A"
       ? Math.max(0, Math.min(brief.cab, floor.area < 280 ? Math.max(0, brief.cab - 1) : brief.cab))
       : option === "C"
         ? Math.min(8, Math.max(brief.cab, seats >= 40 ? brief.cab + 1 : brief.cab))
         : brief.cab;
-  const focus =
-    option === "A"
+  const focus = compactFloor(floor)
+    ? option === "C" && floor.W >= 12 && floor.D >= 9.2
+      ? 1
+      : 0
+    : option === "A"
       ? seats >= 18 && floor.area >= 160
         ? 1
         : 0
@@ -115,10 +142,10 @@ export function architectProgram(brief: Brief, floor: FloorMeasure, option: Opti
     pantryWidth: round2(Math.min(option === "C" ? 9.2 : 8.2, Math.max(3.4, 3.2 + seats * (option === "C" ? 0.08 : 0.06)))),
     receptionWidth: round2(Math.min(option === "C" ? 11 : 9.4, Math.max(option === "C" ? 6.2 : 4.4, floor.W * (option === "C" ? 0.34 : 0.26)))),
     loungeWidth: round2(Math.min(option === "C" ? 11 : 9, Math.max(option === "A" ? 3.4 : 4, floor.W * (option === "C" ? 0.32 : option === "A" ? 0.18 : 0.24)))),
-    wc: seats >= 10 || floor.area >= 160,
-    store: seats >= 16 || floor.area >= 220,
-    it: seats >= 28 || floor.area >= 400,
-    training: (option !== "A" && floor.area >= 720) || (option === "C" && floor.area >= 560),
+    wc: !compactFloor(floor) && (seats >= 10 || floor.area >= 160),
+    store: !compactFloor(floor) && (seats >= 16 || floor.area >= 220),
+    it: !compactFloor(floor) && (seats >= 28 || floor.area >= 400),
+    training: !compactFloor(floor) && ((option !== "A" && floor.area >= 720) || (option === "C" && floor.area >= 560)),
     aisle: option === "A" ? 1.2 : option === "C" ? 1.7 : 1.45,
     benches: option === "A" && floor.area >= 140,
   };
@@ -137,7 +164,9 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
     `${program.name} concept for a ${size} floor.`,
     intent,
     `Program: ${program.seats} seats at ${program.density} m² per person, ${program.meetings.length} meeting rooms, ${program.cabins} cabins, ${program.focus} focus rooms.`,
-    "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
+    compactFloor(floor)
+      ? "Zoning: compact arrival at the entry, open collaboration in the remaining plate, and enclosed rooms only where the depth can hold them."
+      : "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
     `Circulation: a ${program.aisle.toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
   ];
 }
