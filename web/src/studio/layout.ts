@@ -1,6 +1,6 @@
 import { FURNITURE, furnitureSpec, isRoom, ROOMS, round1 } from "./catalog";
 import { nameAndFurnish } from "./furnishPlan";
-import { hit, inside, rect } from "./geometry";
+import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId, rememberIds, resetIds } from "./ids";
 import type { Brief, DoorSide, Entity, FurnitureKind, LayoutDoc, OptionId, RoomKind, WallKind } from "./types";
 
@@ -489,6 +489,98 @@ function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: strin
   return entities;
 }
 
+function markBox(blocked: Uint8Array, nx: number, ny: number, cell: number, box: { x: number; y: number; w: number; d: number }, pad: number) {
+  const x0 = Math.max(0, Math.floor((box.x - pad) / cell));
+  const y0 = Math.max(0, Math.floor((box.y - pad) / cell));
+  const x1 = Math.min(nx, Math.ceil((box.x + box.w + pad) / cell));
+  const y1 = Math.min(ny, Math.ceil((box.y + box.d + pad) / cell));
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) blocked[y * nx + x] = 1;
+  }
+}
+
+function boxFree(blocked: Uint8Array, nx: number, ny: number, cell: number, box: { x: number; y: number; w: number; d: number }) {
+  const x0 = Math.floor(box.x / cell);
+  const y0 = Math.floor(box.y / cell);
+  const x1 = Math.ceil((box.x + box.w) / cell);
+  const y1 = Math.ceil((box.y + box.d) / cell);
+  if (x0 < 0 || y0 < 0 || x1 > nx || y1 > ny) return false;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) if (blocked[y * nx + x]) return false;
+  }
+  return true;
+}
+
+function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
+  const cell = 0.1;
+  const nx = Math.ceil(floor.W / cell);
+  const ny = Math.ceil(floor.D / cell);
+  const blocked = new Uint8Array(nx * ny);
+  const refresh = () => {
+    blocked.fill(0);
+    for (const entity of entities) {
+      if (isRoom(entity)) {
+        markBox(blocked, nx, ny, cell, rect(entity), 0.08);
+        if (entity.wall !== "open") {
+          const door = doorAt(entity);
+          markBox(blocked, nx, ny, cell, { x: door.x - 0.7, y: door.y - 0.7, w: 1.4, d: 1.4 }, 0);
+        }
+      } else {
+        markBox(blocked, nx, ny, cell, rect(entity), 0.08);
+      }
+    }
+  };
+  refresh();
+  const want = seatTarget(brief, option);
+  let desks = entities.filter((entity) => entity.k === "desk").length;
+  const trySpot = (kind: FurnitureKind, rotation: number) => {
+    const spec = FURNITURE[kind];
+    const w = rotation & 1 ? spec.d : spec.w;
+    const d = rotation & 1 ? spec.w : spec.d;
+    for (let y = 0.2; y <= floor.D - d - 0.2; y += 0.2) {
+      for (let x = 0.2; x <= floor.W - w - 0.2; x += 0.2) {
+        const box = { x, y, w, d };
+        if (!boxFree(blocked, nx, ny, cell, box)) continue;
+        if (!tryAdd(entities, kind, x + w / 2, y + d / 2, rotation, floor.W, floor.D)) continue;
+        refresh();
+        return true;
+      }
+    }
+    return false;
+  };
+  while (desks < want && trySpot("desk", floor.W >= floor.D ? 0 : 1)) desks += 1;
+  const fillers: Array<[FurnitureKind, number]> =
+    option === "A"
+      ? [
+          ["locker", 0],
+          ["printer", 0],
+          ["plant", 0],
+        ]
+      : option === "C"
+        ? [
+            ["huddle", 0],
+            ["high", 0],
+            ["sofa", 0],
+            ["plant", 0],
+          ]
+        : [
+            ["huddle", 0],
+            ["locker", 0],
+            ["printer", 0],
+            ["plant", 0],
+          ];
+  const budget = Math.min(16, Math.max(3, Math.round(floor.area / (floor.area < 180 ? 36 : 55))));
+  let filled = 0;
+  for (const [kind, rotation] of fillers) {
+    const limit = kind === "plant" ? Math.max(2, Math.round(budget * 0.6)) : kind === "huddle" || kind === "high" ? Math.max(1, Math.round(budget / 4)) : Math.max(1, Math.round(budget / 5));
+    for (let i = 0; i < limit && filled < budget; i += 1) {
+      if (!trySpot(kind, rotation)) break;
+      filled += 1;
+    }
+  }
+  if (filled) notes.push(`Packed ${filled} leftover pieces into unused open-floor strips.`);
+}
+
 export function layoutFromBrief(brief: Brief, option: OptionId): LayoutDoc {
   const floor = analyzeFloor(brief.W, brief.D);
   const notes: string[] = [topologyNote(floor)];
@@ -502,6 +594,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId): LayoutDoc {
           : floor.topology === "campus"
             ? layoutCampus(brief, option, floor, notes)
             : layoutWide(brief, option, floor, notes);
+  packLeftovers(entities, brief, option, floor, notes);
   return {
     W: brief.W,
     D: brief.D,
