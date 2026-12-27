@@ -268,9 +268,7 @@
 .studio-export { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-menu { position: relative; }
 .studio-menu > div {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
+  position: fixed;
   min-width: 220px;
   display: grid;
   gap: 4px;
@@ -278,7 +276,7 @@
   background: var(--pan);
   border: 1px solid var(--line);
   border-radius: 8px;
-  z-index: 6;
+  z-index: 20;
 }
 .studio-menu > div button { width: 100%; text-align: left; height: auto; padding: 8px 10px; }
 

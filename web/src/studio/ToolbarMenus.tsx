@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function ToolbarMenus({
   onSaveProject,
@@ -14,7 +14,22 @@ export function ToolbarMenus({
   onExport: (kind: "csv" | "xlsx" | "svg" | "blueprint" | "dxf" | "pdf" | "png") => void;
 }) {
   const [open, setOpen] = useState<"save" | "export" | null>(null);
+  const [place, setPlace] = useState({ top: 0, left: 0 });
   const root = useRef<HTMLDivElement>(null);
+  const saveBtn = useRef<HTMLButtonElement>(null);
+  const exportBtn = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const button = open === "save" ? saveBtn.current : exportBtn.current;
+    if (!button) return;
+    const box = button.getBoundingClientRect();
+    const panel = document.querySelector(".studio-panel.right")?.getBoundingClientRect();
+    const width = 220;
+    const limit = panel && panel.top < window.innerHeight - 40 && panel.height > 80 ? panel.left - 8 : window.innerWidth - 8;
+    const left = Math.max(8, Math.min(box.right - width, limit - width));
+    setPlace({ top: box.bottom + 6, left });
+  }, [open]);
 
   useEffect(() => {
     const close = (event: PointerEvent) => {
@@ -34,11 +49,11 @@ export function ToolbarMenus({
   return (
     <div className="studio-export" ref={root}>
       <div className="studio-menu">
-        <button type="button" aria-haspopup="true" aria-expanded={open === "save"} onClick={() => setOpen((current) => (current === "save" ? null : "save"))}>
+        <button ref={saveBtn} type="button" aria-haspopup="true" aria-expanded={open === "save"} onClick={() => setOpen((current) => (current === "save" ? null : "save"))}>
           Save
         </button>
         {open === "save" ? (
-          <div>
+          <div style={{ top: place.top, left: place.left }}>
             <button
               type="button"
               onClick={() => {
@@ -70,11 +85,11 @@ export function ToolbarMenus({
         ) : null}
       </div>
       <div className="studio-menu">
-        <button type="button" aria-haspopup="true" aria-expanded={open === "export"} onClick={() => setOpen((current) => (current === "export" ? null : "export"))}>
+        <button ref={exportBtn} type="button" aria-haspopup="true" aria-expanded={open === "export"} onClick={() => setOpen((current) => (current === "export" ? null : "export"))}>
           Export
         </button>
         {open === "export" ? (
-          <div>
+          <div style={{ top: place.top, left: place.left }}>
             {(
               [
                 ["csv", "CSV quantities"],
