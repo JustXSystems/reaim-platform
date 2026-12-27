@@ -12,6 +12,7 @@ export type MeetingSpec = {
   seats: number;
   min: number;
   target: number;
+  max: number;
 };
 
 export type ArchitectProgram = {
@@ -70,11 +71,13 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
         seats: option === "A" ? 4 : 6,
         min: 3.4,
         target: option === "C" ? 4.8 : 4.2,
+        max: option === "C" ? 5.6 : 5,
       });
     }
     return rooms;
   }
-  const needed = Math.max(briefMeet, Math.ceil(seats / ratio), floor.area >= 180 ? 1 : 0);
+  const cap = Math.min(7, Math.max(3, Math.round(floor.W / 8) + 2));
+  const needed = Math.min(cap, Math.max(briefMeet, Math.ceil(seats / ratio), floor.area >= 180 ? 1 : 0));
   const wantBoard = option === "C" || seats >= 36 || floor.area >= 420;
   if (wantBoard && floor.area >= 160) {
     rooms.push({
@@ -83,22 +86,25 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
       seats: option === "C" ? 12 : 10,
       min: option === "C" ? 5.4 : 5,
       target: option === "C" ? 7.2 : 6.4,
+      max: option === "C" ? 8.4 : 7.4,
     });
   }
+  if (option === "C" && seats >= 20) {
+    rooms.push({ k: "meeting", name: "Client meeting", seats: 6, min: 3.8, target: 5.2, max: 6 });
+  }
+  const mix = option === "A" ? [4, 6, 4, 8, 4, 6] : option === "C" ? [8, 6, 8, 4, 6, 8] : [8, 4, 6, 8, 6, 4];
   let meetings = 0;
   while (rooms.length < needed && meetings < 8) {
     meetings += 1;
-    const large = option !== "A" && meetings === 1 && seats >= 24;
+    const seatsN = mix[(meetings - 1) % mix.length];
     rooms.push({
       k: "meeting",
-      name: `Meeting ${meetings}`,
-      seats: large ? 8 : option === "A" ? 4 : 6,
-      min: option === "C" ? 3.8 : 3.6,
-      target: large ? (option === "C" ? 5.8 : 5.2) : option === "A" ? 4.2 : 4.8,
+      name: seatsN <= 4 ? `Huddle ${meetings}` : `Meeting ${meetings}`,
+      seats: seatsN,
+      min: seatsN >= 8 ? 4.2 : option === "C" ? 3.8 : 3.6,
+      target: seatsN >= 8 ? (option === "C" ? 5.8 : 5.4) : seatsN >= 6 ? 4.8 : 4.2,
+      max: seatsN >= 8 ? 6.4 : seatsN >= 6 ? 5.4 : 4.8,
     });
-  }
-  if (option === "C" && seats >= 20 && rooms.length < 8) {
-    rooms.push({ k: "meeting", name: "Client meeting", seats: 6, min: 3.8, target: 5 });
   }
   return rooms;
 }

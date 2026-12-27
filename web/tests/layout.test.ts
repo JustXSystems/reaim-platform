@@ -291,6 +291,19 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
+  test("campus meeting rooms use a mix of sizes instead of one repeated room", () => {
+    const options = generateOptions(brief(48, 32, 40), 1);
+    const sizes = (doc: LayoutDoc) =>
+      roomsOf(doc)
+        .filter((room) => room.k === "meeting" || room.k === "board")
+        .map((room) => Math.max(room.w, room.d).toFixed(1));
+    const unique = new Set(sizes(options.A));
+    if (unique.size < 2) fail("48 × 32 m option A", "Efficient campus repeated one meeting size", [...unique].join(","));
+    if (!roomsOf(options.C).some((room) => room.k === "board")) fail("48 × 32 m option C", "Premium campus missed the boardroom");
+    if (!roomsOf(options.C).some((room) => room.name === "Client meeting")) fail("48 × 32 m option C", "Premium campus missed the client meeting");
+    if (sizes(options.A).length > 8) fail("48 × 32 m option A", "Efficient campus drew too many meeting rooms", `${sizes(options.A).length}`);
+  });
+
   test("deep and square plates keep programmed cabins and the boardroom", () => {
     const deep = generateOptions(brief(16, 28, 40), 1);
     for (const option of OPTIONS) {

@@ -224,7 +224,7 @@ function allocate(span: number, rooms: BandRoom[]) {
   let used = 0;
   return fitted.map((room, index) => {
     let size: number;
-    if (index === fitted.length - 1) size = round2(span - used);
+    if (index === fitted.length - 1) size = round2(Math.min(span - used, room.max ?? span - used));
     else if (targetSum <= span) {
       const extra = span - targetSum;
       const grow = fitted.reduce((sum, item) => sum + Math.max(0.01, item.target), 0);
@@ -316,6 +316,7 @@ function meetingRooms(): BandRoom[] {
     name: room.name,
     min: room.min,
     target: room.target,
+    max: room.max,
     wall: "glass" as const,
   }));
 }
