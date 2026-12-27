@@ -18,6 +18,26 @@ export function briefFromProject(project: ProjectBriefInput): Brief {
   };
 }
 
+export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false): StudioState {
+  const next = clone(state);
+  const floor = studioFloorFromArea(project.area_sqft);
+  const finish = finishFromProject(project.finish_level);
+  const seats = clamp(Math.round(project.seats || next.brief.ws), ...LIMITS.ws);
+  next.meta = { ...next.meta, proj: project.name.slice(0, 40) };
+  next.brief = { ...next.brief, ws: seats };
+  if (!next.under) {
+    next.brief = { ...next.brief, W: floor.width, D: floor.depth };
+  }
+  for (const option of ["A", "B", "C"] as OptionId[]) {
+    next.opt[option] = { ...next.opt[option], fin: finish };
+  }
+  if (regenerate && !next.under) next.opt = generateOptions(next.brief);
+  for (const option of ["A", "B", "C"] as OptionId[]) {
+    next.opt[option] = { ...next.opt[option], fin: finish };
+  }
+  return next;
+}
+
 export function createStudioState(project?: ProjectBriefInput, saved?: Partial<StudioState> | null): StudioState {
   if (saved?.opt?.B?.ents) {
     const state = {
@@ -32,6 +52,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
       under: saved.under ?? null,
     } satisfies StudioState;
     rememberIds([...Object.values(state.opt), ...state.vers.map((version) => version.doc)].flatMap((doc) => doc.ents.map((entity) => entity.id)));
+    if (project?.name) state.meta = { ...state.meta, proj: project.name.slice(0, 40) };
     return state;
   }
 

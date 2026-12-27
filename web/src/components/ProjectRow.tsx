@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { deleteProject, updateProject, type Project } from "@/lib/api";
+import { deleteProject, getStudioDocument, updateProject, type Project } from "@/lib/api";
+import { applyProjectRecord, createStudioState } from "@/studio/document";
+import { saveRemoteStudio } from "@/studio/persist";
+import type { StudioState, Underlay } from "@/studio/types";
 
 export function ProjectRow({ project }: { project: Project }) {
   const router = useRouter();
@@ -17,13 +20,24 @@ export function ProjectRow({ project }: { project: Project }) {
     setPending(true);
     setError(null);
     try {
-      await updateProject(project.id, {
+      const payload = {
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? ""),
         area_sqft: Number(form.get("area_sqft") ?? 0),
         seats: Number(form.get("seats") ?? 0),
         finish_level: String(form.get("finish_level") ?? "standard"),
-      });
+      };
+      const updated = await updateProject(project.id, payload);
+      const studio = await getStudioDocument(project.id);
+      if (studio?.document) {
+        const current = createStudioState(undefined, {
+          ...(studio.document as Partial<StudioState>),
+          under: (studio.underlay as Underlay | null) ?? null,
+        });
+        const briefChanged =
+          payload.area_sqft !== project.area_sqft || payload.seats !== project.seats || payload.finish_level !== project.finish_level;
+        await saveRemoteStudio(project.id, applyProjectRecord(current, updated, briefChanged));
+      }
       setEditing(false);
       router.refresh();
     } catch (err) {
