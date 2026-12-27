@@ -53,6 +53,30 @@ def test_update_and_delete_project() -> None:
         assert missing.status_code == 404
 
 
+def studio_layout(kind: str = "desk") -> dict:
+    return {
+        "W": 30,
+        "D": 18,
+        "ents": [{"id": "e1", "k": kind, "x": 4, "y": 4, "r": 0}],
+        "fin": "signature",
+        "notes": [],
+    }
+
+
+def studio_document() -> dict:
+    layout = studio_layout()
+    return {
+        "brief": {"W": 30, "D": 18, "ws": 24, "meet": 3, "cab": 3, "booth": 3, "budget": 16_000_000},
+        "look": {"floor": "oak", "acc": "sage", "light": "neutral"},
+        "rates": {},
+        "opt": {"A": layout, "B": layout, "C": layout},
+        "cur": "B",
+        "vers": [],
+        "chat": [],
+        "meta": {"proj": "Studio persist", "by": ""},
+    }
+
+
 def test_save_and_load_studio_document() -> None:
     with TestClient(app) as client:
         created = client.post("/projects", json={"name": "Studio persist", "seats": 24, "finish_level": "premium"})
@@ -62,12 +86,37 @@ def test_save_and_load_studio_document() -> None:
 
         saved = client.put(
             f"/projects/{project_id}/studio",
-            json={"document": {"brief": {"ws": 24}, "meta": {"proj": "Studio persist"}}, "underlay": None},
+            json={"document": studio_document(), "underlay": None},
         )
         assert saved.status_code == 200
         loaded = client.get(f"/projects/{project_id}/studio")
         assert loaded.status_code == 200
         assert loaded.json()["document"]["brief"]["ws"] == 24
+        assert loaded.json()["document"]["opt"]["B"]["ents"][0]["k"] == "desk"
+
+
+def test_rejects_studio_document_missing_options() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Missing options", "finish_level": "standard"})
+        project_id = created.json()["id"]
+        document = studio_document()
+        del document["opt"]["C"]
+        response = client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None})
+        assert response.status_code == 422
+        missing = client.get(f"/projects/{project_id}/studio")
+        assert missing.status_code == 404
+
+
+def test_rejects_unknown_studio_entity_kind() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Unknown kind", "finish_level": "standard"})
+        project_id = created.json()["id"]
+        document = studio_document()
+        document["opt"]["A"]["ents"][0]["k"] = "spaceship"
+        response = client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None})
+        assert response.status_code == 422
+        missing = client.get(f"/projects/{project_id}/studio")
+        assert missing.status_code == 404
 
         cleared = client.delete(f"/projects/{project_id}/studio")
         assert cleared.status_code == 204

@@ -125,13 +125,15 @@ def save_studio_document(
     project_id: UUID, payload: StudioDocumentIn, db: Session = Depends(get_db)
 ) -> StudioDocument:
     get_project_or_404(project_id, db)
+    document = payload.document.model_dump(mode="json")
+    underlay = payload.underlay.model_dump(mode="json") if payload.underlay is not None else None
     studio = db.get(StudioDocument, project_id)
     if studio is None:
-        studio = StudioDocument(project_id=project_id, document=payload.document, underlay=payload.underlay)
+        studio = StudioDocument(project_id=project_id, document=document, underlay=underlay)
         db.add(studio)
     else:
-        studio.document = payload.document
-        studio.underlay = payload.underlay
+        studio.document = document
+        studio.underlay = underlay
     db.commit()
     db.refresh(studio)
     return studio
