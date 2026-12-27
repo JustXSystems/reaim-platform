@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
 import { isRoom } from "./catalog";
 import { populateStudioScene } from "./sceneGraph";
@@ -51,24 +51,30 @@ function placeCamera(
   );
 }
 
-export function SceneView({
-  doc,
-  look,
-  mode = "3d",
-  camera: preset = "air",
-  canvasRef,
-}: {
-  doc: LayoutDoc;
-  look: Look;
-  mode?: "3d" | "render";
-  camera?: CameraId;
-  canvasRef?: { current: HTMLCanvasElement | null };
-}) {
+export type SceneViewHandle = {
+  reset: () => void;
+};
+
+export const SceneView = forwardRef<
+  SceneViewHandle,
+  {
+    doc: LayoutDoc;
+    look: Look;
+    mode?: "3d" | "render";
+    camera?: CameraId;
+    canvasRef?: { current: HTMLCanvasElement | null };
+  }
+>(function SceneView({ doc, look, mode = "3d", camera: preset = "air", canvasRef }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const framed = useRef({ mode: "", preset: "" });
+  const framed = useRef({ mode: "", preset: "", reset: 0 });
+  const [resetCount, setResetCount] = useState(0);
+
+  useImperativeHandle(ref, () => ({
+    reset: () => setResetCount((count) => count + 1),
+  }));
   const state = useRef({
     theta: 0.7,
     phi: 0.85,
@@ -192,7 +198,7 @@ export function SceneView({
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
-      framed.current = { mode: "", preset: "" };
+      framed.current = { mode: "", preset: "", reset: 0 };
       if (canvasRef) canvasRef.current = null;
       node.replaceChildren();
     };
@@ -207,8 +213,9 @@ export function SceneView({
     camera.fov = mode === "render" ? 50 : 42;
     camera.updateProjectionMatrix();
     const current = state.current;
-    if (framed.current.mode !== mode || framed.current.preset !== preset) {
-      framed.current = { mode, preset };
+    if (framed.current.mode !== mode || framed.current.preset !== preset || framed.current.reset !== resetCount) {
+      framed.current = { mode, preset, reset: resetCount };
+      current.theta = 0.7;
       current.phi = mode === "render" ? 0.18 : 0.85;
       current.radius = mode === "render" ? 8 : Math.max(doc.W, doc.D) * 1.3;
       current.yaw = Math.PI;
@@ -223,7 +230,7 @@ export function SceneView({
       }
     }
     placeCamera(camera, preset, current);
-  }, [doc, look, mode, preset]);
+  }, [doc, look, mode, preset, resetCount]);
 
   return <div ref={host} style={{ width: "100%", height: "100%" }} />;
-}
+});

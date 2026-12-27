@@ -36,7 +36,7 @@ import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
-import { SceneView } from "./SceneView";
+import { SceneView, type SceneViewHandle } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
@@ -88,6 +88,7 @@ export function StudioApp({
   const projectRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const planRef = useRef<PlanCanvasHandle>(null);
+  const sceneRef = useRef<SceneViewHandle>(null);
   const hydrated = useRef(false);
   const hashReady = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
@@ -856,9 +857,10 @@ export function StudioApp({
         ) : null}
         {view === "3d" || view === "render" ? (
           <>
-            <SceneView doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={camera} canvasRef={canvasRef} />
+            <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={camera} canvasRef={canvasRef} />
             <CameraBar
               camera={camera}
+              onReset={() => sceneRef.current?.reset()}
               onCamera={(next) => {
                 const kinds: Partial<Record<CameraId, string>> = {
                   rec: "reception",
