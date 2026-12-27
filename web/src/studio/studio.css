@@ -248,8 +248,12 @@
 .studio-wipe-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-wipe-tools button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--overlay); color: var(--ink); }
 .studio-wipe-tools button[aria-pressed="true"] { background: #e8a44e; border-color: #e8a44e; color: #101722; font-weight: 600; }
-.studio-wipe-stage { position: relative; min-height: 0; overflow: hidden; touch-action: none; }
-.studio-wipe-layer, .studio-wipe-inner, .studio-wipe-inner svg, .studio-wipe-inner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #edf0f2; }
+.studio-wipe-stage { position: relative; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ew-resize; }
+.studio-wipe.vertical .studio-wipe-stage { cursor: ns-resize; }
+.studio-wipe-stage.zoomed { cursor: grab; }
+.studio-wipe-stage.zoomed:active { cursor: grabbing; }
+.studio-wipe-layer, .studio-wipe-inner, .studio-wipe-inner svg, .studio-wipe-inner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #edf0f2; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.studio-wipe-inner svg text, .studio-wipe-inner svg tspan { user-select: none; -webkit-user-select: none; }
 .studio-wipe-inner { transform-origin: 0 0; }
 .studio-wipe-handle { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; background: transparent; cursor: ew-resize; z-index: 2; }
 .studio-wipe-handle::before { content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: #d93025; box-shadow: 0 0 0 1px #10172255, 0 0 12px #d9302588; }

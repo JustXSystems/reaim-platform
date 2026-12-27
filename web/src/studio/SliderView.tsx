@@ -190,6 +190,8 @@ export function SliderView({ state }: { state: StudioState }) {
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest(".studio-wipe-sides")) return;
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     event.currentTarget.setPointerCapture(event.pointerId);
     stopPlay();
     if (zoom > 1 && !(event.target as HTMLElement).closest(".studio-wipe-handle")) {
@@ -206,6 +208,7 @@ export function SliderView({ state }: { state: StudioState }) {
     }
     dragging.current = "wipe";
     moveWipe(event.clientX, event.clientY);
+    stage.current?.querySelector<HTMLElement>(`.studio-wipe-handle[data-handle="${handle.current}"]`)?.focus({ preventScroll: true });
   };
 
   const pickSide = (side: 0 | 1, nextLayer: WipeLayer, nextOption: OptionId) => {
@@ -271,7 +274,8 @@ export function SliderView({ state }: { state: StudioState }) {
       </div>
       <div
         ref={stage}
-        className="studio-wipe-stage"
+        className={`studio-wipe-stage${zoom > 1 ? " zoomed" : ""}`}
+        onDragStart={(event) => event.preventDefault()}
         onPointerDown={onPointerDown}
         onPointerMove={(event) => {
           if (dragging.current === "pan") {
@@ -311,6 +315,7 @@ export function SliderView({ state }: { state: StudioState }) {
           <div
             key={`handle-${index}`}
             className="studio-wipe-handle"
+            data-handle={index}
             style={vertical ? { top: `${value}%` } : { left: `${value}%` }}
             role="slider"
             tabIndex={0}
