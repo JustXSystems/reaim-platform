@@ -29,7 +29,7 @@ import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
-import { readPdfLabels } from "./planLabels";
+import { readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
@@ -975,13 +975,17 @@ export function StudioApp({
             onWidth={setImportWidth}
             onCrop={(crop) => setImporting((current) => (current ? { ...current, crop } : current))}
             onRotate={() => {
-              void rotateImported(importing).then(setImporting);
+              void rotateImported(importing).then((next) => {
+                setImporting(next);
+                if (next.suggestedWidth && next.suggestedWidth >= 2) setImportWidth(next.suggestedWidth);
+              });
             }}
             onPage={(page) => {
               if (!importing.pdf) return;
               void renderPdfPage(importing.pdf, page).then(async (rendered) => {
                 const crop = await guessFloorCrop(rendered.src, rendered.width, rendered.height);
                 const labels = importing.pdf ? await readPdfLabels(importing.pdf, page, rendered.width, rendered.height).catch(() => []) : importing.labels;
+                const size = importing.pdf ? await readPdfSize(importing.pdf, page).catch(() => ({ width: undefined, depth: undefined })) : { width: undefined, depth: undefined };
                 setImporting({
                   ...importing,
                   src: rendered.src,
@@ -991,7 +995,10 @@ export function StudioApp({
                   pages: rendered.pages,
                   crop: [crop[0], crop[1], crop[2], crop[3]],
                   labels,
+                  suggestedWidth: size.width ?? importing.suggestedWidth,
+                  suggestedDepth: size.depth ?? importing.suggestedDepth,
                 });
+                if (size.width && size.width >= 2) setImportWidth(size.width);
               });
             }}
             onConvert={() => placeUnderlay(true)}

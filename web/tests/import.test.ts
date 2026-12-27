@@ -7,7 +7,8 @@ import { canvasFromImage, canvasFromPdf, cropCanvas, croppedCanvas } from "./can
 import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
 import { defaultBrief } from "../src/studio/document";
 import { nameAndFurnish } from "../src/studio/furnishPlan";
-import { applyPlanLabels, classifyLabel, readImageLabels, readPdfLabels } from "../src/studio/planLabels";
+import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readImageSize, readPdfLabels, readPdfSize } from "../src/studio/planLabels";
+import { readDxf } from "../src/studio/importDxf";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 import { readFileSync } from "node:fs";
 
@@ -153,6 +154,39 @@ describe("historic scans", () => {
     const traced = await traceSample("public/samples/architect/reliance-typical.png", 17.02);
     assert.ok(traced.rooms >= 8, `Reliance rooms ${traced.rooms}`);
     assert.ok(traced.walls < 90, `Reliance walls ${traced.walls}`);
+  });
+});
+
+describe("title block size", () => {
+  test("parses printed WIDTH and DEPTH from a title block", () => {
+    assert.deepEqual(parsePlanSize("WIDTH 12.00 m DEPTH 8.00 m"), { width: 12, depth: 8 });
+    assert.deepEqual(parsePlanSize("ReAIM CAD sample · wide · 42.00 × 18.00 m"), { width: 42, depth: 18 });
+    assert.equal(parsePlanSize("WIDTH 1200 m DEPTH 800 m").width, 12);
+  });
+
+  test("dual-core PDF prefills the printed 42 m width", async () => {
+    const bytes = readFileSync(join(root, "public/samples/pdf/cad-dual-core.pdf"));
+    const size = await readPdfSize(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), 1);
+    assert.equal(size.width, 42);
+    assert.equal(size.depth, 18);
+  });
+
+  test("compact CAD image prefills the printed 12 m width", async () => {
+    const canvas = await canvasFromImage(join(root, "public/samples/cad/cad-compact-suite.png"));
+    const scaled = document.createElement("canvas");
+    scaled.width = canvas.width * 2;
+    scaled.height = canvas.height * 2;
+    const context = scaled.getContext("2d")!;
+    context.imageSmoothingEnabled = true;
+    context.drawImage(canvas, 0, 0, scaled.width, scaled.height);
+    const size = await readImageSize(scaled);
+    assert.equal(size.width, 12);
+    assert.equal(size.depth, 8);
+  });
+
+  test("DXF metre units still report the compact suite width", () => {
+    const drawing = readDxf(readFileSync(join(root, "public/samples/dxf/dxf-compact-suite.dxf"), "utf8"));
+    assert.ok(Math.abs(drawing.widthMetres - 12) < 0.2, `DXF width ${drawing.widthMetres}`);
   });
 });
 

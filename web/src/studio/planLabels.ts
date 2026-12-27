@@ -75,13 +75,40 @@ export function applyPlanLabels(entities: Entity[], labels: PlanLabel[], underla
   return entities;
 }
 
-export async function readPdfLabels(pdf: ArrayBuffer, pageNumber: number, width: number, height: number) {
-  void height;
+export function parsePlanSize(text: string) {
+  const source = text.replace(/,/g, ".");
+  const metres = (raw?: string) => {
+    if (!raw) return undefined;
+    let value = Number(raw);
+    if (!Number.isFinite(value)) return undefined;
+    if (value > 200 && !raw.includes(".") && value / 100 >= 2 && value / 100 <= 200) value /= 100;
+    return value >= 2 && value <= 200 ? Math.round(value * 100) / 100 : undefined;
+  };
+  const widthHit = source.match(/WIDTH\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m?/i);
+  const depthHit = source.match(/DEPTH\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m?/i);
+  const pair = source.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*m\b/i);
+  let width = metres(widthHit?.[1]);
+  let depth = metres(depthHit?.[1]);
+  if (!width) width = metres(pair?.[1]);
+  if (!depth) depth = metres(pair?.[2]);
+  const dims = [...source.matchAll(/(\d+(?:\.\d+)?)\s*m\b/gi)].map((match) => metres(match[1])).filter((value): value is number => Boolean(value));
+  const unique = [...new Set(dims)].sort((left, right) => right - left);
+  if (!width && unique[0]) width = unique[0];
+  if (!depth && unique.length > 1) depth = unique.find((value) => value !== width) ?? unique[1];
+  return { width, depth };
+}
+
+async function readPdfPage(pdf: ArrayBuffer, pageNumber: number) {
   const browser = !(typeof process !== "undefined" && process.versions?.node) && typeof window !== "undefined";
   const pdfjs = browser ? await import("pdfjs-dist") : await import("pdfjs-dist/legacy/build/pdf.mjs");
   if (browser) pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
   const document = await pdfjs.getDocument({ data: pdf.slice(0), disableWorker: !browser } as never).promise;
-  const page = await document.getPage(pageNumber);
+  return document.getPage(pageNumber);
+}
+
+export async function readPdfLabels(pdf: ArrayBuffer, pageNumber: number, width: number, height: number) {
+  void height;
+  const page = await readPdfPage(pdf, pageNumber);
   const viewport = page.getViewport({ scale: width / Math.max(page.getViewport({ scale: 1 }).width, 1) });
   const content = await page.getTextContent();
   const labels: BoxedLabel[] = [];
@@ -106,14 +133,22 @@ export async function readPdfLabels(pdf: ArrayBuffer, pageNumber: number, width:
   return mergeNearby(labels).map(({ text, x, y }) => ({ text, x, y }));
 }
 
-export async function readImageLabels(src: string | HTMLCanvasElement) {
+export async function readPdfSize(pdf: ArrayBuffer, pageNumber: number) {
+  const page = await readPdfPage(pdf, pageNumber);
+  const content = await page.getTextContent();
+  const text = content.items.map((item) => ("str" in item ? String(item.str || "") : "")).join(" ");
+  return parsePlanSize(text);
+}
+
+async function readImageOcr(src: string | HTMLCanvasElement) {
   const prepared = await prepareReadingImage(src);
   const { createWorker } = await import("tesseract.js");
   const worker = await createWorker("eng", 1, tesseractOptions());
   try {
-    const first = await recognizeWords(worker, prepared.image, "3");
-    const sparse = await recognizeWords(worker, prepared.image, "11");
-    const words = mergeWords([...first, ...sparse]).map((word) => ({
+    const reading = ocrImageSource(prepared.image);
+    const first = await recognizePage(worker, reading, "3");
+    const sparse = await recognizePage(worker, reading, "11");
+    const words = mergeWords([...first.words, ...sparse.words]).map((word) => ({
       ...word,
       x: word.x / prepared.scale,
       y: word.y / prepared.scale,
@@ -122,10 +157,22 @@ export async function readImageLabels(src: string | HTMLCanvasElement) {
       y0: word.y0 / prepared.scale,
       y1: word.y1 / prepared.scale,
     }));
-    return mergeNearby(words).map(({ text, x, y }) => ({ text, x, y }));
+    return { labels: mergeNearby(words).map(({ text, x, y }) => ({ text, x, y })), size: parsePlanSize(`${first.text}\n${sparse.text}`) };
   } finally {
     await worker.terminate();
   }
+}
+
+export async function readImageLabels(src: string | HTMLCanvasElement) {
+  return (await readImageOcr(src)).labels;
+}
+
+export async function readImageSize(src: string | HTMLCanvasElement) {
+  return (await readImageOcr(src)).size;
+}
+
+export async function readImageReading(src: string | HTMLCanvasElement) {
+  return readImageOcr(src);
 }
 
 function tesseractOptions() {
@@ -139,9 +186,9 @@ function tesseractOptions() {
   };
 }
 
-async function recognizeWords(worker: { setParameters: (params: Record<string, string>) => Promise<unknown>; recognize: (image: string | HTMLCanvasElement, options?: object, output?: object) => Promise<{ data: { blocks?: OcrBlock[] | null } }> }, image: string | HTMLCanvasElement, psm: string) {
+async function recognizePage(worker: { setParameters: (params: Record<string, string>) => Promise<unknown>; recognize: (image: never, options?: object, output?: object) => Promise<{ data: { text?: string; blocks?: OcrBlock[] | null } }> }, image: string | HTMLCanvasElement | Uint8Array, psm: string) {
   await worker.setParameters({ tessedit_pageseg_mode: psm });
-  const result = await worker.recognize(image, {}, { text: true, blocks: true });
+  const result = await worker.recognize(image as never, {}, { text: true, blocks: true });
   const words: BoxedLabel[] = [];
   for (const block of result.data.blocks || []) {
     for (const paragraph of block.paragraphs || []) {
@@ -166,7 +213,7 @@ async function recognizeWords(worker: { setParameters: (params: Record<string, s
       }
     }
   }
-  return words;
+  return { text: result.data.text || "", words };
 }
 
 function mergeWords(words: BoxedLabel[]) {
@@ -178,10 +225,13 @@ function mergeWords(words: BoxedLabel[]) {
   return kept;
 }
 
+function ocrImageSource(image: string | HTMLCanvasElement) {
+  const canvas = image as HTMLCanvasElement & { toBuffer?: (type: string) => Uint8Array };
+  return typeof canvas?.toBuffer === "function" ? canvas.toBuffer("image/png") : image;
+}
+
 async function prepareReadingImage(src: string | HTMLCanvasElement) {
-  if ((typeof process !== "undefined" && process.versions?.node) || typeof document === "undefined" || typeof Image === "undefined") {
-    return { image: src, scale: 1 };
-  }
+  if (typeof document === "undefined" || (typeof src === "string" && typeof Image === "undefined")) return { image: src, scale: 1 };
   const image = typeof src === "string" ? await loadImage(src) : src;
   const width = "naturalWidth" in image ? image.naturalWidth || image.width : image.width;
   const height = "naturalHeight" in image ? image.naturalHeight || image.height : image.height;

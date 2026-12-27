@@ -1,5 +1,5 @@
 import { readDxf } from "./importDxf";
-import { readImageLabels, readPdfLabels, type PlanLabel } from "./planLabels";
+import { readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
 
 export const MAX_RASTER = 3200;
@@ -38,6 +38,7 @@ export type ImportedPlan = {
   width: number;
   height: number;
   suggestedWidth?: number;
+  suggestedDepth?: number;
   catalogDepth?: number;
   scaleNote?: string;
   page: number;
@@ -50,14 +51,26 @@ export type ImportedPlan = {
 async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
   const crop = await guessFloorCrop(plan.src, plan.width, plan.height);
   let labels = plan.labels;
-  if (!labels?.length) {
-    try {
-      labels = plan.pdf ? await readPdfLabels(plan.pdf, plan.page, plan.width, plan.height) : await readImageLabels(reading ?? plan.src);
-    } catch {
-      labels = [];
+  let suggestedWidth = plan.suggestedWidth;
+  let suggestedDepth = plan.suggestedDepth;
+  try {
+    if (plan.pdf) {
+      if (!labels?.length) labels = await readPdfLabels(plan.pdf, plan.page, plan.width, plan.height);
+      const size = await readPdfSize(plan.pdf, plan.page);
+      suggestedWidth ??= size.width;
+      suggestedDepth ??= size.depth;
+    } else if (!labels?.length || !suggestedWidth) {
+      const imageReading = await readImageReading(reading ?? plan.src);
+      if (!labels?.length) labels = imageReading.labels;
+      suggestedWidth ??= imageReading.size.width;
+      suggestedDepth ??= imageReading.size.depth;
+    } else if (!labels?.length) {
+      labels = await readImageLabels(reading ?? plan.src);
     }
+  } catch {
+    labels ??= [];
   }
-  return { ...plan, labels, crop: [crop[0], crop[1], crop[2], crop[3]] };
+  return { ...plan, labels, suggestedWidth, suggestedDepth, crop: [crop[0], crop[1], crop[2], crop[3]] };
 }
 
 export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
@@ -97,6 +110,8 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
     width: canvas.width,
     height: canvas.height,
     crop: [plan.height - y - h, x, h, w],
+    suggestedWidth: plan.suggestedDepth ?? plan.suggestedWidth,
+    suggestedDepth: plan.suggestedWidth ?? plan.suggestedDepth,
     labels: plan.labels?.map((label) => ({ ...label, x: plan.height - label.y, y: label.x })),
   };
 }
