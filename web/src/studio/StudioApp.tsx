@@ -64,7 +64,7 @@ export function StudioApp({
   initialUnderlay?: Underlay | null;
 }) {
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
-  const [view, setView] = useState<ViewId>("plan");
+  const [view, setView] = useState<ViewId>("sheet");
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
   const [rightTab, setRightTab] = useState<"ins" | "ver">("ins");
   const [selected, setSelected] = useState<string | null>(null);
@@ -121,13 +121,12 @@ export function StudioApp({
   };
 
   useEffect(() => {
-    if (hydrated.current) return;
-    hydrated.current = true;
     const restore = async () => {
       const savedTheme = window.localStorage.getItem("reaim-theme");
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
       const hashed = window.location.hash.slice(1) as ViewId;
       if (apiViews.includes(hashed)) setView(hashed);
+      else setView("sheet");
       hashReady.current = true;
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
@@ -149,7 +148,10 @@ export function StudioApp({
         setState(next);
       }
     };
-    restore().catch(() => undefined);
+    if (!hydrated.current) {
+      hydrated.current = true;
+      restore().catch(() => undefined);
+    }
     const onHash = () => {
       const hashed = window.location.hash.slice(1) as ViewId;
       if (apiViews.includes(hashed)) setView(hashed);
