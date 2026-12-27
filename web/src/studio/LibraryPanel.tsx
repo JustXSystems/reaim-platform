@@ -7,7 +7,6 @@ import type { FurnitureKind, Look, RoomKind } from "./types";
 
 export type LibraryKind = FurnitureKind | RoomKind;
 type FilterId = "all" | (typeof LIBRARY_GROUPS)[number]["id"];
-
 export function LibraryPanel({
   look,
   onPlace,
@@ -22,6 +21,16 @@ export function LibraryPanel({
   const [ghost, setGhost] = useState<{ kind: LibraryKind; x: number; y: number } | null>(null);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<FilterId>("all");
+  const [recent, setRecent] = useState<LibraryKind[]>([]);
+
+  const remember = (kind: LibraryKind) => {
+    setRecent((current) => [kind, ...current.filter((item) => item !== kind)].slice(0, 6));
+  };
+
+  const place = (kind: LibraryKind, clientX?: number, clientY?: number) => {
+    remember(kind);
+    onPlace(kind, clientX, clientY);
+  };
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -31,6 +40,8 @@ export function LibraryPanel({
       return libraryName(kind).toLowerCase().includes(needle) || kind.includes(needle);
     });
   }, [group, query]);
+
+  const recentMatches = recent.filter((kind) => matches.includes(kind));
 
   const sections = useMemo(() => {
     if (group !== "all") {
@@ -75,7 +86,7 @@ export function LibraryPanel({
         event.clientY > box.top &&
         event.clientY < box.bottom
       ) {
-        onPlace(current.kind, event.clientX, event.clientY);
+        place(current.kind, event.clientX, event.clientY);
       }
     },
     onPointerCancel: () => {
@@ -84,9 +95,17 @@ export function LibraryPanel({
     },
     onClick: () => {
       if (skipClick.current) return;
-      onPlace(kind);
+      place(kind);
     },
   });
+
+  const card = (kind: LibraryKind) => (
+    <button key={kind} type="button" {...bind(kind)}>
+      <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, look) }} />
+      <strong>{libraryName(kind)}</strong>
+      <em>{libraryMeta(kind)}</em>
+    </button>
+  );
 
   return (
     <div className="studio-lib">
@@ -116,6 +135,15 @@ export function LibraryPanel({
           </button>
         ))}
       </div>
+      {recentMatches.length ? (
+        <section className="studio-lib-group" data-group="recent">
+          <h3>
+            Recent
+            <span>{recentMatches.length}</span>
+          </h3>
+          <div className="studio-lib-grid">{recentMatches.map((kind) => card(kind))}</div>
+        </section>
+      ) : null}
       {sections.length ? (
         sections.map((section) => (
           <section key={section.id} className="studio-lib-group" data-group={section.id}>
@@ -123,15 +151,7 @@ export function LibraryPanel({
               {section.n}
               <span>{section.items.length}</span>
             </h3>
-            <div className="studio-lib-grid">
-              {section.items.map((kind) => (
-                <button key={kind} type="button" {...bind(kind)}>
-                  <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, look) }} />
-                  <strong>{libraryName(kind)}</strong>
-                  <em>{libraryMeta(kind)}</em>
-                </button>
-              ))}
-            </div>
+            <div className="studio-lib-grid">{section.items.map((kind) => card(kind))}</div>
           </section>
         ))
       ) : (
