@@ -1,20 +1,32 @@
 import { readDxf } from "./importDxf";
 import { guessFloorCrop } from "./tracePlan";
 
-const MAX_RASTER = 2400;
+export const MAX_RASTER = 3200;
+export const RASTER_QUALITY = 0.94;
 
-function fitSize(width: number, height: number) {
+export function fitReadingSize(width: number, height: number) {
   const scale = Math.min(1, MAX_RASTER / Math.max(width, height, 1));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
 }
 
+export function pdfReadingScale(width: number, height: number) {
+  return MAX_RASTER / Math.max(width, height, 1);
+}
+
+function encodeRaster(canvas: HTMLCanvasElement) {
+  return canvas.toDataURL("image/jpeg", RASTER_QUALITY);
+}
+
 function rasterize(source: CanvasImageSource, width: number, height: number) {
-  const size = fitSize(width, height);
+  const size = fitReadingSize(width, height);
   const canvas = window.document.createElement("canvas");
   canvas.width = size.width;
   canvas.height = size.height;
-  canvas.getContext("2d")!.drawImage(source, 0, 0, size.width, size.height);
-  return { src: canvas.toDataURL("image/jpeg", 0.85), width: canvas.width, height: canvas.height };
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingEnabled = size.scale < 1;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(source, 0, 0, size.width, size.height);
+  return { src: encodeRaster(canvas), width: canvas.width, height: canvas.height };
 }
 
 export type CropBox = [number, number, number, number];
@@ -44,14 +56,17 @@ export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
   const document = await pdfjs.getDocument({ data: pdf.slice(0) }).promise;
   const page = await document.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(1.4, MAX_RASTER / Math.max(base.width, base.height, 1));
+  const scale = pdfReadingScale(base.width, base.height);
   const viewport = page.getViewport({ scale });
   const canvas = window.document.createElement("canvas");
   canvas.width = viewport.width;
   canvas.height = viewport.height;
-  await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  await page.render({ canvas, canvasContext: context, viewport }).promise;
   const pages = document.numPages;
-  return { src: canvas.toDataURL("image/jpeg", 0.85), width: canvas.width, height: canvas.height, pages };
+  return { src: encodeRaster(canvas), width: canvas.width, height: canvas.height, pages };
 }
 
 export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> {
@@ -68,7 +83,7 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
   const [x, y, w, h] = plan.crop;
   return {
     ...plan,
-    src: canvas.toDataURL("image/jpeg", 0.85),
+    src: encodeRaster(canvas),
     width: canvas.width,
     height: canvas.height,
     crop: [plan.height - y - h, x, h, w],

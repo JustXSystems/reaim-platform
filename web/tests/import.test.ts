@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { canvasFromImage } from "./canvasEnv";
+import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
 import { guessCropFromCanvas } from "../src/studio/tracePlan";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,5 +38,23 @@ describe("import crop", () => {
     assert.ok(Math.abs(32 * wide.depthRatio - 16) < 0.3, `wide depth ${32 * wide.depthRatio}`);
     const shell = await cropOf("public/samples/cad/cad-core-shell.png");
     assert.ok(Math.abs(36 * shell.depthRatio - 24) < 0.3, `core-shell depth ${36 * shell.depthRatio}`);
+  });
+});
+
+describe("import raster", () => {
+  test("keeps a high reading size and JPEG quality for tracing", () => {
+    assert.ok(MAX_RASTER >= 3200);
+    assert.ok(RASTER_QUALITY >= 0.93);
+    const sheet = fitReadingSize(1600, 1100);
+    assert.equal(sheet.width, 1600);
+    assert.equal(sheet.height, 1100);
+    const huge = fitReadingSize(5000, 4000);
+    assert.equal(Math.max(huge.width, huge.height), MAX_RASTER);
+  });
+
+  test("PDF pages render up to the reading raster instead of a 1.4 scale cap", () => {
+    const scale = pdfReadingScale(841.89, 595.28);
+    assert.ok(scale > 3, `PDF scale ${scale}`);
+    assert.ok(Math.abs(841.89 * scale - MAX_RASTER) < 1);
   });
 });
