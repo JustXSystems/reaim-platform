@@ -93,8 +93,8 @@ export function walk(doc: LayoutDoc): WalkResult {
   let max = 0;
   const cut: string[] = [];
   let far: string | null = null;
-  for (const entity of doc.ents) {
-    if (entity.k !== "desk") continue;
+  const routes: WalkResult["routes"] = [];
+  const seatCell = (entity: LayoutDoc["ents"][number]) => {
     const [ox, oy] = [
       [0, 0.45],
       [-0.45, 0],
@@ -104,20 +104,63 @@ export function walk(doc: LayoutDoc): WalkResult {
     const i = Math.floor((entity.x + ox) / g);
     const j = Math.floor((entity.y + oy) / g);
     let value = Infinity;
+    let cell = -1;
     for (let y = -1; y < 2; y += 1) {
       for (let x = -1; x < 2; x += 1) {
         const X = i + x;
         const Y = j + y;
-        if (X >= 0 && Y >= 0 && X < nx && Y < ny) value = Math.min(value, cost[Y * nx + X]);
+        if (X < 0 || Y < 0 || X >= nx || Y >= ny) continue;
+        const next = cost[Y * nx + X];
+        if (next < value) {
+          value = next;
+          cell = Y * nx + X;
+        }
       }
     }
-    if (value === Infinity) cut.push(entity.id);
-    else if (value > max) {
-      max = value;
-      far = entity.id;
+    return { value, cell };
+  };
+  const pathFrom = (cell: number) => {
+    const points: Array<[number, number]> = [];
+    let node = cell;
+    for (let step = 0; step < nx * ny; step += 1) {
+      const x = node % nx;
+      const y = (node - x) / nx;
+      points.push([(x + 0.5) * g, (y + 0.5) * g]);
+      if (cost[node] === 0) break;
+      let best = cost[node];
+      let next = node;
+      for (let dy = -1; dy < 2; dy += 1) {
+        for (let dx = -1; dx < 2; dx += 1) {
+          if (!dx && !dy) continue;
+          const X = x + dx;
+          const Y = y + dy;
+          if (X < 0 || Y < 0 || X >= nx || Y >= ny) continue;
+          const value = cost[Y * nx + X];
+          if (value < best) {
+            best = value;
+            next = Y * nx + X;
+          }
+        }
+      }
+      if (next === node) break;
+      node = next;
+    }
+    return points;
+  };
+  for (const entity of doc.ents) {
+    if (entity.k !== "desk" && entity.k !== "bench") continue;
+    const { value, cell } = seatCell(entity);
+    if (value === Infinity || cell < 0) cut.push(entity.id);
+    else {
+      const points = pathFrom(cell);
+      routes.push({ id: entity.id, metres: (value * g) / 5, points });
+      if (value > max) {
+        max = value;
+        far = entity.id;
+      }
     }
   }
-  return { g, nx, ny, C: cost, max: (max * g) / 5, cut, far };
+  return { g, nx, ny, C: cost, max: (max * g) / 5, cut, far, routes };
 }
 
 export function wallLengths(doc: LayoutDoc) {

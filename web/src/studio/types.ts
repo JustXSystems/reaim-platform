@@ -145,6 +145,12 @@ export type Rect = { x: number; y: number; w: number; d: number };
 
 export type Clash = [string, string, string];
 
+export type WalkRoute = {
+  id: string;
+  metres: number;
+  points: Array<[number, number]>;
+};
+
 export type WalkResult = {
   g: number;
   nx: number;
@@ -153,6 +159,7 @@ export type WalkResult = {
   max: number;
   cut: string[];
   far: string | null;
+  routes: WalkRoute[];
 };
 
 export type BoqRow = {

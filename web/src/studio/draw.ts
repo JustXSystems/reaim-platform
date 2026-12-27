@@ -157,6 +157,10 @@ export function drawPlan(
         i += run;
       }
     }
+    for (const route of options.walk.routes || []) {
+      if (route.points.length < 2) continue;
+      markup += `<polyline points="${route.points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ")}" fill="none" stroke="#1d6f9a" stroke-width=".08" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`;
+    }
   }
   for (const entity of doc.ents) {
     if (!isRoom(entity)) continue;

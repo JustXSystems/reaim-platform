@@ -95,11 +95,11 @@ export function InsightsPanel({
               {clash[2]}
             </button>
           ))}
-          {stats.W.cut.length ? (
-            <button type="button" className="studio-clash" onClick={() => onClash(stats.W.cut[0])}>
-              {stats.W.cut.length} workstation{stats.W.cut.length === 1 ? "" : "s"} have no route to the exit
+          {stats.W.cut.map((id) => (
+            <button key={id} type="button" className="studio-clash" onClick={() => onClash(id)}>
+              This workstation has no route to the exit
             </button>
-          ) : null}
+          ))}
         </>
       ) : (
         <p className="studio-muted">No overlaps.{stats.ws ? " Every workstation can reach the exit." : ""}</p>
