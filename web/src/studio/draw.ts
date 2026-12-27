@@ -35,6 +35,34 @@ export function symbolMarkup(kind: keyof typeof FURNITURE, look: Look, length?: 
     .join("");
 }
 
+function detailMarkup(kind: string, look: Look, index: number) {
+  const palette = colors(look);
+  const box = (x: number, y: number, w: number, h: number, fill: string) =>
+    `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx=".015" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
+  const dot = (x: number, y: number, r: number, fill: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
+  const arms = (x: number, y: number) => box(x - 0.28, y, 0.06, 0.32, palette.dark) + box(x + 0.28, y, 0.06, 0.32, palette.dark);
+  const laptop = (x: number, y: number) => box(x, y, 0.34, 0.24, palette.metal) + box(x, y - 0.11, 0.32, 0.03, palette.scr);
+  if (kind === "desk") {
+    return (
+      arms(0, 0.32) +
+      box(0.3, -0.27, 0.07, 0.11, palette.white) +
+      dot(index % 2 ? 0.52 : -0.52, -0.3, 0.045, index % 3 ? "#b4503f" : "#3d6690") +
+      (index % 2 ? box(-0.46, -0.52, 0.2, 0.27, "#fff") : "") +
+      (index % 3 === 0 ? dot(0.53, -0.6, 0.08, palette.leaf) + dot(0.55, -0.62, 0.045, palette.leaf2) : "")
+    );
+  }
+  if (kind === "exec") return arms(0, -0.85) + laptop(-0.35, -0.1) + dot(0.75, 0, 0.05, "#b4503f") + box(0.66, -0.4, 0.22, 0.3, "#3d6690");
+  if (kind === "meet8") return [-0.9, 0, 0.9].map((x) => box(x, -0.32, 0.21, 0.28, "#fff") + box(x, 0.32, 0.21, 0.28, "#fff") + dot(x + 0.24, 0.32, 0.045, "#fff") + dot(x + 0.24, -0.32, 0.045, "#fff")).join("") + laptop(0.45, 0);
+  if (kind === "meet4") return laptop(0, 0.2) + dot(0.3, -0.15, 0.05, "#fff");
+  if (kind === "recep") return laptop(-0.7, 0.35) + dot(1.1, 0.35, 0.13, palette.leaf2);
+  if (kind === "sofa") return box(-0.45, 0, 0.86, 0.56, "none") + box(0.45, 0, 0.86, 0.56, "none") + box(-0.6, 0.18, 0.4, 0.2, palette.amb) + box(0.6, 0.18, 0.4, 0.2, palette.amb);
+  if (kind === "coffee") return box(-0.2, 0, 0.24, 0.3, "#b4503f") + dot(0.25, 0.05, 0.05, "#fff");
+  if (kind === "cafe") return dot(0.18, 0.1, 0.06, "#fff") + dot(-0.2, -0.08, 0.06, "#fff");
+  if (kind === "counter") return dot(-0.3, -0.1, 0.07, "#fff") + dot(-0.12, -0.1, 0.07, "#b4503f") + box(1.1, 0, 0.35, 0.42, palette.metal);
+  if (kind === "plant") return [0, 1, 2, 3, 4, 5].map((n) => `<ellipse cx=".17" rx=".15" ry=".07" fill="${n % 2 ? palette.leaf : palette.leaf2}" transform="rotate(${n * 60})"/>`).join("") + dot(0, 0, 0.05, palette.dwood);
+  return "";
+}
+
 function floorPattern(width: number, depth: number, look: Look) {
   const floor = look.floor;
   const sx = floor === "oak" ? 1.2 : 0.6;
@@ -143,20 +171,20 @@ export function drawPlan(
       }
     }
   }
-  for (const entity of doc.ents) {
-    if (isRoom(entity)) continue;
+  doc.ents.forEach((entity, index) => {
+    if (isRoom(entity)) return;
     const box = rect(entity);
     markup += `<g data-id="${entity.id}">`;
     if (options.thumbnail) {
       markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${entity.k === "desk" ? OPTION_COLORS[options.option || "B"] : entity.k === "plant" ? "#7fb39b" : "#c4a47a"}" stroke="#fff" stroke-width=".12"/>`;
     } else {
-      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}</g>`;
+      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look, index)}</g>`;
     }
     if (clashIds.has(entity.id) || options.selected === entity.id) {
       markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" rx=".06" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
     }
     markup += "</g>";
-  }
+  });
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
   if (!options.thumbnail) {
     for (let x = 0; x < 10; x += 1) markup += `<path d="M${(W * (x + 0.2)) / 10} 0h${W * 0.06}" stroke="#bfe0ec" stroke-width=".12"/>`;
