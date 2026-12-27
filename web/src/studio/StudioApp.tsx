@@ -81,6 +81,7 @@ export function StudioApp({
   const hydrated = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
   const [camera, setCamera] = useState<CameraId>("air");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const doc = currentDoc(state);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
@@ -115,6 +116,8 @@ export function StudioApp({
     if (hydrated.current) return;
     hydrated.current = true;
     const restore = async () => {
+      const savedTheme = window.localStorage.getItem("reaim-theme");
+      if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
       if (project?.id) {
@@ -427,7 +430,7 @@ export function StudioApp({
   };
 
   return (
-    <div className="studio-shell">
+    <div className="studio-shell" data-theme={theme}>
       <div className="studio-toolbar">
         <strong>{state.meta.proj}</strong>
         <div className="studio-seg" aria-label="View">
@@ -447,6 +450,17 @@ export function StudioApp({
           ))}
         </div>
         <span className="grow" />
+        <button
+          type="button"
+          aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
+          onClick={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            setTheme(next);
+            window.localStorage.setItem("reaim-theme", next);
+          }}
+        >
+          {theme === "dark" ? "Light mode" : "Dark mode"}
+        </button>
         <button type="button" onClick={undo} disabled={!history.length}>
           Undo
         </button>
