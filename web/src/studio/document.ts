@@ -1,7 +1,22 @@
-import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, LIGHTS, LIMITS } from "./catalog";
+import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
 import { generateOptions } from "./layout";
-import type { ApprovalStatus, Brief, FinishId, LayoutDoc, Look, OptionId, ProjectBriefInput, StudioState, Underlay, VersionRecord } from "./types";
+import type {
+  ApprovalStatus,
+  Brief,
+  DoorSide,
+  Entity,
+  EntityKind,
+  FinishId,
+  LayoutDoc,
+  Look,
+  OptionId,
+  ProjectBriefInput,
+  StudioState,
+  Underlay,
+  VersionRecord,
+  WallKind,
+} from "./types";
 import { studioFloorFromArea } from "@/lib/api";
 
 export function defaultBrief(): Brief {
@@ -44,9 +59,13 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
       brief: saved.brief ?? defaultBrief(),
       look: saved.look ?? { floor: "oak", acc: "sage", light: "neutral" },
       rates: saved.rates ?? {},
-      opt: saved.opt as StudioState["opt"],
+      opt: {
+        A: sanitizeDoc(saved.opt.A ?? saved.opt.B),
+        B: sanitizeDoc(saved.opt.B),
+        C: sanitizeDoc(saved.opt.C ?? saved.opt.B),
+      },
       cur: saved.cur ?? "B",
-      vers: saved.vers ?? [],
+      vers: (saved.vers ?? []).map((version) => ({ ...version, doc: sanitizeDoc(version.doc) })),
       chat: saved.chat ?? [],
       meta: saved.meta ?? { proj: project?.name ?? "Corporate office", by: "" },
       under: saved.under ?? null,
@@ -94,16 +113,53 @@ function asFinish(value: unknown): FinishId {
   return value === "essential" || value === "premium" ? value : "signature";
 }
 
-function cleanDoc(value: unknown): LayoutDoc {
+function asDoor(value: unknown): DoorSide {
+  return value === "n" || value === "e" || value === "w" ? value : "s";
+}
+
+function asWall(value: unknown, fallback: WallKind): WallKind {
+  return value === "glass" || value === "solid" || value === "open" ? value : fallback;
+}
+
+function cleanEntity(value: unknown, index: number): Entity | null {
+  const item = value as Partial<Entity> | undefined;
+  if (!item || typeof item !== "object") return null;
+  const kind = String(item.k || "") as EntityKind;
+  if (!(kind in ROOMS) && !(kind in FURNITURE)) return null;
+  const entity: Entity = {
+    id: typeof item.id === "string" && item.id ? item.id.slice(0, 40) : `e${index + 1}`,
+    k: kind,
+    x: Number.isFinite(Number(item.x)) ? Number(item.x) : 0,
+    y: Number.isFinite(Number(item.y)) ? Number(item.y) : 0,
+    r: ((Math.round(Number(item.r) || 0) % 4) + 4) % 4,
+  };
+  if (kind in ROOMS) {
+    const room = ROOMS[kind as keyof typeof ROOMS];
+    entity.w = clamp(Number(item.w) || room.w, 1.5, 80);
+    entity.d = clamp(Number(item.d) || room.d, 1.5, 80);
+    entity.door = asDoor(item.door);
+    entity.wall = asWall(item.wall, room.wall);
+    entity.name = String(item.name || room.n).slice(0, 30);
+  } else if (item.len != null && Number.isFinite(Number(item.len))) {
+    entity.len = clamp(Number(item.len), 0.6, 20);
+  }
+  return entity;
+}
+
+export function sanitizeDoc(value: unknown): LayoutDoc {
   const doc = value as Partial<LayoutDoc> | undefined;
   if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
   return {
     W: clamp(Number(doc.W) || 30, 2, 200),
     D: clamp(Number(doc.D) || 18, 2, 200),
-    ents: doc.ents,
+    ents: doc.ents.map(cleanEntity).filter((entity): entity is Entity => Boolean(entity)),
     fin: asFinish(doc.fin),
     notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 20) : [],
   };
+}
+
+function cleanDoc(value: unknown): LayoutDoc {
+  return sanitizeDoc(value);
 }
 
 export function parseProjectFile(raw: string): Partial<StudioState> {
