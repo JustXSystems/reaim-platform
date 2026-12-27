@@ -1,6 +1,6 @@
 import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1 } from "./catalog";
 import { doorAt, rect, solidBox } from "./geometry";
-import type { LayoutDoc, Look, OptionId, WalkResult } from "./types";
+import type { EntityKind, LayoutDoc, Look, OptionId, WalkResult } from "./types";
 
 function colors(look: Look) {
   return {
@@ -167,4 +167,14 @@ export function drawPlan(
 
 export function thumbnailSvg(doc: LayoutDoc, option: OptionId, look: Look) {
   return `<svg viewBox="-.5 -.5 ${doc.W + 1} ${doc.D + 1}" aria-hidden="true">${drawPlan(doc, look, { thumbnail: true, option })}</svg>`;
+}
+
+export function libraryIcon(kind: EntityKind, look: Look) {
+  if (kind in ROOMS) {
+    const room = ROOMS[kind as keyof typeof ROOMS];
+    return `<svg viewBox="-0.2 -0.2 ${room.w + 0.4} ${room.d + 0.4}" aria-hidden="true"><rect width="${room.w}" height="${room.d}" fill="${room.c}" stroke="#6d8494" stroke-width=".16" ${room.wall === "open" ? 'stroke-dasharray=".4 .25"' : ""}/></svg>`;
+  }
+  const spec = FURNITURE[kind as keyof typeof FURNITURE];
+  const height = Math.max(spec.d, 0.7);
+  return `<svg viewBox="${-spec.w / 2} ${-height / 2} ${spec.w} ${height}" aria-hidden="true">${symbolMarkup(kind as keyof typeof FURNITURE, look)}</svg>`;
 }

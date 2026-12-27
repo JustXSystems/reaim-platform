@@ -19,7 +19,7 @@ import {
 import { metrics } from "./analysis";
 import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, slimState } from "./document";
-import { thumbnailSvg } from "./draw";
+import { libraryIcon, thumbnailSvg } from "./draw";
 import { readFloorPlan } from "./importPlan";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas } from "./PlanCanvas";
@@ -383,6 +383,7 @@ export function StudioApp({
             <div className="studio-lib">
               {LIBRARY.map((kind) => (
                 <button key={kind} type="button" onClick={() => addFromLibrary(kind)}>
+                  <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, state.look) }} />
                   {kind in ROOMS ? ROOMS[kind as keyof typeof ROOMS].n : FURNITURE[kind as keyof typeof FURNITURE].n}
                 </button>
               ))}
