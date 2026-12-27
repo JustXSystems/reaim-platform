@@ -977,6 +977,7 @@ export function StudioApp({
               option={state.cur}
               budget={state.brief.budget}
               stats={stats}
+              notes={doc.notes}
               onClash={(id) => {
                 setSelected(id);
                 setView("plan");

@@ -7,19 +7,24 @@ export function InsightsPanel({
   option,
   budget,
   stats,
+  notes,
   onClash,
 }: {
   option: string;
   budget: number;
   stats: Metrics;
+  notes: string[];
   onClash: (id: string) => void;
 }) {
+  const over = stats.Q.total > budget;
+  const perSqft = stats.A ? stats.Q.total / stats.A / 10.764 : 0;
+
   return (
     <>
       <p className="studio-muted">Estimated cost, option {option}</p>
       <p style={{ fontSize: 28, fontWeight: 600 }}>{formatInr(stats.Q.total)}</p>
       <p className="studio-muted">
-        {formatInr(Math.abs(budget - stats.Q.total))} {stats.Q.total > budget ? "over" : "under"} the {formatInr(budget)} budget
+        {formatInr(Math.abs(budget - stats.Q.total))} {over ? "over" : "under"} the {formatInr(budget)} budget
       </p>
       <p className="studio-muted">Costs use sample rates. Edit them in BOQ.</p>
       <div className="studio-metric">
@@ -35,17 +40,51 @@ export function InsightsPanel({
         <strong>{stats.per.toFixed(1)} m²</strong>
       </div>
       <div className="studio-metric">
+        <span>space in use</span>
+        <strong>{Math.round(stats.use * 100)}%</strong>
+      </div>
+      <div className="studio-metric">
+        <span>longest walk to exit</span>
+        <strong>{stats.W.max.toFixed(1)} m</strong>
+      </div>
+      <div className="studio-metric">
+        <span>per sq ft</span>
+        <strong>{formatInr(perSqft)}</strong>
+      </div>
+      <div className="studio-metric">
         <span>Clashes</span>
         <strong>{stats.X.length}</strong>
       </div>
       <div className="studio-metric">
         <span>Layout score</span>
-        <strong>{stats.score.toFixed(1)}</strong>
+        <strong>{stats.score.toFixed(1)} / 10</strong>
       </div>
-      {stats.X.slice(0, 8).map((clash) => (
-        <button key={`${clash[0]}-${clash[1]}-${clash[2]}`} type="button" className="studio-clash" onClick={() => onClash(clash[0])}>
-          {clash[2]}
-        </button>
+      {stats.parts.map(([name, value]) => (
+        <div key={name} className="studio-metric">
+          <span>{name}</span>
+          <strong>{(value * 2).toFixed(1)} / 2</strong>
+        </div>
+      ))}
+      {stats.X.length || stats.W.cut.length ? (
+        <>
+          {stats.X.slice(0, 8).map((clash) => (
+            <button key={`${clash[0]}-${clash[1]}-${clash[2]}`} type="button" className="studio-clash" onClick={() => onClash(clash[0])}>
+              {clash[2]}
+            </button>
+          ))}
+          {stats.W.cut.length ? (
+            <button type="button" className="studio-clash" onClick={() => onClash(stats.W.cut[0])}>
+              {stats.W.cut.length} workstation{stats.W.cut.length === 1 ? "" : "s"} have no route to the exit
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <p className="studio-muted">No overlaps.{stats.ws ? " Every workstation can reach the exit." : ""}</p>
+      )}
+      {notes.map((note) => (
+        <p key={note} className="studio-muted">
+          {note}
+        </p>
       ))}
     </>
   );
