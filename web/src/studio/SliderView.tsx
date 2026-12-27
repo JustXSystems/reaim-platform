@@ -42,6 +42,11 @@ function bandClip(index: number, positions: number[], vertical: boolean) {
   return vertical ? `inset(${start}% 0 ${100 - end}% 0)` : `inset(0 ${100 - end}% 0 ${start}%)`;
 }
 
+function sameWipe(leftLayer: WipeLayer, left: OptionId, rightLayer: WipeLayer, right: OptionId) {
+  if (leftLayer !== rightLayer) return false;
+  return leftLayer === "orig" || left === right;
+}
+
 export function SliderView({ state }: { state: StudioState }) {
   const [left, setLeft] = useState<OptionId>(state.cur);
   const [right, setRight] = useState<OptionId>(state.cur);
@@ -187,6 +192,28 @@ export function SliderView({ state }: { state: StudioState }) {
     moveWipe(event.clientX, event.clientY);
   };
 
+  const pickSide = (side: 0 | 1, nextLayer: WipeLayer, nextOption: OptionId) => {
+    const currentLayer = side === 0 ? leftLayer : rightLayer;
+    const currentOption = side === 0 ? left : right;
+    const otherLayer = side === 0 ? rightLayer : leftLayer;
+    const otherOption = side === 0 ? right : left;
+    if (side === 0) {
+      setLeftLayer(nextLayer);
+      setLeft(nextOption);
+      if (sameWipe(nextLayer, nextOption, otherLayer, otherOption)) {
+        setRightLayer(currentLayer);
+        setRight(currentOption);
+      }
+      return;
+    }
+    setRightLayer(nextLayer);
+    setRight(nextOption);
+    if (sameWipe(otherLayer, otherOption, nextLayer, nextOption)) {
+      setLeftLayer(currentLayer);
+      setLeft(currentOption);
+    }
+  };
+
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
   const layers = LAYERS.filter((item) => item.id !== "orig" || state.under);
 
@@ -197,7 +224,7 @@ export function SliderView({ state }: { state: StudioState }) {
           <>
             <label>
               Left view
-              <select aria-label={vertical ? "Top side view" : "Left side view"} value={leftLayer} onChange={(event) => setLeftLayer(event.target.value as WipeLayer)}>
+              <select aria-label={vertical ? "Top side view" : "Left side view"} value={leftLayer} onChange={(event) => pickSide(0, event.target.value as WipeLayer, left)}>
                 {layers.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -207,7 +234,7 @@ export function SliderView({ state }: { state: StudioState }) {
             </label>
             <label>
               {vertical ? "Top" : "Left"}
-              <select value={left} onChange={(event) => setLeft(event.target.value as OptionId)} disabled={leftLayer === "orig"}>
+              <select value={left} onChange={(event) => pickSide(0, leftLayer, event.target.value as OptionId)} disabled={leftLayer === "orig"}>
                 {(["A", "B", "C"] as OptionId[]).map((option) => (
                   <option key={option} value={option}>
                     {option} · {OPTIONS[option]}
@@ -217,7 +244,7 @@ export function SliderView({ state }: { state: StudioState }) {
             </label>
             <label>
               Right view
-              <select aria-label={vertical ? "Bottom side view" : "Right side view"} value={rightLayer} onChange={(event) => setRightLayer(event.target.value as WipeLayer)}>
+              <select aria-label={vertical ? "Bottom side view" : "Right side view"} value={rightLayer} onChange={(event) => pickSide(1, event.target.value as WipeLayer, right)}>
                 {layers.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -227,7 +254,7 @@ export function SliderView({ state }: { state: StudioState }) {
             </label>
             <label>
               {vertical ? "Bottom" : "Right"}
-              <select value={right} onChange={(event) => setRight(event.target.value as OptionId)} disabled={rightLayer === "orig"}>
+              <select value={right} onChange={(event) => pickSide(1, rightLayer, event.target.value as OptionId)} disabled={rightLayer === "orig"}>
                 {(["A", "B", "C"] as OptionId[]).map((option) => (
                   <option key={option} value={option}>
                     {option} · {OPTIONS[option]}
