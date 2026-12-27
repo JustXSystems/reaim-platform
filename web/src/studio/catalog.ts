@@ -1,0 +1,322 @@
+import type { AccentId, Entity, FinishId, FloorId, FurnitureKind, LightId, RoomKind } from "./types";
+
+export type Part = [string, string, number, number, number, number, number, number, number?];
+
+export const LIMITS = {
+  W: [18, 50] as const,
+  D: [14, 34] as const,
+  ws: [4, 300] as const,
+  meet: [0, 8] as const,
+  cab: [0, 8] as const,
+  booth: [0, 6] as const,
+  budget: [1_000_000, 500_000_000] as const,
+};
+
+export const OPTIONS = { A: "Efficient", B: "Balanced", C: "Premium" } as const;
+export const OPTION_COLORS = { A: "#629d87", B: "#d9953f", C: "#6f97bf" } as const;
+
+export const FINISHES: Record<FinishId, { n: string; m: number }> = {
+  essential: { n: "Essential", m: 0.8 },
+  signature: { n: "Signature", m: 1 },
+  premium: { n: "Premium", m: 1.35 },
+};
+
+export const FLOORS: Record<FloorId, string> = {
+  carpet: "Carpet",
+  oak: "Wood",
+  tiles: "Tiles",
+  terrazzo: "Terrazzo",
+};
+
+export const FLOOR_RATES: Record<FloorId, number> = {
+  carpet: 1450,
+  oak: 2600,
+  tiles: 2200,
+  terrazzo: 3400,
+};
+
+export const ACCENTS: Record<AccentId, string> = {
+  sage: "#629d87",
+  amber: "#d08a35",
+  navy: "#33506e",
+  clay: "#b4634b",
+};
+
+export const LIGHTS: Record<LightId, string> = {
+  warm: "Warm 3000K",
+  neutral: "Neutral 4000K",
+  cool: "Cool 5000K",
+};
+
+export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "solid" | "open"; w: number; d: number }> = {
+  meeting: { n: "Meeting room", c: "#dbe7e2", wall: "glass", w: 5, d: 4.2 },
+  cabin: { n: "Cabin", c: "#f3e6d3", wall: "glass", w: 3.6, d: 4.2 },
+  pantry: { n: "Pantry", c: "#e4e9ee", wall: "solid", w: 5, d: 4 },
+  reception: { n: "Reception", c: "#f6ecdc", wall: "open", w: 7, d: 4 },
+  lounge: { n: "Lounge", c: "#e0ebe6", wall: "open", w: 6, d: 4 },
+  other: { n: "Room", c: "#eceff1", wall: "solid", w: 4, d: 4 },
+};
+
+const turn = (x: number, y: number, q: number): [number, number] =>
+  ([[x, y], [-y, x], [-x, -y], [y, -x]] as [number, number][])[q & 3];
+
+const chair = (x: number, y: number, q = 0, m = "seat"): Part[] =>
+  (
+    [
+      ["c", "dark", 0, 0, 0, 0.5, 0.5, 0.05],
+      ["c", "dark", 0, 0, 0.05, 0.06, 0.06, 0.38],
+      ["b", m, 0, 0, 0.43, 0.48, 0.46, 0.08],
+      ["b", m, 0, 0.22, 0.5, 0.44, 0.06, 0.45],
+    ] as Part[]
+  ).map((part) => {
+    const [a, b] = turn(part[2], part[3], q);
+    return [part[0], part[1], x + a, y + b, part[4], q & 1 ? part[6] : part[5], q & 1 ? part[5] : part[6], part[7]];
+  });
+
+const plant = (x: number, y: number, s = 1): Part[] => [
+  ["c", "pot", x, y, 0, 0.42 * s, 0.42 * s, 0.45],
+  ["s", "leaf", x, y, 0.4, 0.75 * s, 0.75 * s, 0.8],
+  ["s", "leaf2", x + 0.1, y - 0.08, 0.75, 0.5 * s, 0.5 * s, 0.6],
+];
+
+export type FurnitureSpec = {
+  n: string;
+  w: number;
+  d: number;
+  rate?: number;
+  seats?: number;
+  meet?: number;
+  part?: "glass" | "solid";
+  solid: [number, number, number, number];
+  p: Part[];
+};
+
+export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
+  desk: {
+    n: "Workstation",
+    w: 1.4,
+    d: 1.5,
+    rate: 32000,
+    seats: 1,
+    solid: [0, -0.4, 1.4, 0.7],
+    p: [
+      ["b", "wood", 0, -0.4, 0.71, 1.36, 0.68, 0.04],
+      ["b", "dark", -0.62, -0.4, 0, 0.05, 0.6, 0.71],
+      ["b", "dark", 0.62, -0.4, 0, 0.05, 0.6, 0.71],
+      ["b", "fab", 0, -0.735, 0.7, 1.36, 0.03, 0.42],
+      ["b", "dark", 0, -0.56, 0.75, 0.05, 0.05, 0.15],
+      ["b", "scr", 0, -0.55, 0.88, 0.62, 0.04, 0.36],
+      ["b", "white", 0, -0.28, 0.75, 0.42, 0.14, 0.02],
+      ...chair(0, 0.32),
+    ],
+  },
+  exec: {
+    n: "Executive desk",
+    w: 2,
+    d: 2.4,
+    rate: 98000,
+    solid: [0, -0.2, 1.8, 0.85],
+    p: [
+      ["b", "dwood", 0, -0.2, 0.7, 1.8, 0.85, 0.06],
+      ["b", "dwood", -0.8, -0.2, 0, 0.08, 0.8, 0.7],
+      ["b", "dwood", 0.8, -0.2, 0, 0.08, 0.8, 0.7],
+      ["b", "scr", 0.3, -0.15, 0.8, 0.6, 0.04, 0.36],
+      ...chair(0, -0.85, 2),
+      ...chair(-0.45, 0.75),
+      ...chair(0.45, 0.75),
+    ],
+  },
+  meet8: {
+    n: "Meeting table, 8 seats",
+    w: 3.4,
+    d: 2.4,
+    rate: 165000,
+    meet: 8,
+    solid: [0, 0, 2.6, 1.1],
+    p: [
+      ["b", "wood", 0, 0, 0.7, 2.8, 1.1, 0.05],
+      ["b", "dark", -0.8, 0, 0, 0.1, 0.7, 0.7],
+      ["b", "dark", 0.8, 0, 0, 0.1, 0.7, 0.7],
+      ...[-0.9, 0, 0.9].flatMap((x) => [...chair(x, 0.85, 0, "fab"), ...chair(x, -0.85, 2, "fab")]),
+      ...chair(1.35, 0, 3, "fab"),
+      ...chair(-1.35, 0, 1, "fab"),
+    ],
+  },
+  meet4: {
+    n: "Meeting table, 4 seats",
+    w: 2.2,
+    d: 2.2,
+    rate: 82000,
+    meet: 4,
+    solid: [0, 0, 1, 1],
+    p: [
+      ["c", "wood", 0, 0, 0.7, 1.2, 1.2, 0.05],
+      ["c", "dark", 0, 0, 0, 0.12, 0.12, 0.7],
+      ...chair(0, 0.78, 0, "fab"),
+      ...chair(0, -0.78, 2, "fab"),
+      ...chair(0.78, 0, 3, "fab"),
+      ...chair(-0.78, 0, 1, "fab"),
+    ],
+  },
+  booth: {
+    n: "Phone booth",
+    w: 1.2,
+    d: 1.2,
+    rate: 210000,
+    meet: 1,
+    solid: [0, 0, 1.2, 1.2],
+    p: [
+      ["b", "fab", 0, 0.56, 0, 1.2, 0.08, 2.2],
+      ["b", "fab", -0.56, 0, 0, 0.08, 1.2, 2.2],
+      ["b", "fab", 0.56, 0, 0, 0.08, 1.2, 2.2],
+      ["b", "glass", 0, -0.57, 0, 1.04, 0.03, 2.1],
+      ["b", "wood", 0, 0.35, 0.95, 1, 0.35, 0.04],
+      ["c", "seat", 0, -0.1, 0.6, 0.36, 0.36, 0.08],
+      ["b", "dark", 0, 0, 2.2, 1.2, 1.2, 0.08, 1],
+    ],
+  },
+  sofa: {
+    n: "Sofa",
+    w: 2,
+    d: 0.9,
+    rate: 58000,
+    solid: [0, 0, 2, 0.9],
+    p: [
+      ["b", "fab", 0, 0, 0.1, 2, 0.9, 0.32],
+      ["b", "fab", 0, 0.36, 0.4, 2, 0.18, 0.4],
+      ["b", "fab", -0.92, 0, 0.4, 0.16, 0.9, 0.2],
+      ["b", "fab", 0.92, 0, 0.4, 0.16, 0.9, 0.2],
+    ],
+  },
+  arm: {
+    n: "Armchair",
+    w: 0.8,
+    d: 0.8,
+    rate: 26000,
+    solid: [0, 0, 0.8, 0.8],
+    p: [
+      ["b", "amb", 0, 0, 0.12, 0.8, 0.8, 0.3],
+      ["b", "amb", 0, 0.32, 0.4, 0.8, 0.16, 0.38],
+    ],
+  },
+  coffee: {
+    n: "Coffee table",
+    w: 1,
+    d: 0.6,
+    rate: 14000,
+    solid: [0, 0, 1, 0.6],
+    p: [
+      ["b", "wood", 0, 0, 0.34, 1, 0.6, 0.04],
+      ["b", "dark", 0, 0, 0, 0.6, 0.3, 0.34],
+    ],
+  },
+  recep: {
+    n: "Reception desk",
+    w: 2.8,
+    d: 1.5,
+    rate: 185000,
+    solid: [0, 0.3, 2.8, 0.7],
+    p: [
+      ["b", "dwood", 0, 0.35, 0, 2.8, 0.6, 1.05],
+      ["b", "white", 0, 0.35, 1.05, 2.8, 0.66, 0.04],
+      ["b", "amb", 0, 0.66, 0.2, 2.4, 0.02, 0.1],
+      ["b", "scr", 0.4, 0.15, 1.1, 0.5, 0.04, 0.3],
+      ...chair(-0.5, -0.4, 2),
+    ],
+  },
+  counter: {
+    n: "Pantry counter",
+    w: 3,
+    d: 0.7,
+    rate: 145000,
+    solid: [0, 0, 3, 0.7],
+    p: [
+      ["b", "dwood", 0, 0, 0, 3, 0.66, 0.86],
+      ["b", "white", 0, 0, 0.86, 3, 0.7, 0.04],
+      ["b", "dark", -0.9, 0, 0.9, 0.4, 0.4, 0.4],
+      ["b", "metal", 0.6, 0, 0.905, 0.6, 0.4, 0.01],
+    ],
+  },
+  cafe: {
+    n: "Café table",
+    w: 1.7,
+    d: 1.7,
+    rate: 38000,
+    solid: [0, 0, 0.7, 0.7],
+    p: [["c", "white", 0, 0, 0.7, 0.8, 0.8, 0.04], ["c", "dark", 0, 0, 0, 0.08, 0.08, 0.7], ...chair(0, 0.58, 0, "amb"), ...chair(0, -0.58, 2, "amb")],
+  },
+  store: {
+    n: "Storage unit",
+    w: 1.6,
+    d: 0.45,
+    rate: 24000,
+    solid: [0, 0, 1.6, 0.45],
+    p: [
+      ["b", "white", 0, 0, 0, 1.6, 0.45, 1.1],
+      ["b", "wood", 0, 0, 1.1, 1.6, 0.45, 0.03],
+    ],
+  },
+  plant: { n: "Planter", w: 0.6, d: 0.6, rate: 6500, solid: [0, 0, 0.5, 0.5], p: plant(0, 0) },
+  pglass: {
+    n: "Glass partition",
+    w: 2.4,
+    d: 0.1,
+    part: "glass",
+    solid: [0, 0, 2.4, 0.3],
+    p: [
+      ["b", "glass", 0, 0, 0.06, 2.4, 0.04, 2.5],
+      ["b", "dark", 0, 0, 0, 2.4, 0.07, 0.06],
+      ["b", "dark", 0, 0, 2.56, 2.4, 0.07, 0.06],
+    ],
+  },
+  psolid: {
+    n: "Solid partition",
+    w: 2.4,
+    d: 0.12,
+    part: "solid",
+    solid: [0, 0, 2.4, 0.3],
+    p: [["b", "wall", 0, 0, 0, 2.4, 0.12, 2.7]],
+  },
+};
+
+export const LIBRARY: Array<FurnitureKind | RoomKind> = [
+  ...(Object.keys(FURNITURE) as FurnitureKind[]),
+  ...(Object.keys(ROOMS) as RoomKind[]),
+];
+
+export function isRoom(entity: Entity): entity is Entity & { k: RoomKind; w: number; d: number } {
+  return entity.k in ROOMS;
+}
+
+export function furnitureOf(kind: string): FurnitureSpec | undefined {
+  return FURNITURE[kind as FurnitureKind];
+}
+
+export function furnitureSpec(entity: Entity) {
+  return FURNITURE[entity.k as FurnitureKind];
+}
+
+export function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function round1(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+export function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function formatInr(value: number) {
+  const full = "₹" + Math.round(value).toLocaleString("en-IN");
+  if (value >= 1e7) return "₹" + (value / 1e7).toFixed(2) + " Cr";
+  if (value >= 1e5) return "₹" + (value / 1e5).toFixed(1) + " L";
+  return full;
+}
+
+export function finishFromProject(level: string): FinishId {
+  if (level === "premium") return "premium";
+  if (level === "compact") return "essential";
+  return "signature";
+}

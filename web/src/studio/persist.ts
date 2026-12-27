@@ -1,0 +1,64 @@
+import { slimState } from "./document";
+import type { StudioState, Underlay } from "./types";
+
+const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+export function cacheKey(projectId?: string) {
+  return projectId ? `reaim1:${projectId}` : "reaim1";
+}
+
+export function underlayKey(projectId?: string) {
+  return projectId ? `reaim1u:${projectId}` : "reaim1u";
+}
+
+export function readCache(projectId?: string): Partial<StudioState> | null {
+  try {
+    const raw = localStorage.getItem(cacheKey(projectId));
+    return raw ? (JSON.parse(raw) as Partial<StudioState>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readUnderlayCache(projectId?: string): Underlay | null {
+  try {
+    const raw = localStorage.getItem(underlayKey(projectId));
+    return raw ? (JSON.parse(raw) as Underlay) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCache(state: StudioState, projectId?: string) {
+  try {
+    localStorage.setItem(cacheKey(projectId), JSON.stringify(slimState(state)));
+    if (state.under) localStorage.setItem(underlayKey(projectId), JSON.stringify(state.under));
+    else localStorage.removeItem(underlayKey(projectId));
+  } catch {
+    // Browser storage is only a cache; the project record remains the source of truth.
+  }
+}
+
+export async function loadRemoteStudio(projectId: string): Promise<{ document: Partial<StudioState>; underlay: Underlay | null } | null> {
+  try {
+    const response = await fetch(`${apiBase}/projects/${projectId}/studio`, { cache: "no-store" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Studio document could not be loaded");
+    const body = (await response.json()) as { document: Partial<StudioState>; underlay: Underlay | null };
+    return body;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveRemoteStudio(projectId: string, state: StudioState) {
+  await fetch(`${apiBase}/projects/${projectId}/studio`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document: slimState(state), underlay: state.under ?? null }),
+  });
+}
+
+export async function clearRemoteStudio(projectId: string) {
+  await fetch(`${apiBase}/projects/${projectId}/studio`, { method: "DELETE" });
+}

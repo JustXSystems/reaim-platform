@@ -9,7 +9,7 @@ Included now as the working prototype:
 - Early cost estimate and BOQ
 - Save, compare, and download
 
-This repository currently serves that prototype inside the Next.js studio route, with a project dashboard and API around it.
+This repository runs Layout Studio as a Next.js application, with a project dashboard, FastAPI project record, and studio documents saved in PostgreSQL.
 
 Out of Phase 1:
 

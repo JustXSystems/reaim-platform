@@ -1,8 +1,17 @@
 import { AppHeader } from "@/components/AppHeader";
-import { studioFloorFromArea, studioQuery, type Project } from "@/lib/api";
+import { studioFloorFromArea, type Project } from "@/lib/api";
+import { StudioApp } from "@/studio/StudioApp";
+import type { StudioState, Underlay } from "@/studio/types";
 
-export function StudioWorkspace({ project }: { project?: Project }) {
-  const iframeSrc = project ? `/layout-studio.html?${studioQuery(project)}` : "/layout-studio.html";
+export function StudioWorkspace({
+  project,
+  initialDocument,
+  initialUnderlay,
+}: {
+  project?: Project;
+  initialDocument?: Partial<StudioState> | null;
+  initialUnderlay?: Underlay | null;
+}) {
   const floor = project ? studioFloorFromArea(project.area_sqft) : null;
 
   return (
@@ -21,10 +30,20 @@ export function StudioWorkspace({ project }: { project?: Project }) {
           ) : null}
         </div>
       ) : null}
-      <iframe
-        title={project ? `${project.name} design studio` : "ReAIM AI design studio prototype"}
-        src={iframeSrc}
-        className="min-h-0 w-full flex-1 border-0 bg-midnight"
+      <StudioApp
+        project={
+          project
+            ? {
+                id: project.id,
+                name: project.name,
+                area_sqft: project.area_sqft,
+                seats: project.seats,
+                finish_level: project.finish_level,
+              }
+            : undefined
+        }
+        initialDocument={initialDocument}
+        initialUnderlay={initialUnderlay}
       />
     </div>
   );

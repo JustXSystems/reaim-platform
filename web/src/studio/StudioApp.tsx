@@ -1,0 +1,667 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ACCENTS,
+  clamp,
+  clone,
+  FINISHES,
+  FLOORS,
+  formatInr,
+  FURNITURE,
+  isRoom,
+  LIBRARY,
+  LIGHTS,
+  LIMITS,
+  OPTIONS,
+  ROOMS,
+} from "./catalog";
+import { metrics } from "./analysis";
+import { clampBriefValue, parseCopilot } from "./copilot";
+import { createStudioState, currentDoc, slimState } from "./document";
+import { thumbnailSvg } from "./draw";
+import { readFloorPlan } from "./importPlan";
+import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
+import { PlanCanvas } from "./PlanCanvas";
+import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
+import { SceneView } from "./SceneView";
+import "./studio.css";
+import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
+
+const apiViews: ViewId[] = ["plan", "3d", "boq", "compare"];
+
+export function StudioApp({
+  project,
+  initialDocument,
+  initialUnderlay,
+}: {
+  project?: ProjectBriefInput;
+  initialDocument?: Partial<StudioState> | null;
+  initialUnderlay?: Underlay | null;
+}) {
+  const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
+  const [view, setView] = useState<ViewId>("plan");
+  const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
+  const [rightTab, setRightTab] = useState<"ins" | "ver">("ins");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
+  const [future, setFuture] = useState<string[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+  const [importing, setImporting] = useState<{ name: string; src: string; width: number } | null>(null);
+  const [importWidth, setImportWidth] = useState(state.brief.W);
+  const saveTimer = useRef<number>(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const hydrated = useRef(false);
+
+  const doc = currentDoc(state);
+  const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
+  const allStats = useMemo(
+    () =>
+      Object.fromEntries(
+        (["A", "B", "C"] as OptionId[]).map((option) => [option, metrics(state.opt[option], state.look, state.rates, state.brief.budget)]),
+      ) as Record<OptionId, ReturnType<typeof metrics>>,
+    [state.opt, state.look, state.rates, state.brief.budget],
+  );
+
+  const persist = (next: StudioState) => {
+    writeCache(next, project?.id);
+    if (!project?.id) return;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      saveRemoteStudio(project.id!, next).catch(() => undefined);
+    }, 400);
+  };
+
+  const commit = (next: StudioState, snapshot = true) => {
+    if (snapshot) {
+      const current = JSON.stringify(slimState(state));
+      setHistory((items) => [...items.slice(-59), current]);
+      setFuture([]);
+    }
+    setState(next);
+    persist(next);
+  };
+
+  useEffect(() => {
+    if (hydrated.current) return;
+    hydrated.current = true;
+    const restore = async () => {
+      let saved = initialDocument ?? null;
+      let underlay = initialUnderlay ?? null;
+      if (project?.id) {
+        const remote = await loadRemoteStudio(project.id);
+        if (remote?.document?.opt) {
+          saved = remote.document;
+          underlay = remote.underlay;
+        }
+      }
+      saved ??= readCache(project?.id);
+      underlay ??= readUnderlayCache(project?.id);
+      if (saved?.opt?.B) {
+        const next = createStudioState(project, { ...saved, under: underlay });
+        setState(next);
+      }
+    };
+    restore().catch(() => undefined);
+  }, [initialDocument, initialUnderlay, project]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const replaceDoc = (nextDoc: LayoutDoc, shouldCommit: boolean) => {
+    const next = { ...state, opt: { ...state.opt, [state.cur]: nextDoc } };
+    if (shouldCommit) commit(next);
+    else setState(next);
+  };
+
+  const generate = () => {
+    const next = { ...state, opt: generateOptions(state.brief) };
+    commit(next);
+    setSelected(null);
+    setToast("Three layout options are ready.");
+  };
+
+  const undo = () => {
+    const previous = history.at(-1);
+    if (!previous) return;
+    setFuture((items) => [JSON.stringify(slimState(state)), ...items]);
+    setHistory((items) => items.slice(0, -1));
+    const restored = createStudioState(project, JSON.parse(previous) as Partial<StudioState>);
+    setState(restored);
+    persist(restored);
+  };
+
+  const redo = () => {
+    const nextRaw = future[0];
+    if (!nextRaw) return;
+    setHistory((items) => [...items, JSON.stringify(slimState(state))]);
+    setFuture((items) => items.slice(1));
+    const restored = createStudioState(project, JSON.parse(nextRaw) as Partial<StudioState>);
+    setState(restored);
+    persist(restored);
+  };
+
+  const updateBrief = (key: keyof Brief, value: number) => {
+    setState({ ...state, brief: { ...state.brief, [key]: clampBriefValue(key, value) } });
+  };
+
+  const applyCopilot = (text: string) => {
+    const change = parseCopilot(text);
+    const next = clone(state);
+    let geometry = false;
+    (Object.keys(LIMITS) as Array<keyof typeof LIMITS>).forEach((key) => {
+      const value = change[key];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        const clamped = clampBriefValue(key, value);
+        if (clamped !== next.brief[key]) {
+          next.brief[key] = clamped;
+          if (key !== "budget") geometry = true;
+        }
+      }
+    });
+    if (change.light) next.look.light = change.light;
+    if (change.floor) next.look.floor = change.floor;
+    if (change.accent) next.look.acc = change.accent;
+    if (geometry) {
+      if (change.W || change.D) next.opt = generateOptions(next.brief);
+      else next.opt[next.cur] = layoutFromBrief(next.brief, next.cur);
+    }
+    if (change.finish) next.opt[next.cur].fin = change.finish;
+    next.chat = [...next.chat, { w: 1, t: text }, { w: 0, t: geometry ? "The layout was redrawn from the updated brief." : "I updated the brief." }].slice(-40);
+    commit(next);
+  };
+
+  const addFromLibrary = (kind: (typeof LIBRARY)[number]) => {
+    const nextDoc = clone(doc);
+    nextDoc.ents.push(makeLibraryItem(kind, doc.W / 2, doc.D / 2));
+    replaceDoc(nextDoc, true);
+    setView("plan");
+  };
+
+  const rotateSelected = () => {
+    if (!selected) return;
+    const nextDoc = clone(doc);
+    const entity = nextDoc.ents.find((item) => item.id === selected);
+    if (entity && !isRoom(entity)) entity.r = (entity.r + 1) & 3;
+    replaceDoc(nextDoc, true);
+  };
+
+  const deleteSelected = () => {
+    if (!selected) return;
+    const nextDoc = clone(doc);
+    nextDoc.ents = nextDoc.ents.filter((item) => item.id !== selected);
+    replaceDoc(nextDoc, true);
+    setSelected(null);
+  };
+
+  const saveVersion = (name: string, ts: number) => {
+    const next = clone(state);
+    next.vers = [
+      {
+        name: name || `Version ${next.vers.length + 1}`,
+        ts,
+        opt: next.cur,
+        doc: clone(doc),
+        ap: { Client: "pending", Architect: "pending", Finance: "pending" } as Record<string, ApprovalStatus>,
+      },
+      ...next.vers,
+    ].slice(0, 40);
+    commit(next);
+  };
+
+  const download = (filename: string, data: Blob | string) => {
+    const blob = data instanceof Blob ? data : new Blob([data], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportCsv = () => {
+    const rows = [["Item", "Quantity", "Rate", "Amount"], ...stats.Q.rows.map((row) => [row.name, String(row.q), String(row.rate), String(row.q * row.rate)])];
+    download(`${state.meta.proj}-boq.csv`, rows.map((row) => row.join(",")).join("\n"));
+  };
+
+  return (
+    <div className="studio-shell">
+      <div className="studio-toolbar">
+        <strong>{state.meta.proj}</strong>
+        <div className="studio-seg" aria-label="View">
+          {apiViews.map((item) => (
+            <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>
+              {item === "plan" ? "2D" : item === "3d" ? "3D" : item === "boq" ? "BOQ" : "Compare"}
+            </button>
+          ))}
+        </div>
+        <span className="grow" />
+        <button type="button" onClick={undo} disabled={!history.length}>
+          Undo
+        </button>
+        <button type="button" onClick={redo} disabled={!future.length}>
+          Redo
+        </button>
+        <button type="button" onClick={() => fileRef.current?.click()}>
+          Import plan
+        </button>
+        <button type="button" onClick={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}>
+          Save file
+        </button>
+        <button type="button" onClick={exportCsv}>
+          Export BOQ
+        </button>
+        <button type="button" className="studio-go" onClick={generate}>
+          Generate layouts
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          hidden
+          accept=".pdf,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            try {
+              const drawing = await readFloorPlan(file);
+              setImporting(drawing);
+              setImportWidth(doc.W);
+            } catch (error) {
+              setToast(error instanceof Error ? error.message : "This file could not be opened.");
+            }
+          }}
+        />
+      </div>
+
+      <aside className="studio-panel left">
+        <div className="studio-seg">
+          {(["brief", "lib", "cop"] as const).map((tab) => (
+            <button key={tab} type="button" className="tab" aria-pressed={leftTab === tab} onClick={() => setLeftTab(tab)}>
+              {tab === "brief" ? "Project" : tab === "lib" ? "Library" : "Copilot"}
+            </button>
+          ))}
+        </div>
+        <div className="body">
+          {leftTab === "brief" ? (
+            <>
+              <label>
+                Project name
+                <input value={state.meta.proj} maxLength={40} onChange={(event) => setState({ ...state, meta: { ...state.meta, proj: event.target.value } })} onBlur={() => persist(state)} />
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {(
+                  [
+                    ["W", "Width, m", LIMITS.W],
+                    ["D", "Depth, m", LIMITS.D],
+                    ["ws", "Workstations", LIMITS.ws],
+                    ["meet", "Meeting rooms", LIMITS.meet],
+                    ["cab", "Cabins", LIMITS.cab],
+                    ["booth", "Phone booths", LIMITS.booth],
+                  ] as const
+                ).map(([key, label, range]) => (
+                  <label key={key}>
+                    {label}
+                    <input type="number" min={range[0]} max={range[1]} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
+                  </label>
+                ))}
+              </div>
+              <label>
+                Budget, ₹ lakh
+                <input type="number" min={10} max={5000} value={state.brief.budget / 1e5} onChange={(event) => updateBrief("budget", Number(event.target.value) * 1e5)} />
+              </label>
+              <label>
+                Flooring
+                <select value={state.look.floor} onChange={(event) => commit({ ...state, look: { ...state.look, floor: event.target.value as typeof state.look.floor } })}>
+                  {Object.entries(FLOORS).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Accent fabric
+                <select value={state.look.acc} onChange={(event) => commit({ ...state, look: { ...state.look, acc: event.target.value as typeof state.look.acc } })}>
+                  {Object.keys(ACCENTS).map((key) => (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Lighting
+                <select value={state.look.light} onChange={(event) => commit({ ...state, look: { ...state.look, light: event.target.value as typeof state.look.light } })}>
+                  {Object.entries(LIGHTS).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Finish, option {state.cur}
+                <select
+                  value={doc.fin}
+                  onChange={(event) => {
+                    const next = clone(state);
+                    next.opt[next.cur].fin = event.target.value as typeof doc.fin;
+                    commit(next);
+                  }}
+                >
+                  {Object.entries(FINISHES).map(([key, value]) => (
+                    <option key={key} value={key}>
+                      {value.n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="studio-go" onClick={generate}>
+                Generate layouts
+              </button>
+            </>
+          ) : null}
+          {leftTab === "lib" ? (
+            <div className="studio-lib">
+              {LIBRARY.map((kind) => (
+                <button key={kind} type="button" onClick={() => addFromLibrary(kind)}>
+                  {kind in ROOMS ? ROOMS[kind as keyof typeof ROOMS].n : FURNITURE[kind as keyof typeof FURNITURE].n}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {leftTab === "cop" ? (
+            <>
+              <div className="studio-chat">
+                {state.chat.map((message, index) => (
+                  <p key={`${message.t}-${index}`} className={message.w ? "me" : undefined}>
+                    {message.t}
+                  </p>
+                ))}
+              </div>
+              <form
+                className="studio-ask"
+                onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.elements.namedItem("ask") as HTMLInputElement;
+                  if (input.value.trim()) applyCopilot(input.value.trim());
+                  input.value = "";
+                }}
+              >
+                <input name="ask" placeholder="Describe a change" />
+                <button className="studio-go" type="submit">
+                  Send
+                </button>
+              </form>
+            </>
+          ) : null}
+        </div>
+      </aside>
+
+      <main className="studio-stage">
+        {view === "plan" ? (
+          <PlanCanvas
+            doc={doc}
+            look={state.look}
+            selected={selected}
+            clashes={stats.X.flatMap((item) => [item[0], item[1]])}
+            walk={false}
+            underlay={state.under}
+            onSelect={setSelected}
+            onChange={replaceDoc}
+          />
+        ) : null}
+        {view === "3d" ? <SceneView doc={doc} look={state.look} /> : null}
+        {view === "boq" ? (
+          <div className="studio-page">
+            <h1>Bill of quantities</h1>
+            <p>Option {state.cur}, measured from the plan.</p>
+            <table className="studio-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th className="n">Quantity</th>
+                  <th className="n">Rate ₹</th>
+                  <th className="n">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.Q.rows.map((row) => (
+                  <tr key={row.key}>
+                    <td>{row.name}</td>
+                    <td className="n">
+                      {row.q.toFixed(1)} {row.unit}
+                    </td>
+                    <td className="n">
+                      <input
+                        type="number"
+                        min={0}
+                        value={row.rate}
+                        onChange={(event) => commit({ ...state, rates: { ...state.rates, [row.key]: Number(event.target.value) } })}
+                      />
+                    </td>
+                    <td className="n">{formatInr(row.q * row.rate)}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={3}>GST 18%</td>
+                  <td className="n">{formatInr(stats.Q.gst)}</td>
+                </tr>
+                <tr>
+                  <td colSpan={3}>
+                    <strong>Total</strong>
+                  </td>
+                  <td className="n">
+                    <strong>{formatInr(stats.Q.total)}</strong>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {view === "compare" ? (
+          <div className="studio-page" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
+            {(["A", "B", "C"] as OptionId[]).map((option) => (
+              <div key={option}>
+                <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, state.look) }} />
+                <h2>
+                  {option} · {OPTIONS[option]}
+                </h2>
+                <p>{allStats[option].ws} seats</p>
+                <p>{formatInr(allStats[option].Q.total)}</p>
+                <p>Score {allStats[option].score.toFixed(1)}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    commit({ ...state, cur: option });
+                    setView("plan");
+                  }}
+                >
+                  Open option {option}
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {selected && view === "plan" ? (
+          <div style={{ position: "absolute", left: 12, bottom: 12, display: "flex", gap: 8 }}>
+            <button type="button" onClick={rotateSelected}>
+              Rotate
+            </button>
+            <button type="button" onClick={deleteSelected}>
+              Delete
+            </button>
+          </div>
+        ) : null}
+        {importing ? (
+          <div className="studio-import">
+            <strong>Place {importing.name}</strong>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={importing.src} alt="" style={{ maxHeight: 280, objectFit: "contain", background: "#fff" }} />
+            <label>
+              Real floor width, m
+              <input type="number" min={2} max={200} value={importWidth} onChange={(event) => setImportWidth(Number(event.target.value))} />
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="studio-go"
+                onClick={() => {
+                  const width = clamp(importWidth, 2, 200);
+                  const height = (width * doc.D) / doc.W;
+                  const underlay: Underlay = {
+                    src: importing.src,
+                    name: importing.name,
+                    o: state.cur,
+                    W: width,
+                    D: height,
+                    x: 0,
+                    y: 0,
+                    w: width,
+                    h: height,
+                    op: 0.45,
+                  };
+                  commit({ ...state, under: underlay });
+                  setImporting(null);
+                  setView("plan");
+                }}
+              >
+                Use as background
+              </button>
+              <button type="button" onClick={() => setImporting(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {toast ? <div className="studio-toast">{toast}</div> : null}
+      </main>
+
+      <aside className="studio-panel right">
+        <div className="studio-seg">
+          <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => setRightTab("ins")}>
+            Insights
+          </button>
+          <button type="button" className="tab" aria-pressed={rightTab === "ver"} onClick={() => setRightTab("ver")}>
+            Versions
+          </button>
+        </div>
+        <div className="body">
+          {rightTab === "ins" ? (
+            <>
+              <p className="studio-muted">Estimated cost, option {state.cur}</p>
+              <p style={{ fontSize: 28, fontWeight: 600 }}>{formatInr(stats.Q.total)}</p>
+              <p className="studio-muted">
+                {formatInr(Math.abs(state.brief.budget - stats.Q.total))} {stats.Q.total > state.brief.budget ? "over" : "under"} the {formatInr(state.brief.budget)} budget
+              </p>
+              <div className="studio-metric">
+                <span>Workstations</span>
+                <strong>{stats.ws}</strong>
+              </div>
+              <div className="studio-metric">
+                <span>Meeting seats</span>
+                <strong>{stats.ms}</strong>
+              </div>
+              <div className="studio-metric">
+                <span>Floor per person</span>
+                <strong>{stats.per.toFixed(1)} m²</strong>
+              </div>
+              <div className="studio-metric">
+                <span>Clashes</span>
+                <strong>{stats.X.length}</strong>
+              </div>
+              <div className="studio-metric">
+                <span>Layout score</span>
+                <strong>{stats.score.toFixed(1)}</strong>
+              </div>
+              {stats.X.slice(0, 6).map((clash) => (
+                <p key={clash[2]} className="studio-muted">
+                  {clash[2]}
+                </p>
+              ))}
+            </>
+          ) : (
+            <>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.elements.namedItem("version") as HTMLInputElement;
+                  saveVersion(input.value, new Date().getTime());
+                  input.value = "";
+                }}
+              >
+                <label>
+                  Version name
+                  <input name="version" maxLength={60} />
+                </label>
+                <button className="studio-go" type="submit">
+                  Save version
+                </button>
+              </form>
+              {state.vers.map((version) => (
+                <div key={`${version.name}-${version.ts}`}>
+                  <strong>{version.name}</strong>
+                  <p className="studio-muted">
+                    Option {version.opt}, {version.doc.ents.filter((entity) => entity.k === "desk").length} seats
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = clone(state);
+                      next.opt[version.opt] = clone(version.doc);
+                      next.cur = version.opt;
+                      commit(next);
+                    }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            if (!window.confirm("Reset this studio and load the default layout?")) return;
+            localStorage.removeItem(project?.id ? `reaim1:${project.id}` : "reaim1");
+            if (project?.id) await clearRemoteStudio(project.id);
+            const next = createStudioState(project);
+            setState(next);
+            persist(next);
+          }}
+        >
+          Reset all
+        </button>
+      </aside>
+
+      <div className="studio-options">
+        {(["A", "B", "C"] as OptionId[]).map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={state.cur === option}
+            onClick={() => {
+              commit({ ...state, cur: option });
+              setSelected(null);
+            }}
+          >
+            <span dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, state.look) }} />
+            <span>
+              <strong>
+                {option} · {OPTIONS[option]}
+              </strong>
+              <div className="studio-muted">
+                {allStats[option].ws} seats · {formatInr(allStats[option].Q.total)} · {allStats[option].score.toFixed(1)}
+              </div>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

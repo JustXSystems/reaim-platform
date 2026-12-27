@@ -1,0 +1,170 @@
+import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1 } from "./catalog";
+import { doorAt, rect, solidBox } from "./geometry";
+import type { LayoutDoc, Look, OptionId, WalkResult } from "./types";
+
+function colors(look: Look) {
+  return {
+    wood: "#e2cda9",
+    dwood: "#b08d62",
+    dark: "#5d6b78",
+    fab: ACCENTS[look.acc],
+    scr: "#26323f",
+    white: "#fff",
+    seat: "#8b99a6",
+    leaf: "#7fb39b",
+    leaf2: "#629d87",
+    pot: "#c9b79c",
+    amb: "#e8a44e",
+    glass: "#9cc4d6",
+    wall: "#2c3945",
+    metal: "#c5ced6",
+  } as Record<string, string>;
+}
+
+export function symbolMarkup(kind: keyof typeof FURNITURE, look: Look, length?: number) {
+  const palette = colors(look);
+  return FURNITURE[kind].p
+    .filter((part) => !part[8])
+    .map((part) => {
+      const width = length ? (part[5] / 2.4) * length : part[5];
+      if (part[0] === "b") {
+        return `<rect x="${part[2] - width / 2}" y="${part[3] - part[6] / 2}" width="${width}" height="${part[6]}" rx="${Math.min(0.05, part[6] / 3)}" fill="${palette[part[1]]}"/>`;
+      }
+      return `<circle cx="${part[2]}" cy="${part[3]}" r="${part[5] / 2}" fill="${palette[part[1]]}"/>`;
+    })
+    .join("");
+}
+
+function floorPattern(width: number, depth: number, look: Look) {
+  const floor = look.floor;
+  const sx = floor === "oak" ? 1.2 : 0.6;
+  const sy = floor === "oak" ? 0.3 : 0.6;
+  let path = "";
+  for (let y = sy; y < depth; y += sy) path += `M0 ${round1(y)}H${width}`;
+  if (floor === "oak") {
+    for (let j = 0; j * sy < depth; j += 1) {
+      for (let x = ((j * 0.45) % sx) + 0.3; x < width; x += sx) {
+        path += `M${x.toFixed(2)} ${(j * sy).toFixed(2)}v${Math.min(sy, depth - j * sy).toFixed(2)}`;
+      }
+    }
+  } else if (floor !== "terrazzo") {
+    for (let x = sx; x < width; x += sx) path += `M${round1(x)} 0V${depth}`;
+  } else {
+    for (let i = 0; i < width * depth * 3; i += 1) {
+      path += `M${((i * 7.31) % width).toFixed(2)} ${((i * 3.77) % depth).toFixed(2)}h.04`;
+    }
+  }
+  return `<path d="${path}" fill="none" stroke="#5d6b78" stroke-width="${floor === "terrazzo" ? 0.05 : 0.014}" opacity=".28" pointer-events="none"/>`;
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+export function drawPlan(
+  doc: LayoutDoc,
+  look: Look,
+  options: {
+    selected?: string | null;
+    clashes?: string[];
+    dimensions?: boolean;
+    walk?: WalkResult | false;
+    underlay?: boolean;
+    thumbnail?: boolean;
+    option?: OptionId;
+  } = {},
+) {
+  const clashIds = new Set(options.clashes || []);
+  const { W, D } = doc;
+  let markup = "";
+  if (!options.thumbnail) {
+    for (let x = 0, i = 0; x <= W + 0.01; x += W / 5, i += 1) {
+      markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${D + 0.6}" stroke="#a9b5bf" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="#fff" stroke="#6c7b88" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="#354550">${"ABCDEF"[i]}</text>`;
+    }
+    for (let y = 0, i = 1; y <= D + 0.01; y += D / 3, i += 1) {
+      markup += `<line y1="${y}" y2="${y}" x1="-1.1" x2="${W + 0.6}" stroke="#a9b5bf" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cy="${y}" cx="-1.55" r=".45" fill="#fff" stroke="#6c7b88" stroke-width=".04"/><text x="-1.55" y="${y + 0.17}" text-anchor="middle" font-size=".48" fill="#354550">${i}</text>`;
+    }
+    if (options.dimensions) {
+      markup += `<path d="M0 ${D + 1.3}H${W}M0 ${D + 1.05}v.5M${W} ${D + 1.05}v.5M${W + 1.2} 0V${D}M${W + 0.95} 0h.5M${W + 0.95} ${D}h.5" stroke="#354550" stroke-width=".04" fill="none"/><text x="${W / 2}" y="${D + 1.95}" text-anchor="middle" font-size=".55" fill="#354550">${W.toFixed(1)} m</text><text transform="translate(${W + 1.8} ${D / 2}) rotate(90)" text-anchor="middle" font-size=".55" fill="#354550">${D.toFixed(1)} m</text>`;
+    }
+  }
+  if (!options.underlay) markup += `<rect width="${W}" height="${D}" fill="#fff"/>`;
+  if (options.walk) {
+    const { g, nx, ny, C } = options.walk;
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; ) {
+        const value = C[j * nx + i];
+        const band = value === Infinity ? -1 : Math.min(9, Math.floor((value * g) / 5 / 3));
+        let run = 1;
+        while (i + run < nx) {
+          const next = C[j * nx + i + run];
+          if ((next === Infinity ? -1 : Math.min(9, Math.floor((next * g) / 5 / 3))) !== band) break;
+          run += 1;
+        }
+        if (band >= 0) {
+          markup += `<rect x="${i * g}" y="${j * g}" width="${Math.min(run * g, W - i * g)}" height="${Math.min(g, D - j * g) + 0.01}" fill="#e8a44e" opacity="${0.08 + band * 0.085}"/>`;
+        }
+        i += run;
+      }
+    }
+  }
+  for (const entity of doc.ents) {
+    if (!isRoom(entity)) continue;
+    const box = rect(entity);
+    const selected = options.selected === entity.id;
+    const bad = clashIds.has(entity.id);
+    markup += `<g data-id="${entity.id}"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${ROOMS[entity.k].c}" ${options.walk || options.underlay ? 'fill-opacity=".3"' : ""} ${entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`}/>`;
+    if (entity.wall !== "open") {
+      const door = doorAt(entity);
+      const swing = entity.door === "s" || entity.door === "e" ? -1 : 1;
+      markup += door.h
+        ? `<path d="M${door.x - 0.45} ${door.y}H${door.x + 0.45}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${options.thumbnail ? "" : `<path d="M${door.x - 0.45} ${door.y}v${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 0 : 1} ${door.x + 0.45} ${door.y}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`
+        : `<path d="M${door.x} ${door.y - 0.45}V${door.y + 0.45}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${options.thumbnail ? "" : `<path d="M${door.x} ${door.y - 0.45}h${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + 0.45}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
+    }
+    if (!options.thumbnail) {
+      markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(entity.w * entity.d)} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;
+    }
+    if (selected || bad) markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`;
+    if (selected) markup += `<rect data-h="1" x="${box.x + box.w - 0.35}" y="${box.y + box.d - 0.35}" width=".7" height=".7" fill="#e8a44e" stroke="#101722" stroke-width=".05" style="cursor:nwse-resize"/>`;
+    markup += "</g>";
+  }
+  if (!options.thumbnail) {
+    markup += floorPattern(W, D, look);
+    for (const entity of doc.ents) {
+      if (isRoom(entity) && (entity.k === "lounge" || entity.k === "reception")) {
+        const box = rect(entity);
+        markup += `<rect x="${box.x + box.w * 0.19}" y="${box.y + box.d * 0.14}" width="${box.w * 0.62}" height="${box.d * 0.72}" rx=".15" fill="#cfc6b4" fill-opacity=".5" stroke="#a99d85" stroke-width=".06" pointer-events="none"/>`;
+      }
+    }
+    for (const entity of doc.ents) {
+      if (!isRoom(entity) && !furnitureSpec(entity).part) {
+        const box = solidBox(entity);
+        markup += `<rect x="${box.x + 0.09}" y="${box.y + 0.11}" width="${box.w}" height="${box.d}" rx="${entity.k === "plant" ? 0.3 : 0.1}" fill="#101722" opacity=".14" pointer-events="none"/>`;
+      }
+    }
+  }
+  for (const entity of doc.ents) {
+    if (isRoom(entity)) continue;
+    const box = rect(entity);
+    markup += `<g data-id="${entity.id}">`;
+    if (options.thumbnail) {
+      markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${entity.k === "desk" ? OPTION_COLORS[options.option || "B"] : entity.k === "plant" ? "#7fb39b" : "#c4a47a"}" stroke="#fff" stroke-width=".12"/>`;
+    } else {
+      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}</g>`;
+    }
+    if (clashIds.has(entity.id) || options.selected === entity.id) {
+      markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" rx=".06" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
+    }
+    markup += "</g>";
+  }
+  markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
+  if (!options.thumbnail) {
+    for (let x = 0; x < 10; x += 1) markup += `<path d="M${(W * (x + 0.2)) / 10} 0h${W * 0.06}" stroke="#bfe0ec" stroke-width=".12"/>`;
+    markup += `<path d="M${W / 2 - 0.9} ${D}v-.9A.9 .9 0 0 1 ${W / 2} ${D}A.9 .9 0 0 1 ${W / 2 + 0.9} ${D - 0.9}v.9" fill="none" stroke="#1c2836" stroke-width=".05" pointer-events="none"/><text x="${W / 2}" y="${D + 0.72}" text-anchor="middle" font-size=".44" font-weight="600" fill="#354550">Entrance</text>`;
+  }
+  return markup;
+}
+
+export function thumbnailSvg(doc: LayoutDoc, option: OptionId, look: Look) {
+  return `<svg viewBox="-.5 -.5 ${doc.W + 1} ${doc.D + 1}" aria-hidden="true">${drawPlan(doc, look, { thumbnail: true, option })}</svg>`;
+}

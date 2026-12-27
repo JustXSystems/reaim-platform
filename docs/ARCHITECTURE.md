@@ -14,12 +14,12 @@ Browser  →  Next.js web (:3005)
 
 | Layer | Choice | Role |
 | --- | --- | --- |
-| Web | Next.js, React, TypeScript, Tailwind | Dashboard and studio shell |
-| Current studio | `prototype/design-studio.html` | Working Layout Studio prototype served at `/layout-studio.html` |
-| Planned 2D/3D | Konva.js, Three.js | Production editor once the prototype is migrated |
-| API | FastAPI, Pydantic | Projects, health, later layout jobs |
-| Data | PostgreSQL | Project record and future revisions |
-| Planned geometry | Python, OR-Tools, Shapely | Constraint layout generation |
+| Web | Next.js, React, TypeScript, Tailwind | Dashboard and Layout Studio |
+| Studio UI | Reusable React components | Brief, library, 2D plan, 3D view, BOQ, compare, versions |
+| Studio engine | TypeScript modules | Layout generation, clash checks, quantities, drawing |
+| 2D/3D | SVG plan, Three.js | Interactive editing and preview |
+| API | FastAPI, Pydantic | Projects, health, studio documents |
+| Data | PostgreSQL | Project record and studio revisions |
 
 One project record is the source of truth. Drawing geometry is confirmed before generation. Layouts, 2D edits, and 3D views all read from that model. Later BOQ and vendor modules inherit the approved revision id.
 

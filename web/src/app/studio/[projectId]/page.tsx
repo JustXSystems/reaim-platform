@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { StudioWorkspace } from "@/components/StudioWorkspace";
-import { getProject } from "@/lib/api";
+import { getProject, getStudioDocument } from "@/lib/api";
+import type { StudioState, Underlay } from "@/studio/types";
 
 export default async function ProjectStudioPage({
   params,
@@ -30,5 +31,13 @@ export default async function ProjectStudioPage({
     );
   }
 
-  return <StudioWorkspace project={project} />;
+  const studio = await getStudioDocument(project.id);
+
+  return (
+    <StudioWorkspace
+      project={project}
+      initialDocument={(studio?.document as Partial<StudioState> | undefined) ?? null}
+      initialUnderlay={(studio?.underlay as Underlay | null | undefined) ?? null}
+    />
+  );
 }

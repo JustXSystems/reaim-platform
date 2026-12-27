@@ -1,0 +1,229 @@
+import { clamp, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom } from "./catalog";
+import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
+import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
+
+export function clashes(doc: LayoutDoc): Clash[] {
+  const out: Clash[] = [];
+  const floor = { x: 0, y: 0, w: doc.W, d: doc.D };
+  const items = doc.ents.map((entity) => ({ entity, box: rect(entity) }));
+  for (let i = 0; i < items.length; i += 1) {
+    const a = items[i];
+    if (!inside(a.box, floor, 0.05)) out.push([a.entity.id, a.entity.id, `${entityName(a.entity)} is outside the floor`]);
+    for (let j = i + 1; j < items.length; j += 1) {
+      const b = items[j];
+      if (!hit(a.box, b.box, 0.03)) continue;
+      const roomA = isRoom(a.entity);
+      const roomB = isRoom(b.entity);
+      const partA = !roomA && furnitureSpec(a.entity)?.part;
+      const partB = !roomB && furnitureSpec(b.entity)?.part;
+      if ((partA && partB) || ((partA || partB) && !hit(a.box, b.box, 0.25))) continue;
+      if (roomA && roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity)}`]);
+      else if (!roomA && !roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity).toLowerCase()}`]);
+      else {
+        const room = roomA ? a : b;
+        const item = roomA ? b : a;
+        if (room.entity.wall !== "open" && !inside(item.box, room.box, 0.05)) {
+          out.push([item.entity.id, room.entity.id, `${entityName(item.entity)} cuts through ${entityName(room.entity)} wall`]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function walk(doc: LayoutDoc): WalkResult {
+  const g = 0.3;
+  const nx = Math.ceil(doc.W / g);
+  const ny = Math.ceil(doc.D / g);
+  const blocked = new Uint8Array(nx * ny);
+  const cost = new Float32Array(nx * ny).fill(Infinity);
+  const fill = (box: { x: number; y: number; w: number; d: number }, ok?: (x: number, y: number) => boolean) => {
+    for (let j = Math.max(0, Math.floor(box.y / g)); j < Math.min(ny, box.y / g + 1); j += 1) {
+      for (let i = Math.max(0, Math.floor(box.x / g)); i < Math.min(nx, box.x / g + 1); i += 1) {
+        const x = (i + 0.5) * g;
+        const y = (j + 0.5) * g;
+        if (x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && (!ok || ok(x, y))) blocked[j * nx + i] = 1;
+      }
+    }
+  };
+  for (const entity of doc.ents) {
+    if (isRoom(entity)) {
+      if (entity.wall === "open") continue;
+      const box = rect(entity);
+      const door = doorAt(entity);
+      const open = (x: number, y: number) => Math.hypot(x - door.x, y - door.y) > 0.6;
+      for (const side of [
+        { x: box.x - 0.16, y: box.y - 0.16, w: box.w + 0.32, d: 0.32 },
+        { x: box.x - 0.16, y: box.y + box.d - 0.16, w: box.w + 0.32, d: 0.32 },
+        { x: box.x - 0.16, y: box.y, w: 0.32, d: box.d },
+        { x: box.x + box.w - 0.16, y: box.y, w: 0.32, d: box.d },
+      ]) {
+        fill(side, open);
+      }
+    } else {
+      fill(solidBox(entity));
+    }
+  }
+  const buckets: number[][] = [[]];
+  const start = (ny - 1) * nx + Math.floor(nx / 2);
+  cost[start] = 0;
+  buckets[0].push(start);
+  for (let c = 0; c < buckets.length; c += 1) {
+    for (const node of buckets[c] || []) {
+      if (cost[node] !== c) continue;
+      const x = node % nx;
+      const y = (node - x) / nx;
+      for (let dy = -1; dy < 2; dy += 1) {
+        for (let dx = -1; dx < 2; dx += 1) {
+          if (!dx && !dy) continue;
+          const X = x + dx;
+          const Y = y + dy;
+          if (X < 0 || Y < 0 || X >= nx || Y >= ny) continue;
+          const next = Y * nx + X;
+          const value = c + (dx && dy ? 7 : 5);
+          if (!blocked[next] && value < cost[next]) {
+            cost[next] = value;
+            buckets[value] = buckets[value] || [];
+            buckets[value].push(next);
+          }
+        }
+      }
+    }
+  }
+  let max = 0;
+  const cut: string[] = [];
+  let far: string | null = null;
+  for (const entity of doc.ents) {
+    if (entity.k !== "desk") continue;
+    const [ox, oy] = [
+      [0, 0.45],
+      [-0.45, 0],
+      [0, -0.45],
+      [0.45, 0],
+    ][entity.r & 3];
+    const i = Math.floor((entity.x + ox) / g);
+    const j = Math.floor((entity.y + oy) / g);
+    let value = Infinity;
+    for (let y = -1; y < 2; y += 1) {
+      for (let x = -1; x < 2; x += 1) {
+        const X = i + x;
+        const Y = j + y;
+        if (X >= 0 && Y >= 0 && X < nx && Y < ny) value = Math.min(value, cost[Y * nx + X]);
+      }
+    }
+    if (value === Infinity) cut.push(entity.id);
+    else if (value > max) {
+      max = value;
+      far = entity.id;
+    }
+  }
+  return { g, nx, ny, C: cost, max: (max * g) / 5, cut, far };
+}
+
+export function wallLengths(doc: LayoutDoc) {
+  const lengths = { glass: 0, solid: 0 };
+  const seen = new Set<string>();
+  for (const entity of doc.ents) {
+    if (isRoom(entity) && entity.wall !== "open") {
+      const box = rect(entity);
+      const edges: Array<[number, number, number, number]> = [
+        [1, box.y, box.x, box.x + box.w],
+        [1, box.y + box.d, box.x, box.x + box.w],
+        [0, box.x, box.y, box.y + box.d],
+        [0, box.x + box.w, box.y, box.y + box.d],
+      ];
+      for (const [horizontal, coord, start, end] of edges) {
+        if (coord < 0.15 || coord > (horizontal ? doc.D : doc.W) - 0.15) continue;
+        for (let t = Math.round(start * 10); t < Math.round(end * 10); t += 1) {
+          const key = `${horizontal}|${Math.round(coord * 5)}|${t}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            lengths[entity.wall === "glass" ? "glass" : "solid"] += 0.1;
+          }
+        }
+      }
+    } else if (!isRoom(entity) && furnitureSpec(entity).part) {
+      const spec = furnitureSpec(entity);
+      lengths[spec.part!] += entity.len || spec.w;
+    }
+  }
+  return lengths;
+}
+
+export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<string, number>): BoqResult {
+  const area = doc.W * doc.D;
+  const walls = wallLengths(doc);
+  const multiplier = FINISHES[doc.fin].m;
+  const count = (kind: string) => doc.ents.filter((entity) => entity.k === kind).length;
+  const workstations = count("desk");
+  const row = (group: string, key: string, name: string, unit: string, quantity: number, base: number, factor = multiplier) => {
+    const own = rates[key];
+    return {
+      g: group,
+      key,
+      name,
+      unit,
+      q: quantity,
+      rate: own ?? Math.round((base * factor) / 10) * 10,
+      own: own != null,
+    };
+  };
+  const floor = look.floor;
+  const rows = [
+    row("Interior works", `floor_${floor}`, `${FLOORS[floor]} flooring`, "m²", area, FLOOR_RATES[floor]),
+    row("Interior works", "ceil", "Ceiling system", "m²", area, 1350),
+    row("Interior works", "paint", "Wall paint and finishes", "m²", 2 * (doc.W + doc.D) * 2.7 + walls.solid * 5.4, 380),
+    row("Interior works", "glass", "Glazed partitions", "m²", walls.glass * 2.7, 5800),
+    row("Interior works", "solid", "Solid partitions", "m²", walls.solid * 2.7, 1650),
+    row("Interior works", "door", "Doors with hardware", "nos", doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open").length, 28500),
+    row("Services", "light", "Lighting", "m²", area, 1250),
+    row("Services", "hvac", "Air conditioning", "m²", area, 4200, 1),
+    row("Services", "elec", "Power and data points", "seats", workstations, 11500, 1),
+    row("Services", "fire", "Fire detection and sprinklers", "m²", area, 950, 1),
+    ...(Object.keys(FURNITURE) as Array<keyof typeof FURNITURE>)
+      .filter((kind) => FURNITURE[kind].rate && count(kind))
+      .map((kind) => row("Furniture", kind, FURNITURE[kind].n, "nos", count(kind), FURNITURE[kind].rate!)),
+  ].filter((item) => item.q > 0);
+  const sub = rows.reduce((sum, item) => sum + item.q * item.rate, 0);
+  return { rows, sub, gst: sub * 0.18, total: sub * 1.18 };
+}
+
+export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number): Metrics {
+  const area = doc.W * doc.D;
+  const workstations = doc.ents.filter((entity) => entity.k === "desk").length;
+  const quantity = billOfQuantities(doc, look, rates);
+  const walking = walk(doc);
+  const found = clashes(doc);
+  const meetingSeats = doc.ents.reduce((sum, entity) => sum + (!isRoom(entity) ? furnitureSpec(entity).meet || 0 : 0), 0);
+  const rooms = doc.ents.filter(isRoom);
+  let used = rooms.reduce((sum, entity) => sum + entity.w * entity.d, 0);
+  for (const entity of doc.ents) {
+    if (!isRoom(entity) && !rooms.some((room) => hit(rect(entity), rect(room)))) {
+      const box = rect(entity);
+      used += box.w * box.d;
+    }
+  }
+  const per = workstations ? area / workstations : 0;
+  const near = (value: number, min: number, max: number, scale: number) =>
+    clamp(1 - (value < min ? min - value : value > max ? value - max : 0) / scale, 0, 1);
+  const parts: [string, number][] = [
+    ["Space per person", workstations ? near(per, 10, 13, 6) : 0],
+    ["Meeting seats", near(meetingSeats / (workstations || 1), 0.5, 9, 0.5)],
+    ["Walk to exit", walking.cut.length || !workstations ? 0 : near(walking.max, 0, 12, 24)],
+    ["Budget fit", near(quantity.total / budget, 0, 1, 0.35)],
+    ["No clashes", clamp(1 - found.length * 0.25, 0, 1)],
+  ];
+  return {
+    A: area,
+    ws: workstations,
+    Q: quantity,
+    W: walking,
+    X: found,
+    ms: meetingSeats,
+    per,
+    use: Math.min(1, used / area),
+    parts,
+    score: parts.reduce((sum, part) => sum + part[1] * 2, 0),
+    mr: doc.ents.filter((entity) => entity.k === "meeting").length,
+  };
+}

@@ -89,6 +89,21 @@ export function deleteProject(id: string) {
   });
 }
 
+export type StudioDocumentResponse = {
+  project_id: string;
+  document: Record<string, unknown>;
+  underlay: Record<string, unknown> | null;
+  updated_at: string;
+};
+
+export async function getStudioDocument(id: string) {
+  try {
+    return await request<StudioDocumentResponse>(`/projects/${id}/studio`);
+  } catch {
+    return null;
+  }
+}
+
 export function studioQuery(project: Project) {
   return new URLSearchParams({
     projectId: project.id,

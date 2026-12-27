@@ -1,0 +1,161 @@
+export type OptionId = "A" | "B" | "C";
+export type FinishId = "essential" | "signature" | "premium";
+export type FloorId = "carpet" | "oak" | "tiles" | "terrazzo";
+export type AccentId = "sage" | "amber" | "navy" | "clay";
+export type LightId = "warm" | "neutral" | "cool";
+export type WallKind = "glass" | "solid" | "open";
+export type DoorSide = "n" | "s" | "e" | "w";
+export type ViewId = "plan" | "3d" | "boq" | "compare";
+export type ApprovalStatus = "pending" | "approved" | "changes";
+
+export type Brief = {
+  W: number;
+  D: number;
+  ws: number;
+  meet: number;
+  cab: number;
+  booth: number;
+  budget: number;
+};
+
+export type Look = {
+  floor: FloorId;
+  acc: AccentId;
+  light: LightId;
+};
+
+export type FurnitureKind =
+  | "desk"
+  | "exec"
+  | "meet8"
+  | "meet4"
+  | "booth"
+  | "sofa"
+  | "arm"
+  | "coffee"
+  | "recep"
+  | "counter"
+  | "cafe"
+  | "store"
+  | "plant"
+  | "pglass"
+  | "psolid";
+
+export type RoomKind = "meeting" | "cabin" | "pantry" | "reception" | "lounge" | "other";
+export type EntityKind = FurnitureKind | RoomKind;
+
+export type Entity = {
+  id: string;
+  k: EntityKind;
+  x: number;
+  y: number;
+  r: number;
+  w?: number;
+  d?: number;
+  door?: DoorSide;
+  wall?: WallKind;
+  name?: string;
+  dp?: number;
+  len?: number;
+};
+
+export type LayoutDoc = {
+  W: number;
+  D: number;
+  ents: Entity[];
+  fin: FinishId;
+  notes: string[];
+};
+
+export type VersionRecord = {
+  name: string;
+  ts: number;
+  sample?: number;
+  opt: OptionId;
+  doc: LayoutDoc;
+  ap: Record<string, ApprovalStatus>;
+};
+
+export type ChatMessage = {
+  w: number;
+  t: string;
+  s?: string;
+};
+
+export type Underlay = {
+  src: string;
+  name: string;
+  o: OptionId;
+  W: number;
+  D: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  op: number;
+};
+
+export type StudioState = {
+  brief: Brief;
+  look: Look;
+  rates: Record<string, number>;
+  opt: Record<OptionId, LayoutDoc>;
+  cur: OptionId;
+  vers: VersionRecord[];
+  chat: ChatMessage[];
+  meta: { proj: string; by: string };
+  under?: Underlay | null;
+};
+
+export type Rect = { x: number; y: number; w: number; d: number };
+
+export type Clash = [string, string, string];
+
+export type WalkResult = {
+  g: number;
+  nx: number;
+  ny: number;
+  C: Float32Array;
+  max: number;
+  cut: string[];
+  far: string | null;
+};
+
+export type BoqRow = {
+  g: string;
+  key: string;
+  name: string;
+  unit: string;
+  q: number;
+  rate: number;
+  own: boolean;
+};
+
+export type BoqResult = {
+  rows: BoqRow[];
+  sub: number;
+  gst: number;
+  total: number;
+};
+
+export type Metrics = {
+  A: number;
+  ws: number;
+  Q: BoqResult;
+  W: WalkResult;
+  X: Clash[];
+  ms: number;
+  per: number;
+  use: number;
+  parts: [string, number][];
+  score: number;
+  mr: number;
+};
+
+export type ProjectBriefInput = {
+  id?: string;
+  name: string;
+  area_sqft: number;
+  seats: number;
+  finish_level: string;
+};
