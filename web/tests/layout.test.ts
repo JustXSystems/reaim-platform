@@ -100,6 +100,13 @@ function assertLayout(floor: string, option: OptionId, doc: LayoutDoc, expectedW
   assertFurnitureFits(floor, doc);
 }
 
+function signature(doc: LayoutDoc) {
+  return doc.ents
+    .map((entity) => `${entity.k}:${entity.x.toFixed(2)},${entity.y.toFixed(2)},${entity.w ?? ""},${entity.d ?? ""}`)
+    .sort()
+    .join("|");
+}
+
 function convertedPlan(): LayoutDoc {
   return {
     W: 24,
@@ -149,6 +156,20 @@ describe("layout engine across floor sizes", () => {
       }
     });
   }
+
+  test("a second Generate click rebuilds Efficient, Balanced, and Premium on every floor type", () => {
+    for (const floor of FLOORS) {
+      const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+      const first = generateOptions(brief(floor.W, floor.D), 4);
+      const second = generateOptions(brief(floor.W, floor.D), 5);
+      for (const option of OPTIONS) {
+        assertLayout(`${label} option ${option} click 2`, option, second[option], floor.W, floor.D);
+        if (signature(first[option]) === signature(second[option])) {
+          fail(`${label} option ${option}`, "Generate click left the layout unchanged");
+        }
+      }
+    }
+  });
 
   test("23.47 × 14.20 m floor keeps centimetre size and rooms inside the plate", () => {
     const W = 23.47;
