@@ -215,6 +215,22 @@ export function planSvg(doc: LayoutDoc, look: Look) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: true })}</svg>`;
 }
 
+export async function svgPng(svg: string, width: number, height: number) {
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("The PNG could not be made.");
+  return blob;
+}
+
 export function floorViewBox(doc: LayoutDoc) {
   return `-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 6.2}`;
 }

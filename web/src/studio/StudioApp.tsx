@@ -41,7 +41,7 @@ import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView, type SceneViewHandle } from "./SceneView";
-import { planSvg, sheetPdf, sheetSvg } from "./sheet";
+import { planSvg, sheetPdf, sheetSvg, svgPng } from "./sheet";
 import { studioShareLink, studioSharePayload, studioShareText } from "./sharePlan";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
@@ -671,6 +671,22 @@ export function StudioApp({
     else setToast("The image could not be made.");
   };
 
+  const exportViewPng = async (kind: "plan" | "sheet") => {
+    try {
+      if (kind === "sheet") {
+        const blob = await svgPng(sheetSvg(doc, state.look, state.meta, state.cur).replace('width="420mm" height="297mm"', 'width="4200" height="2970"'), 4200, 2970);
+        download(`${state.meta.proj}-option-${state.cur}-blueprint.png`, blob);
+        return;
+      }
+      const width = 1800;
+      const height = Math.round((width * (doc.D + 5)) / (doc.W + 4.8));
+      const blob = await svgPng(planSvg(doc, state.look).replace("<svg ", `<svg width="${width}" height="${height}" `), width, height);
+      download(`${state.meta.proj}-option-${state.cur}-plan.png`, blob);
+    } catch {
+      setToast("The image could not be made.");
+    }
+  };
+
   return (
     <div
       className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" ? " wide" : ""}`}
@@ -773,7 +789,9 @@ export function StudioApp({
                 (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
                 () => setToast("This browser could not draw the PDF. Try Save SVG."),
               );
-            } else void exportPng();
+            } else if (kind === "png-sheet") void exportViewPng("sheet");
+            else if (kind === "png-plan") void exportViewPng("plan");
+            else void exportPng();
           }}
         />
         <button type="button" className="studio-go" onClick={generate}>
