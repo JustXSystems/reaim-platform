@@ -15,7 +15,7 @@ import {
   OPTIONS,
 } from "./catalog";
 import { metrics } from "./analysis";
-import { clampBriefValue, parseCopilot } from "./copilot";
+import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
 import { thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
@@ -327,7 +327,23 @@ export function StudioApp({
       else next.opt[next.cur] = layoutFromBrief(next.brief, next.cur);
     }
     if (change.finish) next.opt[next.cur].fin = change.finish;
-    next.chat = [...next.chat, { w: 1, t: text }, { w: 0, t: geometry ? "The layout was redrawn from the updated brief." : "I updated the brief." }].slice(-40);
+    const changed =
+      geometry ||
+      Boolean(change.light || change.floor || change.accent || change.finish) ||
+      next.brief.budget !== state.brief.budget;
+    next.chat = [
+      ...next.chat,
+      { w: 1, t: text },
+      {
+        w: 0,
+        t: copilotReply(text, changed, geometry, {
+          ws: stats.ws,
+          W: state.brief.W,
+          D: state.brief.D,
+          cost: formatInr(stats.Q.total),
+        }),
+      },
+    ].slice(-40);
     commit(next);
   };
 

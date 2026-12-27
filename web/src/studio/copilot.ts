@@ -46,6 +46,26 @@ export function parseCopilot(text: string): CopilotChange {
   return change;
 }
 
+export function copilotReply(
+  text: string,
+  changed: boolean,
+  geometry: boolean,
+  summary: { ws: number; W: number; D: number; cost: string },
+) {
+  if (changed) return geometry ? "The layout was redrawn from the updated brief." : "I updated the brief.";
+  const source = text.toLowerCase();
+  if (/cost|budget|price|boq|estimate/.test(source)) {
+    return `The current estimate is ${summary.cost}. Insights and BOQ show the sample rates.`;
+  }
+  if (/\?|how many|what |which |where /.test(source)) {
+    return `This layout has ${summary.ws} workstations on a ${summary.W} × ${summary.D} m floor. Ask me to change seats, rooms, finishes, or the budget.`;
+  }
+  if (/move|drag|rotate|nudge/.test(source)) {
+    return "To move or rotate one item, drag it on the 2D plan or use the inspector.";
+  }
+  return "I can change seats, rooms, floor size, finishes, lighting, or budget. To move one item, drag it on the plan.";
+}
+
 export function clampBriefValue(key: keyof typeof LIMITS, value: number) {
   const [min, max] = LIMITS[key];
   return clamp(key === "budget" ? value : Math.round(value), min, max);
