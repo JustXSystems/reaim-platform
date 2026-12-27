@@ -41,6 +41,7 @@ import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView, type SceneViewHandle } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg } from "./sheet";
+import { studioShareLink, studioSharePayload, studioShareText } from "./sharePlan";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
@@ -591,6 +592,34 @@ export function StudioApp({
     URL.revokeObjectURL(url);
   };
 
+  const shareStudio = async () => {
+    persist(state);
+    const link = studioShareLink(window.location.origin, project?.id, view);
+    const text = studioShareText(state.meta.proj, link, Boolean(project?.id));
+    const payload = studioSharePayload(slimState(state), state.under ?? null);
+    const file = new File([payload], `${state.meta.proj}.json`, { type: "application/json" });
+    try {
+      if (navigator.share) {
+        const data: ShareData = project?.id ? { title: state.meta.proj, text, url: link } : { title: state.meta.proj, text, files: [file] };
+        if (!data.files || navigator.canShare?.(data)) {
+          await navigator.share(data);
+          setToast(project?.id ? "Studio link shared." : "Layout package shared.");
+          return;
+        }
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(project?.id ? link : `${text}\n${payload}`);
+      if (!project?.id) download(`${state.meta.proj}.json`, payload);
+      setToast(project?.id ? "Studio link copied." : "Layout package copied and downloaded.");
+    } catch {
+      download(`${state.meta.proj}.json`, payload);
+      setToast("Layout package downloaded so you can send it.");
+    }
+  };
+
   const exportCsv = () => {
     const rows = [["Item", "Quantity", "Rate", "Amount"], ...stats.Q.rows.map((row) => [row.name, String(row.q), String(row.rate), String(row.q * row.rate)])];
     download(`${state.meta.proj}-boq.csv`, rows.map((row) => row.join(",")).join("\n"));
@@ -690,6 +719,9 @@ export function StudioApp({
             Name and furnish
           </button>
         ) : null}
+        <button type="button" onClick={() => void shareStudio()}>
+          Share
+        </button>
         <ToolbarMenus
           onSaveProject={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}
           onSaveVersion={() => {

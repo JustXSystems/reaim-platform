@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts"
+    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts tests/share.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",
