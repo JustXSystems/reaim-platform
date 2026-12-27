@@ -155,6 +155,9 @@
 .studio-muted { color: #a9b7c5; font-size: 13px; }
 .studio-metric { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .studio-import { position: absolute; inset: 12px; background: #101722f2; color: #fff; padding: 16px; border-radius: 8px; display: grid; gap: 10px; z-index: 4; }
+.studio-inspector { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: #101722ee; color: #f3f6f9; padding: 10px; border-radius: 8px; z-index: 3; }
+.studio-inspector label { display: grid; gap: 4px; font-size: 12px; color: #a9b7c5; }
+.studio-inspector input, .studio-inspector select { min-height: 32px; padding: 0 8px; border: 1px solid #304052; border-radius: 5px; background: #111b27; color: #f3f6f9; }
 .studio-sheet, .studio-sheet svg { width: 100%; height: 100%; background: #143254; }
 .studio-wipe { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #edf0f2; }
 .studio-wipe-picks { display: flex; gap: 12px; padding: 8px 12px; background: #1c2836; color: #f3f6f9; }

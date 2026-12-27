@@ -29,6 +29,7 @@ import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, save
 import { SceneView } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
+import { Inspector } from "./Inspector";
 import { SliderView } from "./SliderView";
 import "./studio.css";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
@@ -290,9 +291,29 @@ export function StudioApp({
 
   const addFromLibrary = (kind: (typeof LIBRARY)[number]) => {
     const nextDoc = clone(doc);
-    nextDoc.ents.push(makeLibraryItem(kind, doc.W / 2, doc.D / 2));
+    const item = makeLibraryItem(kind, doc.W / 2, doc.D / 2);
+    nextDoc.ents.push(item);
     replaceDoc(nextDoc, true);
+    setSelected(item.id);
     setView("plan");
+  };
+
+  const selectedEntity = doc.ents.find((item) => item.id === selected) ?? null;
+
+  const updateSelected = (patch: Partial<LayoutDoc["ents"][number]>) => {
+    if (!selected) return;
+    const nextDoc = clone(doc);
+    const entity = nextDoc.ents.find((item) => item.id === selected);
+    if (!entity) return;
+    Object.assign(entity, patch);
+    if (isRoom(entity)) {
+      entity.w = clamp(Number.isFinite(entity.w) ? entity.w : 1.5, 1.5, 40);
+      entity.d = clamp(Number.isFinite(entity.d) ? entity.d : 1.5, 1.5, 40);
+      entity.name = (entity.name || "").slice(0, 30);
+    } else if (entity.len != null) {
+      entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, 0.6, 20);
+    }
+    replaceDoc(nextDoc, true);
   };
 
   const rotateSelected = () => {
@@ -655,15 +676,8 @@ export function StudioApp({
             ))}
           </div>
         ) : null}
-        {selected && view === "plan" ? (
-          <div style={{ position: "absolute", left: 12, bottom: 12, display: "flex", gap: 8 }}>
-            <button type="button" onClick={rotateSelected}>
-              Rotate
-            </button>
-            <button type="button" onClick={deleteSelected}>
-              Delete
-            </button>
-          </div>
+        {selectedEntity && view === "plan" ? (
+          <Inspector entity={selectedEntity} onChange={updateSelected} onRotate={rotateSelected} onDelete={deleteSelected} />
         ) : null}
         {importing ? (
           <div className="studio-import">
