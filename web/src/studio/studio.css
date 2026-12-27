@@ -185,7 +185,9 @@
 .studio-lib-group h3 { margin: 0; display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
 .studio-lib-group h3 span { font-weight: 500; letter-spacing: 0; }
 .studio-lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.studio-lib-grid button { height: auto; padding: 8px 6px; display: grid; gap: 4px; justify-items: center; font-size: 12px; cursor: grab; touch-action: none; background: linear-gradient(180deg, color-mix(in srgb, var(--in) 70%, #243140), var(--in)); }
+.studio-lib-grid button { height: auto; padding: 8px 6px 7px; display: grid; gap: 3px; justify-items: center; font-size: 12px; cursor: grab; touch-action: none; background: linear-gradient(180deg, color-mix(in srgb, var(--in) 70%, #243140), var(--in)); }
+.studio-lib-grid button strong { font-size: 12px; font-weight: 600; text-align: center; line-height: 1.25; }
+.studio-lib-grid button em { font-style: normal; font-size: 10px; color: var(--mut); letter-spacing: .01em; }
 .studio-lib svg { height: 48px; width: 100%; pointer-events: none; }
 .studio-lib-empty { margin: 8px 0; }
 .studio-ghost { position: fixed; z-index: 40; width: 72px; pointer-events: none; transform: translate(-50%, -50%); opacity: 0.92; }

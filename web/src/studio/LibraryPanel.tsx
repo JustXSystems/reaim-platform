@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
-import { LIBRARY, LIBRARY_GROUPS, libraryGroup, libraryName } from "./catalog";
+import { LIBRARY, LIBRARY_GROUPS, libraryGroup, libraryMeta, libraryName } from "./catalog";
 import { libraryIcon } from "./draw";
 import type { FurnitureKind, Look, RoomKind } from "./types";
 
@@ -127,7 +127,8 @@ export function LibraryPanel({
               {section.items.map((kind) => (
                 <button key={kind} type="button" {...bind(kind)}>
                   <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, look) }} />
-                  {libraryName(kind)}
+                  <strong>{libraryName(kind)}</strong>
+                  <em>{libraryMeta(kind)}</em>
                 </button>
               ))}
             </div>

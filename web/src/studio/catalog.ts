@@ -327,6 +327,16 @@ export function libraryName(kind: FurnitureKind | RoomKind) {
   return kind in ROOMS ? ROOMS[kind as RoomKind].n : FURNITURE[kind as FurnitureKind].n;
 }
 
+export function libraryMeta(kind: FurnitureKind | RoomKind) {
+  if (kind in ROOMS) {
+    const room = ROOMS[kind as RoomKind];
+    return `${room.w.toFixed(1)} × ${room.d.toFixed(1)} m`;
+  }
+  const spec = FURNITURE[kind as FurnitureKind];
+  const size = `${spec.w.toFixed(1)} × ${spec.d.toFixed(1)} m`;
+  return spec.rate ? `${size} · ${formatInr(spec.rate)}` : size;
+}
+
 export function libraryGroup(kind: FurnitureKind | RoomKind): LibraryGroup {
   return kind in ROOMS ? ROOMS[kind as RoomKind].g : FURNITURE[kind as FurnitureKind].g;
 }
