@@ -5,7 +5,7 @@ export type AccentId = "sage" | "amber" | "navy" | "clay";
 export type LightId = "warm" | "neutral" | "cool";
 export type WallKind = "glass" | "solid" | "open";
 export type DoorSide = "n" | "s" | "e" | "w";
-export type ViewId = "plan" | "3d" | "boq" | "compare";
+export type ViewId = "sheet" | "plan" | "3d" | "render" | "boq" | "compare" | "wipe";
 export type ApprovalStatus = "pending" | "approved" | "changes";
 
 export type Brief = {

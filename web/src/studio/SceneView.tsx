@@ -6,20 +6,31 @@ import { ACCENTS, isRoom, ROOMS } from "./catalog";
 import { rect } from "./geometry";
 import type { LayoutDoc, Look } from "./types";
 
-export function SceneView({ doc, look }: { doc: LayoutDoc; look: Look }) {
+export function SceneView({
+  doc,
+  look,
+  mode = "3d",
+  canvasRef,
+}: {
+  doc: LayoutDoc;
+  look: Look;
+  mode?: "3d" | "render";
+  canvasRef?: { current: HTMLCanvasElement | null };
+}) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const node = host.current;
     if (!node) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(node.clientWidth, node.clientHeight);
     renderer.shadowMap.enabled = true;
     node.replaceChildren(renderer.domElement);
+    if (canvasRef) canvasRef.current = renderer.domElement;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#d7dee6");
+    scene.background = new THREE.Color(mode === "render" ? "#cfe0ea" : "#d7dee6");
     const camera = new THREE.PerspectiveCamera(42, node.clientWidth / Math.max(node.clientHeight, 1), 0.1, 200);
     camera.position.set(doc.W * 0.7, Math.max(doc.W, doc.D) * 0.7, doc.D * 0.9);
     camera.lookAt(0, 0, 0);
@@ -84,9 +95,14 @@ export function SceneView({ doc, look }: { doc: LayoutDoc; look: Look }) {
     let lastX = 0;
     let lastY = 0;
     let theta = 0.7;
-    let phi = 0.85;
-    let radius = Math.max(doc.W, doc.D) * 1.3;
+    let phi = mode === "render" ? 0.18 : 0.85;
+    let radius = mode === "render" ? 8 : Math.max(doc.W, doc.D) * 1.3;
     const place = () => {
+      if (mode === "render") {
+        camera.position.set(Math.sin(theta) * radius, 1.6, Math.cos(theta) * radius);
+        camera.lookAt(0, 1.4, 0);
+        return;
+      }
       camera.position.set(Math.sin(theta) * Math.cos(phi) * radius, Math.sin(phi) * radius, Math.cos(theta) * Math.cos(phi) * radius);
       camera.lookAt(0, 0.4, 0);
     };
@@ -109,7 +125,7 @@ export function SceneView({ doc, look }: { doc: LayoutDoc; look: Look }) {
     };
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      radius = Math.min(90, Math.max(8, radius * Math.exp(event.deltaY * 0.0015)));
+      radius = Math.min(90, Math.max(mode === "render" ? 2 : 8, radius * Math.exp(event.deltaY * 0.0015)));
       place();
     };
     renderer.domElement.addEventListener("pointerdown", down);
@@ -121,9 +137,10 @@ export function SceneView({ doc, look }: { doc: LayoutDoc; look: Look }) {
       cancelAnimationFrame(frame);
       observer.disconnect();
       renderer.dispose();
+      if (canvasRef) canvasRef.current = null;
       node.replaceChildren();
     };
-  }, [doc, look]);
+  }, [canvasRef, doc, look, mode]);
 
   return <div ref={host} style={{ width: "100%", height: "100%" }} />;
 }

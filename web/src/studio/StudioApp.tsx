@@ -20,16 +20,29 @@ import { metrics } from "./analysis";
 import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
+import { boqWorkbook, planDxf } from "./exportPlan";
 import { readFloorPlan, type ImportedPlan } from "./importPlan";
 import { convertUnderlay, inkBounds } from "./tracePlan";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas } from "./PlanCanvas";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView } from "./SceneView";
+import { planSvg, sheetPdf, sheetSvg } from "./sheet";
+import { SheetView } from "./SheetView";
+import { SliderView } from "./SliderView";
 import "./studio.css";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
-const apiViews: ViewId[] = ["plan", "3d", "boq", "compare"];
+const apiViews: ViewId[] = ["sheet", "plan", "3d", "render", "boq", "compare", "wipe"];
+const viewLabel: Record<ViewId, string> = {
+  sheet: "Blueprint",
+  plan: "2D",
+  "3d": "3D",
+  render: "Render",
+  boq: "BOQ",
+  compare: "Compare",
+  wipe: "Slider",
+};
 
 export function StudioApp({
   project,
@@ -52,6 +65,7 @@ export function StudioApp({
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hydrated = useRef(false);
 
   const doc = currentDoc(state);
@@ -327,6 +341,19 @@ export function StudioApp({
     download(`${state.meta.proj}-boq.csv`, rows.map((row) => row.join(",")).join("\n"));
   };
 
+  const exportPng = async () => {
+    if (view !== "3d" && view !== "render") setView("render");
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      setToast("The 3D view did not load, so there is no image to save.");
+      return;
+    }
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (blob) download(`${state.meta.proj}-${view === "3d" ? "3d" : "render"}.png`, blob);
+    else setToast("The image could not be made.");
+  };
+
   return (
     <div className="studio-shell">
       <div className="studio-toolbar">
@@ -334,7 +361,7 @@ export function StudioApp({
         <div className="studio-seg" aria-label="View">
           {apiViews.map((item) => (
             <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>
-              {item === "plan" ? "2D" : item === "3d" ? "3D" : item === "boq" ? "BOQ" : "Compare"}
+              {viewLabel[item]}
             </button>
           ))}
         </div>
@@ -357,7 +384,30 @@ export function StudioApp({
           Save file
         </button>
         <button type="button" onClick={exportCsv}>
-          Export BOQ
+          CSV
+        </button>
+        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q))}>
+          Excel
+        </button>
+        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look))}>
+          SVG
+        </button>
+        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc))}>
+          DXF
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur)).then(
+              (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
+              () => setToast("This browser could not draw the PDF. Try Save SVG."),
+            );
+          }}
+        >
+          PDF
+        </button>
+        <button type="button" onClick={() => void exportPng()}>
+          PNG
         </button>
         <button type="button" className="studio-go" onClick={generate}>
           Generate layouts
@@ -519,6 +569,7 @@ export function StudioApp({
       </aside>
 
       <main className="studio-stage">
+        {view === "sheet" ? <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} /> : null}
         {view === "plan" ? (
           <PlanCanvas
             doc={doc}
@@ -531,7 +582,8 @@ export function StudioApp({
             onChange={replaceDoc}
           />
         ) : null}
-        {view === "3d" ? <SceneView doc={doc} look={state.look} /> : null}
+        {view === "3d" || view === "render" ? <SceneView doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} canvasRef={canvasRef} /> : null}
+        {view === "wipe" ? <SliderView state={state} /> : null}
         {view === "boq" ? (
           <div className="studio-page">
             <h1>Bill of quantities</h1>

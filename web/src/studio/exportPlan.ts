@@ -1,0 +1,121 @@
+import { furnitureSpec, isRoom } from "./catalog";
+import { rect, turn } from "./geometry";
+import type { BoqResult, LayoutDoc } from "./types";
+
+function crc32(bytes: Uint8Array) {
+  let crc = -1;
+  for (const value of bytes) {
+    crc ^= value;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return ~crc >>> 0;
+}
+
+function zip(files: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const directory: Uint8Array[] = [];
+  let offset = 0;
+  let count = 0;
+  const record = (signature: number, fields: Array<[number, number]>) => {
+    const bytes = [...new Uint8Array(new Uint32Array([signature]).buffer)];
+    for (const [value, size] of fields) {
+      for (let index = 0; index < size; index += 1) bytes.push(Math.floor(value / 2 ** (8 * index)) & 255);
+    }
+    return new Uint8Array(bytes);
+  };
+  for (const [name, content] of Object.entries(files)) {
+    const filename = encoder.encode(name);
+    const data = encoder.encode(content);
+    const crc = crc32(data);
+    const core: Array<[number, number]> = [
+      [20, 2],
+      [2048, 2],
+      [0, 2],
+      [0, 2],
+      [33, 2],
+      [crc, 4],
+      [data.length, 4],
+      [data.length, 4],
+      [filename.length, 2],
+      [0, 2],
+    ];
+    const header = record(0x04034b50, core);
+    parts.push(header, filename, data);
+    directory.push(record(0x02014b50, [[20, 2], ...core, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]]), filename);
+    offset += header.length + filename.length + data.length;
+    count += 1;
+  }
+  const directorySize = directory.reduce((sum, part) => sum + part.length, 0);
+  return new Blob([...parts, ...directory, record(0x06054b50, [[0, 2], [0, 2], [count, 2], [count, 2], [directorySize, 4], [offset, 4], [0, 2]])].map((part) => part.slice()));
+}
+
+export function planDxf(doc: LayoutDoc) {
+  const lines = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "6", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
+  const box = (layer: string, item: { x: number; y: number; w: number; d: number }) => {
+    const points = [
+      [item.x, item.y],
+      [item.x + item.w, item.y],
+      [item.x + item.w, item.y + item.d],
+      [item.x, item.y + item.d],
+    ];
+    points.forEach((start, index) => {
+      const end = points[(index + 1) % 4];
+      lines.push("0", "LINE", "8", layer, "10", start[0].toFixed(3), "20", (doc.D - start[1]).toFixed(3), "11", end[0].toFixed(3), "21", (doc.D - end[1]).toFixed(3));
+    });
+  };
+  box("SHELL", { x: 0, y: 0, w: doc.W, d: doc.D });
+  for (const entity of doc.ents) {
+    if (isRoom(entity)) {
+      box(`ROOM_${(entity.wall || "solid").toUpperCase()}`, rect(entity));
+      lines.push("0", "TEXT", "8", "LABELS", "10", (rect(entity).x + 0.3).toFixed(3), "20", (doc.D - rect(entity).y - 0.6).toFixed(3), "40", "0.3", "1", String(entity.name || "Room").replace(/[^\x20-\x7e]/g, "?"));
+      continue;
+    }
+    const spec = furnitureSpec(entity);
+    for (const part of spec.p) {
+      const [x, y] = turn(part[2], part[3], entity.r);
+      const width = entity.len ? (part[5] / 2.4) * entity.len : part[5];
+      const W = entity.r & 1 ? part[6] : width;
+      const D = entity.r & 1 ? width : part[6];
+      box(spec.part ? "PARTITIONS" : "FURNITURE", { x: entity.x + x - W / 2, y: entity.y + y - D / 2, w: W, d: D });
+    }
+  }
+  lines.push("0", "ENDSEC", "0", "EOF");
+  return lines.join("\n");
+}
+
+export function boqWorkbook(project: string, option: string, quantity: BoqResult) {
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const ns = "http://schemas.openxmlformats.org/";
+  const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  const text = (ref: string, value: string, style = 0) => `<c r="${ref}" t="inlineStr" s="${style}"><is><t>${escape(value)}</t></is></c>`;
+  const number = (ref: string, value: number, style: number) => `<c r="${ref}" s="${style}"><v>${value}</v></c>`;
+  const formula = (ref: string, expr: string, value: number, style: number) => `<c r="${ref}" s="${style}"><f>${expr}</f><v>${value}</v></c>`;
+  let row = 1;
+  let group = "";
+  const rows: string[] = [];
+  const add = (content: string) => {
+    rows.push(`<row r="${row}">${content}</row>`);
+    row += 1;
+  };
+  add(text("A1", `${project}: bill of quantities`, 1));
+  add(text("A2", `Option ${option}. Rates are samples unless you changed them.`));
+  row = 4;
+  add(["Section", "Item", "Quantity", "Unit", "Rate, INR", "Amount, INR"].map((header, index) => text(`${"ABCDEF"[index]}4`, header, 1)).join(""));
+  for (const item of quantity.rows) {
+    add((item.g !== group ? text(`A${row}`, (group = item.g), 1) : "") + text(`B${row}`, item.name) + number(`C${row}`, Math.round(item.q * 1000) / 1000, 2) + text(`D${row}`, item.unit) + number(`E${row}`, item.rate, 3) + formula(`F${row}`, `C${row}*E${row}`, item.q * item.rate, 3));
+  }
+  const last = row - 1;
+  add(text(`B${row}`, "Subtotal", 1) + formula(`F${row}`, `SUM(F5:F${last})`, quantity.sub, 4));
+  add(text(`B${row}`, "GST") + number(`E${row}`, 0.18, 5) + formula(`F${row}`, `F${row - 1}*E${row}`, quantity.gst, 3));
+  add(text(`B${row}`, "Total", 1) + formula(`F${row}`, `F${row - 2}+F${row - 1}`, quantity.total, 4));
+
+  return zip({
+    "[Content_Types].xml": `${xml}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels": `${xml}<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `${xml}<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets><sheet name="BOQ" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${xml}<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml": `${xml}<styleSheet xmlns="${ns}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" numFmtId="4" applyNumberFormat="1"/><xf xfId="0" numFmtId="4" applyNumberFormat="1"/><xf xfId="0" numFmtId="4" fontId="1" applyNumberFormat="1" applyFont="1"/><xf xfId="0" numFmtId="9" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    "xl/worksheets/sheet1.xml": `${xml}<worksheet xmlns="${ns}spreadsheetml/2006/main"><sheetData>${rows.join("")}</sheetData></worksheet>`,
+  });
+}
