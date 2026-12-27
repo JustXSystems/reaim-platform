@@ -224,6 +224,9 @@
 .studio-note { position: absolute; left: 10px; bottom: 10px; z-index: 3; margin: 0; padding: 6px 10px; border-radius: 6px; background: #101722d9; color: #fff; font-size: 13px; width: fit-content; max-width: calc(100% - 20px); }
 .studio-muted { color: var(--mut); font-size: 13px; }
 .studio-metric { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.studio-stack { display: flex; flex-shrink: 0; gap: 2px; height: 10px; margin-top: 4px; background: var(--in); border-radius: 5px; overflow: hidden; }
+.studio-stack i { display: block; }
+.studio-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
 .studio-tools { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; z-index: 3; }
 .studio-tools button, .studio-tools input { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--overlay); color: var(--ink); }
 .studio-tools button[aria-pressed="true"] { background: #e8a44e; border-color: #e8a44e; color: #101722; font-weight: 600; }

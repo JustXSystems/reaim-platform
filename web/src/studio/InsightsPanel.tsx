@@ -18,6 +18,15 @@ export function InsightsPanel({
 }) {
   const over = stats.Q.total > budget;
   const perSqft = stats.A ? stats.Q.total / stats.A / 10.764 : 0;
+  const groups: Array<[string, number]> = [];
+  for (const row of stats.Q.rows) {
+    const current = groups.find(([name]) => name === row.g);
+    if (current) current[1] += row.q * row.rate;
+    else groups.push([row.g, row.q * row.rate]);
+  }
+  groups.push(["GST 18%", stats.Q.gst]);
+  const span = Math.max(stats.Q.total, budget, 1);
+  const colors = ["#629d87", "#6f97bf", "#e8a44e", "#64768a"];
 
   return (
     <>
@@ -26,6 +35,20 @@ export function InsightsPanel({
       <p className="studio-muted">
         {formatInr(Math.abs(budget - stats.Q.total))} {over ? "over" : "under"} the {formatInr(budget)} budget
       </p>
+      <div className="studio-stack" role="img" aria-label="Cost by category against the budget">
+        {groups.map(([name, amount], index) => (
+          <i key={name} style={{ width: `${(amount / span) * 100}%`, background: colors[index % colors.length] }} />
+        ))}
+      </div>
+      {groups.map(([name, amount], index) => (
+        <div key={name} className="studio-metric">
+          <span>
+            <i className="studio-dot" style={{ background: colors[index % colors.length] }} />
+            {name}
+          </span>
+          <strong>{formatInr(amount)}</strong>
+        </div>
+      ))}
       <p className="studio-muted">Costs use sample rates. Edit them in BOQ.</p>
       <div className="studio-metric">
         <span>Workstations</span>
