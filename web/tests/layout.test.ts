@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isRoom } from "../src/studio/catalog";
 import { hit, inside, rect } from "../src/studio/geometry";
+import { sanitizeDoc } from "../src/studio/document";
 import { analyzeFloor, generateOptions, generateOptionsFromPlan, hasPlanGeometry } from "../src/studio/layout";
 import { architectProgram } from "../src/studio/program";
 import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
@@ -289,6 +290,19 @@ describe("layout engine across floor sizes", () => {
         if (meetY <= cabinY) fail(label, "meeting rooms were not closer to arrival than cabins", `meet ${meetY.toFixed(2)} cabin ${cabinY.toFixed(2)}`);
       }
     }
+  });
+
+  test("studio save keeps the full architect note set", () => {
+    const generated = generateOptions(brief(48, 32, 40), 1).B;
+    const saved = sanitizeDoc({
+      ...generated,
+      notes: [...generated.notes, ...Array.from({ length: 16 }, (_, index) => `Fit note ${index + 1}`)],
+    });
+    if (saved.notes.length < generated.notes.length) fail("48 × 32 m option B", "save dropped generated architect notes");
+    if (!saved.notes.some((note) => note.includes("Balanced concept"))) fail("48 × 32 m option B", "saved notes lost the concept");
+    if (!saved.notes.some((note) => note.includes("Zoning:"))) fail("48 × 32 m option B", "saved notes lost the zoning rationale");
+    if (!saved.notes.some((note) => note.includes("primary aisle"))) fail("48 × 32 m option B", "saved notes lost circulation");
+    if (!saved.notes.includes("Fit note 16")) fail("48 × 32 m option B", "save still capped notes at 20");
   });
 
   test("campus meeting rooms use a mix of sizes instead of one repeated room", () => {

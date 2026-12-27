@@ -154,7 +154,7 @@ export function sanitizeDoc(value: unknown): LayoutDoc {
     D: clamp(Number(doc.D) || 18, 2, 200),
     ents: doc.ents.map(cleanEntity).filter((entity): entity is Entity => Boolean(entity)),
     fin: asFinish(doc.fin),
-    notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 20) : [],
+    notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 40) : [],
   };
 }
 
