@@ -458,8 +458,77 @@ export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
   return second.rooms || second.walls > first.walls ? second : first;
 }
 
-function guessFromCanvas(canvas: HTMLCanvasElement) {
+function occupancy(map: InkMap) {
+  const rows = new Float64Array(map.h);
+  const cols = new Float64Array(map.w);
+  for (let y = 0; y < map.h; y += 1) {
+    for (let x = 0; x < map.w; x += 1) {
+      if (!map.O[y * map.w + x]) continue;
+      rows[y] += 1;
+      cols[x] += 1;
+    }
+  }
+  return { rows, cols };
+}
+
+function trimBand(counts: Float64Array, start: number, end: number, minInk: number, fromEnd: boolean) {
+  const quiet = minInk * 0.45;
+  const step = fromEnd ? -1 : 1;
+  let cursor = fromEnd ? end : start;
+  const past = (index: number) => (fromEnd ? index > start : index < end);
+  while (past(cursor) && counts[cursor] < quiet) cursor += step;
+  const bandEdge = cursor;
+  while (past(cursor) && counts[cursor] >= quiet) cursor += step;
+  const band = Math.abs(bandEdge - cursor);
+  let gap = 0;
+  while (past(cursor) && counts[cursor] < quiet) {
+    gap += 1;
+    cursor += step;
+  }
+  const body = fromEnd ? cursor - start : end - cursor;
+  if (gap >= 5 && band > 0 && band <= Math.max(18, body * 0.16) && band < (end - start) * 0.14) return cursor;
+  return fromEnd ? end : start;
+}
+
+function inkCrop(map: InkMap): [number, number, number, number] | null {
+  const { rows, cols } = occupancy(map);
+  const rowMin = Math.max(5, map.w * 0.018);
+  const colMin = Math.max(5, map.h * 0.018);
+  let top = 0;
+  let bottom = map.h - 1;
+  let left = 0;
+  let right = map.w - 1;
+  while (top < map.h && rows[top] < rowMin) top += 1;
+  while (bottom > top && rows[bottom] < rowMin) bottom -= 1;
+  while (left < map.w && cols[left] < colMin) left += 1;
+  while (right > left && cols[right] < colMin) right -= 1;
+  if (right - left < 20 || bottom - top < 20) return null;
+  top = Math.max(0, trimBand(rows, top, bottom, rowMin, false) - 2);
+  left = Math.max(0, left - 2);
+  bottom = Math.min(map.h - 1, trimBand(rows, top, bottom, rowMin, true) + 2);
+  right = Math.min(map.w - 1, right + 2);
+  if (right - left < 20 || bottom - top < 20) return null;
+  return [left, top, right - left + 1, bottom - top + 1];
+}
+
+function coversPlate(box: [number, number, number, number], plate: [number, number, number, number] | null, imageW: number, imageH: number) {
+  const area = box[2] * box[3];
+  if (area < imageW * imageH * 0.12) return false;
+  if (!plate) return area > imageW * imageH * 0.18;
+  return box[2] >= plate[2] * 0.62 && box[3] >= plate[3] * 0.62 && area >= plate[2] * plate[3] * 0.45;
+}
+
+function padCrop(box: [number, number, number, number], width: number, height: number): [number, number, number, number] {
+  const padX = Math.max(2, box[2] * 0.008);
+  const padY = Math.max(2, box[3] * 0.008);
+  const x = Math.max(0, box[0] - padX);
+  const y = Math.max(0, box[1] - padY);
+  return [x, y, Math.min(width - x, box[2] + padX * 2), Math.min(height - y, box[3] + padY * 2)];
+}
+
+export function guessCropFromCanvas(canvas: HTMLCanvasElement) {
   const ink = inkMap(canvas);
+  const plate = inkCrop(ink);
   const span = Math.max(ink.w, ink.h);
   const unit = span / 2400;
   const join = span * 0.012;
@@ -468,12 +537,11 @@ function guessFromCanvas(canvas: HTMLCanvasElement) {
   const thin = Math.max(3.2, 4.5 * unit);
   const pick = (horiz: WallStroke[], vert: WallStroke[]) => {
     let best: [number, number, number, number] | null = null;
-    let bestLength = 0;
+    let bestArea = 0;
     for (const group of groups(horiz, vert, 16 * unit, 95 * unit)) {
-      const length = group.reduce((sum, stroke) => sum + stroke.b - stroke.a, 0);
       const wallsH = group.filter((stroke) => stroke.h);
       const wallsV = group.filter((stroke) => !stroke.h);
-      if (length <= bestLength || wallsH.length < 2 || wallsV.length < 2) continue;
+      if (wallsH.length < 2 || wallsV.length < 2) continue;
       const edge = (list: typeof wallsH, sign: number) => {
         const wall = list.reduce((current, stroke) => (sign * stroke.c < sign * current.c ? stroke : current));
         return wall.c - (sign * wall.t) / 2;
@@ -482,16 +550,41 @@ function guessFromCanvas(canvas: HTMLCanvasElement) {
       const x1 = edge(wallsV, -1);
       const y0 = edge(wallsH, 1);
       const y1 = edge(wallsH, -1);
-      if ((x1 - x0) * (y1 - y0) > ink.w * ink.h * 0.08) {
-        bestLength = length;
-        best = [x0, y0, x1 - x0, y1 - y0];
-      }
+      const box: [number, number, number, number] = [x0, y0, x1 - x0, y1 - y0];
+      const area = box[2] * box[3];
+      if (area <= bestArea || !coversPlate(box, plate, ink.w, ink.h)) continue;
+      bestArea = area;
+      best = box;
     }
     return best;
   };
   const horizWalls = wallsFrom(horizontal, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
   const vertWalls = wallsFrom(vertical, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
-  return pick(horizWalls.W, vertWalls.W) || pick(mergeW(horizWalls.T, join, 2), mergeW(vertWalls.T, join, 2));
+  const walls = pick(horizWalls.W, vertWalls.W) || pick(mergeW(horizWalls.T, join, 2), mergeW(vertWalls.T, join, 2));
+  const chosen = walls || tightenToLongWalls(plate, horizWalls, vertWalls) || plate;
+  return chosen ? padCrop(chosen, ink.w, ink.h) : null;
+}
+
+function tightenToLongWalls(
+  plate: [number, number, number, number] | null,
+  horiz: { W: WallStroke[]; T: WallStroke[] },
+  vert: { W: WallStroke[]; T: WallStroke[] },
+) {
+  if (!plate) return null;
+  const [x, y, w, h] = plate;
+  const inside = (stroke: WallStroke, horizontal: boolean) =>
+    horizontal
+      ? stroke.c >= y - 4 && stroke.c <= y + h + 4 && stroke.b - stroke.a >= w * 0.55
+      : stroke.c >= x - 4 && stroke.c <= x + w + 4 && stroke.b - stroke.a >= h * 0.55;
+  const horizontals = [...horiz.W, ...horiz.T].filter((stroke) => inside(stroke, true));
+  const verticals = [...vert.W, ...vert.T].filter((stroke) => inside(stroke, false));
+  if (horizontals.length < 2 || verticals.length < 2) return plate;
+  const top = Math.min(...horizontals.map((stroke) => stroke.c - stroke.t / 2));
+  const bottom = Math.max(...horizontals.map((stroke) => stroke.c + stroke.t / 2));
+  const left = Math.min(...verticals.map((stroke) => stroke.c - stroke.t / 2));
+  const right = Math.max(...verticals.map((stroke) => stroke.c + stroke.t / 2));
+  if (right - left < w * 0.62 || bottom - top < h * 0.62) return plate;
+  return [left, top, right - left, bottom - top] as [number, number, number, number];
 }
 
 export async function guessFloorCrop(src: string, width: number, height: number) {
@@ -501,7 +594,7 @@ export async function guessFloorCrop(src: string, width: number, height: number)
     await image.decode();
     const canvas = blank(width, height);
     canvas.getContext("2d")!.drawImage(image, 0, 0, width, height);
-    return guessFromCanvas(canvas) ?? (await inkBounds(src, width, height));
+    return guessCropFromCanvas(canvas) ?? (await inkBounds(src, width, height));
   } catch {
     return inkBounds(src, width, height);
   }
@@ -534,7 +627,8 @@ export async function inkBounds(src: string, width: number, height: number) {
     }
   }
   if (right - left > 20 && bottom - top > 20) {
-    return [left / scale, top / scale, (right - left) / scale, (bottom - top) / scale] as const;
+    const box: [number, number, number, number] = [left / scale, top / scale, (right - left) / scale, (bottom - top) / scale];
+    return padCrop(box, width, height);
   }
   return [width * 0.08, height * 0.08, width * 0.84, height * 0.84] as const;
 }

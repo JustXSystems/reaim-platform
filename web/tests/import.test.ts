@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { canvasFromImage } from "./canvasEnv";
+import { guessCropFromCanvas } from "../src/studio/tracePlan";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+async function cropOf(file: string) {
+  const canvas = await canvasFromImage(join(root, file));
+  const crop = guessCropFromCanvas(canvas);
+  assert.ok(crop, `${file} produced no crop`);
+  return { canvas, crop, depthRatio: crop[3] / crop[2] };
+}
+
+describe("import crop", () => {
+  test("Reliance scan locks onto the floor plate instead of a caption-stretched strip", async () => {
+    const { crop, depthRatio } = await cropOf("public/samples/architect/reliance-typical.png");
+    const depth = 17.02 * depthRatio;
+    assert.ok(crop[2] > 280, `Reliance crop width ${crop[2]} is still a partial wall group`);
+    assert.ok(Math.abs(depth - 25.86) < 1.2, `Reliance depth ${depth.toFixed(2)} m`);
+  });
+
+  test("Chrysler scan keeps the whole first-floor plate", async () => {
+    const { canvas, crop, depthRatio } = await cropOf("public/samples/architect/chrysler-first.png");
+    assert.ok(crop[2] > canvas.width * 0.7, `Chrysler crop width ${crop[2]}`);
+    assert.ok(crop[3] > canvas.height * 0.7, `Chrysler crop height ${crop[3]}`);
+    const depth = 61.21 * depthRatio;
+    assert.ok(Math.abs(depth - 58.04) < 4.5, `Chrysler depth ${depth.toFixed(2)} m`);
+  });
+
+  test("CAD sheets crop to the outer floor wall", async () => {
+    const compact = await cropOf("public/samples/cad/cad-compact-suite.png");
+    assert.ok(Math.abs(12 * compact.depthRatio - 8) < 0.2, `compact depth ${12 * compact.depthRatio}`);
+    const wide = await cropOf("public/samples/cad/cad-wide-plate.png");
+    assert.ok(Math.abs(32 * wide.depthRatio - 16) < 0.3, `wide depth ${32 * wide.depthRatio}`);
+    const shell = await cropOf("public/samples/cad/cad-core-shell.png");
+    assert.ok(Math.abs(36 * shell.depthRatio - 24) < 0.3, `core-shell depth ${36 * shell.depthRatio}`);
+  });
+});
