@@ -81,6 +81,7 @@ export function StudioApp({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const planRef = useRef<PlanCanvasHandle>(null);
   const hydrated = useRef(false);
+  const hashReady = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -120,6 +121,9 @@ export function StudioApp({
     const restore = async () => {
       const savedTheme = window.localStorage.getItem("reaim-theme");
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
+      const hashed = window.location.hash.slice(1) as ViewId;
+      if (apiViews.includes(hashed)) setView(hashed);
+      hashReady.current = true;
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
       if (project?.id) {
@@ -137,7 +141,18 @@ export function StudioApp({
       }
     };
     restore().catch(() => undefined);
+    const onHash = () => {
+      const hashed = window.location.hash.slice(1) as ViewId;
+      if (apiViews.includes(hashed)) setView(hashed);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, [initialDocument, initialUnderlay, project]);
+
+  useEffect(() => {
+    if (!hashReady.current) return;
+    if (window.location.hash.slice(1) !== view) window.history.replaceState(null, "", `#${view}`);
+  }, [view]);
 
   useEffect(() => {
     if (!toast) return;
