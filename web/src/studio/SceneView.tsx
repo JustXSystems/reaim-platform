@@ -188,6 +188,12 @@ export function SceneView({
     let theta = 0.7;
     let phi = mode === "render" ? 0.18 : 0.85;
     let radius = mode === "render" ? 8 : Math.max(doc.W, doc.D) * 1.3;
+    const pointers = new Map<number, [number, number]>();
+    let pinch = 0;
+    const zoomBy = (factor: number) => {
+      radius = Math.min(90, Math.max(mode === "render" ? 2 : 8, radius * factor));
+      place();
+    };
     const roomKind = { rec: "reception", meet: "meeting", cabin: "cabin", pantry: "pantry", lounge: "lounge" } as const;
     const place = () => {
       if (preset === "air") {
@@ -208,11 +214,26 @@ export function SceneView({
     };
     place();
     const down = (event: PointerEvent) => {
+      pointers.set(event.pointerId, [event.clientX, event.clientY]);
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        dragging = false;
+        return;
+      }
       dragging = true;
       lastX = event.clientX;
       lastY = event.clientY;
     };
     const move = (event: PointerEvent) => {
+      if (pointers.has(event.pointerId)) pointers.set(event.pointerId, [event.clientX, event.clientY]);
+      if (pointers.size === 2 && pinch) {
+        const [a, b] = [...pointers.values()];
+        const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (length) zoomBy(pinch / length);
+        pinch = length;
+        return;
+      }
       if (!dragging) return;
       theta -= (event.clientX - lastX) * 0.006;
       if (preset === "air") phi = Math.min(1.4, Math.max(0.15, phi - (event.clientY - lastY) * 0.005));
@@ -220,17 +241,19 @@ export function SceneView({
       lastY = event.clientY;
       place();
     };
-    const up = () => {
+    const up = (event: PointerEvent) => {
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) pinch = 0;
       dragging = false;
     };
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      radius = Math.min(90, Math.max(mode === "render" ? 2 : 8, radius * Math.exp(event.deltaY * 0.0015)));
-      place();
+      zoomBy(Math.exp(event.deltaY * 0.0015));
     };
     renderer.domElement.addEventListener("pointerdown", down);
     renderer.domElement.addEventListener("pointermove", move);
     renderer.domElement.addEventListener("pointerup", up);
+    renderer.domElement.addEventListener("pointercancel", up);
     renderer.domElement.addEventListener("wheel", wheel, { passive: false });
 
     return () => {
