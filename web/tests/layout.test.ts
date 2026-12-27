@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { isRoom } from "../src/studio/catalog";
 import { hit, inside, rect } from "../src/studio/geometry";
 import { analyzeFloor, generateOptions, generateOptionsFromPlan, hasPlanGeometry } from "../src/studio/layout";
+import { architectProgram } from "../src/studio/program";
 import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
@@ -206,6 +207,25 @@ describe("layout engine across floor sizes", () => {
     if (occupancy(options.B) < 48) fail(label, "Balanced leftover floor stayed sparse", `${occupancy(options.B).toFixed(1)}% occupied`);
     if (occupancy(options.C) < 46) fail(label, "Premium leftover floor stayed sparse", `${occupancy(options.C).toFixed(1)}% occupied`);
     if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
+  });
+
+  test("architect programs differ by strategy before rooms are drawn", () => {
+    const floor = { W: 32, D: 16, area: 512 };
+    const brief32 = brief(32, 16, 40);
+    const efficient = architectProgram(brief32, floor, "A");
+    const balanced = architectProgram(brief32, floor, "B");
+    const premium = architectProgram(brief32, floor, "C");
+    if (!(efficient.density < balanced.density && balanced.density < premium.density)) {
+      fail("32 × 16 m program", "density did not follow Efficient, Balanced, Premium");
+    }
+    if (!(efficient.seats > premium.seats)) fail("32 × 16 m program", "Efficient did not plan more seats than Premium");
+    if (premium.meetings.length < balanced.meetings.length) fail("32 × 16 m program", "Premium meeting mix was thinner than Balanced");
+    const large = architectProgram(brief(48, 32, 40), { W: 48, D: 32, area: 1536 }, "B");
+    if (!large.wc || !large.store || !large.it) fail("48 × 32 m program", "large floor missed occupancy support rooms");
+    const generated = generateOptions(brief32, 1);
+    if (!generated.A.notes.some((note) => note.includes("Programmed") && note.includes("m² per person"))) {
+      fail("32 × 16 m option A", "architect program note was missing");
+    }
   });
 
   test("23.47 × 14.20 m floor keeps centimetre size and rooms inside the plate", () => {
