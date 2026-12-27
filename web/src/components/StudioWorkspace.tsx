@@ -2,7 +2,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { studioFloorFromArea, studioQuery, type Project } from "@/lib/api";
 
 export function StudioWorkspace({ project }: { project?: Project }) {
-  const iframeSrc = project ? `/studio.html?${studioQuery(project)}` : "/studio.html";
+  const iframeSrc = project ? `/layout-studio.html?${studioQuery(project)}` : "/layout-studio.html";
   const floor = project ? studioFloorFromArea(project.area_sqft) : null;
 
   return (

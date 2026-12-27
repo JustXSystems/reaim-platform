@@ -15,7 +15,7 @@ Browser  →  Next.js web (:3005)
 | Layer | Choice | Role |
 | --- | --- | --- |
 | Web | Next.js, React, TypeScript, Tailwind | Dashboard and studio shell |
-| Current studio | `prototype/design-studio.html` | Working Layout Studio prototype served at `/studio.html` |
+| Current studio | `prototype/design-studio.html` | Working Layout Studio prototype served at `/layout-studio.html` |
 | Planned 2D/3D | Konva.js, Three.js | Production editor once the prototype is migrated |
 | API | FastAPI, Pydantic | Projects, health, later layout jobs |
 | Data | PostgreSQL | Project record and future revisions |

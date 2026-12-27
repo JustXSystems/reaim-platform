@@ -9,7 +9,7 @@ const studioCandidates = [
 export async function GET() {
   for (const file of studioCandidates) {
     try {
-      const html = await readFile(file, "utf8");
+      const html = await readFile(/* turbopackIgnore: true */ file, "utf8");
       return new Response(html, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
