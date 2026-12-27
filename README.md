@@ -38,6 +38,8 @@ npm run dev --prefix web -- --port 3005
 - Studio prototype: http://localhost:3005/studio
 - API health: http://127.0.0.1:8000/health
 
+GitHub Actions runs API tests, web lint, TypeScript checks, and the Next.js build on pull requests and `main`.
+
 ## Layout
 
 ```
