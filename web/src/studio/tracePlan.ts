@@ -1,0 +1,505 @@
+import { clamp } from "./catalog";
+import { nextEntityId } from "./ids";
+import type { DoorSide, Entity, Underlay } from "./types";
+
+type InkMap = { w: number; h: number; O: Uint8Array };
+type RawStroke = { a: number; b: number; la: number; lb: number; c0: number; c1: number; u?: number };
+type WallStroke = { a: number; b: number; c: number; t: number; h?: number; B?: number };
+type Opening = { h: number; c: number; a: number; b: number };
+
+function blank(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function inkMap(canvas: HTMLCanvasElement): InkMap {
+  const w = canvas.width;
+  const h = canvas.height;
+  const data = canvas.getContext("2d")!.getImageData(0, 0, w, h).data;
+  const L = new Uint8Array(w * h);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < w * h; i += 1) {
+    L[i] = ((data[i * 4] * 3 + data[i * 4 + 1] * 6 + data[i * 4 + 2]) / 10) | 0;
+    hist[L[i]] += 1;
+  }
+  let seen = 0;
+  let median = 0;
+  while ((seen += hist[median]) < (w * h) / 2) median += 1;
+  if (median < 128) {
+    for (let i = 0; i < w * h; i += 1) L[i] = 255 - L[i];
+  }
+  const z = 64;
+  const O = new Uint8Array(w * h);
+  for (let by = 0; by < h; by += z) {
+    for (let bx = 0; bx < w; bx += z) {
+      const H = new Uint32Array(256);
+      const x1 = Math.min(w, bx + z);
+      const y1 = Math.min(h, by + z);
+      for (let y = by; y < y1; y += 1) {
+        for (let x = bx; x < x1; x += 1) H[L[y * w + x]] += 1;
+      }
+      let n = (x1 - bx) * (y1 - by) * 0.2;
+      let bg = 255;
+      while (bg > 0 && (n -= H[bg]) > 0) bg -= 1;
+      bg = Math.max(bg, median < 128 ? 150 : 120);
+      const threshold = bg - Math.max(38, bg * 0.24);
+      for (let y = by; y < y1; y += 1) {
+        for (let x = bx; x < x1; x += 1) {
+          if (L[y * w + x] < threshold) O[y * w + x] = 1;
+        }
+      }
+    }
+  }
+  return { w, h, O };
+}
+
+function strokes(map: InkMap, vertical: boolean, min: number, maxT: number) {
+  const N = vertical ? map.w : map.h;
+  const M2 = vertical ? map.h : map.w;
+  const at = vertical ? (c: number, p: number) => map.O[p * map.w + c] : (c: number, p: number) => map.O[c * map.w + p];
+  const done: RawStroke[] = [];
+  let active: RawStroke[] = [];
+  for (let c = 0; c <= N; c += 1) {
+    const runs: Array<[number, number] & { u?: number }> = [];
+    if (c < N) {
+      let start = -1;
+      let last = -9;
+      for (let p = 0; p <= M2; p += 1) {
+        if (p < M2 && at(c, p)) {
+          if (start < 0) start = p;
+          last = p;
+        } else if (start >= 0 && (p - last > 2 || p === M2)) {
+          if (last - start + 1 >= min) runs.push([start, last + 1]);
+          start = -1;
+        }
+      }
+    }
+    const next: RawStroke[] = [];
+    for (const stroke of active) {
+      let hit: (typeof runs)[number] | null = null;
+      for (const run of runs) {
+        if (!run.u && Math.min(run[1], stroke.lb) - Math.max(run[0], stroke.la) > 0.7 * Math.max(run[1] - run[0], stroke.lb - stroke.la)) {
+          hit = run;
+          break;
+        }
+      }
+      if (hit) {
+        hit.u = 1;
+        stroke.la = hit[0];
+        stroke.lb = hit[1];
+        stroke.a = Math.min(stroke.a, stroke.la);
+        stroke.b = Math.max(stroke.b, stroke.lb);
+        stroke.c1 = c + 1;
+        next.push(stroke);
+      } else {
+        done.push(stroke);
+      }
+    }
+    for (const run of runs) {
+      if (!run.u) next.push({ a: run[0], b: run[1], la: run[0], lb: run[1], c0: c, c1: c + 1 });
+    }
+    active = next;
+  }
+  return done.filter((stroke) => stroke.c1 - stroke.c0 <= maxT);
+}
+
+function mergeW(list: WallStroke[], join: number, near: number) {
+  const walls = list.map((item) => ({ ...item }));
+  for (let again = true; again; ) {
+    again = false;
+    walls.sort((left, right) => left.a - right.a);
+    for (let i = 0; i < walls.length; i += 1) {
+      for (let j = i + 1; j < walls.length; j += 1) {
+        const left = walls[i];
+        const right = walls[j];
+        if (Math.abs(left.c - right.c) <= near && right.a <= left.b + join && left.a <= right.b + join) {
+          const lp = left.b - left.a;
+          const lq = right.b - right.a;
+          left.c = (left.c * lp + right.c * lq) / (lp + lq);
+          left.t = Math.max(left.t, right.t);
+          left.a = Math.min(left.a, right.a);
+          left.b = Math.max(left.b, right.b);
+          walls.splice(j, 1);
+          j -= 1;
+          again = true;
+        }
+      }
+    }
+  }
+  return walls;
+}
+
+function wallsFrom(source: RawStroke[], thin: number, gapMin: number, gapMax: number, join: number) {
+  const thick: WallStroke[] = [];
+  const thinStrokes: WallStroke[] = [];
+  for (const stroke of source) {
+    const t = stroke.c1 - stroke.c0;
+    (t > thin ? thick : thinStrokes).push({ a: stroke.a, b: stroke.b, c: (stroke.c0 + stroke.c1) / 2, t });
+  }
+  thinStrokes.sort((left, right) => left.c - right.c);
+  for (let i = 0; i < thinStrokes.length; i += 1) {
+    for (let j = i + 1; j < thinStrokes.length && thinStrokes[j].c - thinStrokes[i].c <= gapMax; j += 1) {
+      const left = thinStrokes[i];
+      const right = thinStrokes[j];
+      const gap = right.c - left.c;
+      const a = Math.max(left.a, right.a);
+      const b = Math.min(left.b, right.b);
+      if (gap >= gapMin && b - a > 0.7 * Math.min(left.b - left.a, right.b - right.a)) {
+        thick.push({ a, b, c: (left.c + right.c) / 2, t: gap });
+      }
+    }
+  }
+  return { W: mergeW(thick, join, gapMax * 0.6), T: thinStrokes };
+}
+
+function groups(horizontal: WallStroke[], vertical: WallStroke[], tol: number, gap: number) {
+  const items = [...horizontal.map((item) => ({ ...item, h: 1 })), ...vertical.map((item) => ({ ...item, h: 0 }))];
+  const parent = items.map((_, index) => index);
+  const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      const left = items[i];
+      const right = items[j];
+      const ok =
+        left.h !== right.h
+          ? left.c > right.a - tol && left.c < right.b + tol && right.c > left.a - tol && right.c < left.b + tol
+          : Math.abs(left.c - right.c) < tol * 0.7 && Math.max(left.a, right.a) - Math.min(left.b, right.b) < gap;
+      if (ok) parent[find(i)] = find(j);
+    }
+  }
+  const grouped: Record<number, typeof items> = {};
+  items.forEach((item, index) => {
+    (grouped[find(index)] ??= []).push(item);
+  });
+  return Object.values(grouped);
+}
+
+function metres(list: RawStroke[] | WallStroke[], scale: number): WallStroke[] {
+  return list.map((item) => ({
+    a: item.a / scale,
+    b: item.b / scale,
+    c: "c" in item ? item.c / scale : ((item.c0 + item.c1) / 2) / scale,
+    t: "t" in item ? item.t / scale : (item.c1 - item.c0) / scale,
+  }));
+}
+
+function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean) {
+  const scale = canvas.width / W;
+  const ink = inkMap(canvas);
+  const run = (vertical: boolean) => strokes(ink, Boolean(vertical), Math.max(12, 0.4 * scale), 0.55 * scale);
+  const thin = Math.max(3.2, 0.075 * scale);
+  const edge = (stroke: WallStroke, N: number) => stroke.c > 0.38 && stroke.c < N - 0.38;
+  const h0 = wallsFrom(run(false), thin, Math.max(2.5, 0.045 * scale), 0.36 * scale, 0.3 * scale);
+  const v0 = wallsFrom(run(true), thin, Math.max(2.5, 0.045 * scale), 0.36 * scale, 0.3 * scale);
+
+  const link = (horizontal: WallStroke[], vertical: WallStroke[]) => {
+    horizontal = horizontal.filter((stroke) => edge(stroke, D)).map((stroke) => ({ ...stroke, h: 1 }));
+    vertical = vertical.filter((stroke) => edge(stroke, W)).map((stroke) => ({ ...stroke, h: 0 }));
+    const borderH: WallStroke[] = [
+      { a: 0, b: W, c: 0, t: 0, B: 1, h: 1 },
+      { a: 0, b: W, c: D, t: 0, B: 1, h: 1 },
+    ];
+    const borderV: WallStroke[] = [
+      { a: 0, b: D, c: 0, t: 0, B: 1, h: 0 },
+      { a: 0, b: D, c: W, t: 0, B: 1, h: 0 },
+    ];
+    let keep: WallStroke[] = [];
+    for (const group of groups([...horizontal, ...borderH], [...vertical, ...borderV], 0.32, 1.7)) {
+      const real = group.filter((stroke) => !stroke.B);
+      if (!real.length) continue;
+      const xs = real.flatMap((stroke) => (stroke.h ? [stroke.a, stroke.b] : [stroke.c]));
+      const ys = real.flatMap((stroke) => (stroke.h ? [stroke.c] : [stroke.a, stroke.b]));
+      if (real.length < group.length || (real.length > 3 && Math.max(...xs) - Math.min(...xs) > 1.8 && Math.max(...ys) - Math.min(...ys) > 1.8)) {
+        keep.push(...real);
+      }
+    }
+    for (let pass = 0; pass < 3; pass += 1) {
+      keep = keep.filter((stroke) => {
+        if (stroke.b - stroke.a >= 1.1) return true;
+        const connected = (position: number) =>
+          (stroke.h ? position < 0.35 || position > W - 0.35 : position < 0.35 || position > D - 0.35) ||
+          keep.some((other) => other !== stroke && other.h !== stroke.h && Math.abs(other.c - position) < 0.32 && stroke.c > other.a - 0.32 && stroke.c < other.b + 0.32);
+        const stacked = keep.some(
+          (other) => other !== stroke && other.h === stroke.h && Math.abs(other.c - stroke.c) < 0.2 && Math.max(other.a, stroke.a) - Math.min(other.b, stroke.b) < 1.7,
+        );
+        return (connected(stroke.a) && connected(stroke.b)) || (stacked && (connected(stroke.a) || connected(stroke.b)));
+      });
+    }
+    return keep;
+  };
+
+  let walls = link(metres(h0.W, scale), metres(v0.W, scale));
+  const length = (list: WallStroke[]) => list.reduce((sum, stroke) => sum + stroke.b - stroke.a, 0);
+  if (single || length(walls) < 0.12 * (W + D)) {
+    const one = (list: WallStroke[]) => mergeW(metres(list, scale).filter((stroke) => stroke.b - stroke.a > 0.6), 0.3, 0.12);
+    const fallback = link(one(h0.T), one(v0.T));
+    if (single || length(fallback) > length(walls)) walls = fallback;
+  }
+
+  for (const stroke of walls) {
+    const limit = stroke.h ? W : D;
+    const candidates = [0, limit, ...walls.filter((other) => other.h !== stroke.h && stroke.c > other.a - 0.35 && stroke.c < other.b + 0.35).map((other) => other.c)];
+    for (const end of ["a", "b"] as const) {
+      const nearest = candidates.reduce((best, value) => (Math.abs(value - stroke[end]) < Math.abs(best - stroke[end]) ? value : best));
+      if (Math.abs(nearest - stroke[end]) < 0.36) stroke[end] = nearest;
+    }
+  }
+  walls = walls.filter((stroke) => stroke.b - stroke.a > 0.3);
+
+  const openings: Opening[] = [];
+  for (const stroke of walls) {
+    for (const [end, sign] of [
+      ["a", -1],
+      ["b", 1],
+    ] as const) {
+      const position = stroke[end];
+      let best = 1.75;
+      let found: number | null = null;
+      for (const other of walls) {
+        if (other === stroke) continue;
+        const target =
+          other.h === stroke.h
+            ? Math.abs(other.c - stroke.c) < 0.22
+              ? sign > 0
+                ? other.a
+                : other.b
+              : null
+            : stroke.c > other.a - 0.3 && stroke.c < other.b + 0.3
+              ? other.c
+              : null;
+        if (target == null) continue;
+        const gap = sign * (target - position);
+        if (gap > 0.01 && gap < best) {
+          best = gap;
+          found = target;
+        }
+      }
+      const limit = stroke.h ? W : D;
+      const edgeGap = sign > 0 ? limit - position : position;
+      if (edgeGap > 0.01 && edgeGap < best) {
+        best = edgeGap;
+        found = sign > 0 ? limit : 0;
+      }
+      if (found != null && best > 0.4) openings.push({ h: stroke.h ?? 0, c: stroke.c, a: Math.min(position, found), b: Math.max(position, found) });
+    }
+  }
+
+  const grid = 0.1;
+  const nx = Math.ceil(W / grid);
+  const ny = Math.ceil(D / grid);
+  const cells = new Int32Array(nx * ny);
+  for (const stroke of [...walls, ...openings]) {
+    const start = Math.max(0, Math.floor(stroke.a / grid));
+    const stop = Math.min(stroke.h ? nx : ny, Math.ceil(stroke.b / grid) + 1);
+    const index = clamp(Math.floor(stroke.c / grid), 0, (stroke.h ? ny : nx) - 1);
+    for (let i = start; i < stop; i += 1) cells[stroke.h ? index * nx + i : i * nx + index] = -1;
+  }
+
+  const regions: Array<{ id: number; n: number; x0: number; x1: number; y0: number; y1: number }> = [];
+  for (let start = 0; start < cells.length; start += 1) {
+    if (cells[start]) continue;
+    const id = regions.length + 1;
+    const queue = [start];
+    cells[start] = id;
+    let x0 = nx;
+    let x1 = 0;
+    let y0 = ny;
+    let y1 = 0;
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const cell = queue[cursor];
+      const x = cell % nx;
+      const y = (cell - x) / nx;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x + 1);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y + 1);
+      if (x && !cells[cell - 1]) {
+        cells[cell - 1] = id;
+        queue.push(cell - 1);
+      }
+      if (x < nx - 1 && !cells[cell + 1]) {
+        cells[cell + 1] = id;
+        queue.push(cell + 1);
+      }
+      if (y && !cells[cell - nx]) {
+        cells[cell - nx] = id;
+        queue.push(cell - nx);
+      }
+      if (y < ny - 1 && !cells[cell + nx]) {
+        cells[cell + nx] = id;
+        queue.push(cell + nx);
+      }
+    }
+    regions.push({ id, n: queue.length, x0, x1, y0, y1 });
+  }
+
+  const largest = regions.reduce((best, region) => (region.n > best.n ? region : best), { n: 0, id: 0, x0: 0, x1: 0, y0: 0, y1: 0 });
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const entities: Entity[] = [];
+  const edges: Array<[number, number, number, number]> = [];
+
+  for (const region of regions.sort((left, right) => left.y0 - right.y0 || left.x0 - right.x0)) {
+    const boxW = region.x1 - region.x0;
+    const boxH = region.y1 - region.y0;
+    const area = region.n * grid * grid;
+    if (area < 1.2 || area > W * D * 0.42 || boxW * grid < 0.8 || boxH * grid < 0.8 || region.n < 0.84 * boxW * boxH) continue;
+    const snap = (value: number, horizontal: number, a: number, b: number, limit: number) => {
+      let nearest = value;
+      let best = 0.4;
+      for (const wall of [{ c: 0, a: 0, b: 1e9 }, { c: limit, a: 0, b: 1e9 }, ...walls.filter((item) => item.h === horizontal)]) {
+        if (Math.abs(wall.c - value) < best && Math.min(wall.b, b) - Math.max(wall.a, a) > 0.15 * (b - a)) {
+          best = Math.abs(wall.c - value);
+          nearest = wall.c;
+        }
+      }
+      return round2(nearest);
+    };
+    const X0 = region.x0 * grid;
+    const X1 = region.x1 * grid;
+    const Y0 = region.y0 * grid;
+    const Y1 = region.y1 * grid;
+    const x = snap(X0, 0, Y0, Y1, W);
+    const x2 = snap(X1, 0, Y0, Y1, W);
+    const y = snap(Y0, 1, X0, X1, D);
+    const y2 = snap(Y1, 1, X0, X1, D);
+    if (x2 - x < 0.8 || y2 - y < 0.8) continue;
+    const sides: Record<DoorSide, [number, number, number, number]> = {
+      n: [1, y, x, x2],
+      s: [1, y2, x, x2],
+      w: [0, x, y, y2],
+      e: [0, x2, y, y2],
+    };
+    const outside = (side: keyof typeof sides) => sides[side][1] < 0.05 || sides[side][1] > (sides[side][0] ? D : W) - 0.05;
+    let door: DoorSide | null = null;
+    let dp = 0.8;
+    let best = 9;
+    for (const side of Object.keys(sides) as DoorSide[]) {
+      const [h, c, a, b] = sides[side];
+      if (outside(side)) continue;
+      for (const opening of openings) {
+        if (opening.h === h && Math.abs(opening.c - c) < 0.25 && (opening.a + opening.b) / 2 > a && (opening.a + opening.b) / 2 < b) {
+          const score = Math.abs(opening.b - opening.a - 0.9);
+          if (score < best) {
+            best = score;
+            door = side;
+            dp = ((opening.a + opening.b) / 2 - a) / (b - a);
+          }
+        }
+      }
+    }
+    if (!door) {
+      const inner = (Object.keys(sides) as DoorSide[]).filter((side) => !outside(side));
+      const facesOpen = (side: DoorSide) => {
+        const [h, c, a, b] = sides[side];
+        const mid = (a + b) / 2;
+        const offset = c + (side === "n" || side === "w" ? -0.45 : 0.45);
+        const X = Math.floor((h ? mid : offset) / grid);
+        const Y = Math.floor((h ? offset : mid) / grid);
+        return cells[Y * nx + X] === largest.id;
+      };
+      door = inner.find(facesOpen) || inner[0] || "s";
+    }
+    const span = door === "n" || door === "s" ? x2 - x : y2 - y;
+    dp = span > 1.1 ? clamp(dp, 0.5 / span, 1 - 0.5 / span) : 0.5;
+    for (const side of Object.keys(sides) as DoorSide[]) edges.push(sides[side]);
+    entities.push({
+      id: nextEntityId(),
+      k: "other",
+      x: (x + x2) / 2,
+      y: (y + y2) / 2,
+      r: 0,
+      w: round2(x2 - x),
+      d: round2(y2 - y),
+      door,
+      dp: Math.round(dp * 1000) / 1000,
+      wall: "solid",
+      name: `Room ${entities.filter((item) => item.k === "other").length + 1}`,
+    });
+  }
+
+  const rooms = entities.length;
+  let wallsAdded = 0;
+  for (const stroke of walls) {
+    let parts: Array<[number, number]> = [[stroke.a, stroke.b]];
+    for (const [h, c, a, b] of edges) {
+      if (Boolean(h) !== Boolean(stroke.h) || Math.abs(c - stroke.c) >= 0.25) continue;
+      parts = parts.flatMap(([p, q]): Array<[number, number]> =>
+        b <= p || a >= q
+          ? [[p, q]]
+          : ([[p, Math.min(q, a)], [Math.max(p, b), q]] as Array<[number, number]>).filter((item) => item[1] - item[0] > 0.01),
+      );
+    }
+    for (const [start, stop] of parts) {
+      if (stop - start <= 0.35) continue;
+      wallsAdded += 1;
+      entities.push({
+        id: nextEntityId(),
+        k: "psolid",
+        x: round2(stroke.h ? (start + stop) / 2 : stroke.c),
+        y: round2(stroke.h ? stroke.c : (start + stop) / 2),
+        r: stroke.h ? 0 : 1,
+        len: round2(stop - start),
+      });
+    }
+  }
+
+  return { entities, rooms, walls: wallsAdded };
+}
+
+export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
+  const first = trace1(canvas, W, D, false);
+  if (first.rooms) return first;
+  const second = trace1(canvas, W, D, true);
+  return second.rooms || second.walls > first.walls ? second : first;
+}
+
+export async function inkBounds(src: string, width: number, height: number) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  const scale = Math.min(1, 360 / Math.max(width, height));
+  const canvas = blank(width * scale, height * scale);
+  const context = canvas.getContext("2d")!;
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const light = (index: number) => (data[index * 4] + data[index * 4 + 1] + data[index * 4 + 2]) / 3;
+  const background =
+    (light(canvas.width + 1) + light(2 * canvas.width - 2) + light((canvas.height - 2) * canvas.width + 1) + light((canvas.height - 1) * canvas.width - 2)) / 4;
+  let left = canvas.width;
+  let top = canvas.height;
+  let right = 0;
+  let bottom = 0;
+  for (let y = 1; y < canvas.height - 1; y += 1) {
+    for (let x = 1; x < canvas.width - 1; x += 1) {
+      if (Math.abs(light(y * canvas.width + x) - background) > 45) {
+        left = Math.min(left, x);
+        right = Math.max(right, x + 1);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y + 1);
+      }
+    }
+  }
+  if (right - left > 20 && bottom - top > 20) {
+    return [left / scale, top / scale, (right - left) / scale, (bottom - top) / scale] as const;
+  }
+  return [width * 0.08, height * 0.08, width * 0.84, height * 0.84] as const;
+}
+
+export async function floorPicture(underlay: Underlay) {
+  const image = new Image();
+  image.src = underlay.src;
+  await image.decode();
+  const scale = image.naturalWidth / Math.max(underlay.w, 0.001);
+  const canvas = blank(underlay.W * scale, underlay.D * scale);
+  canvas.getContext("2d")!.drawImage(image, underlay.x * scale, underlay.y * scale, image.naturalWidth, image.naturalHeight);
+  return canvas;
+}
+
+export async function convertUnderlay(underlay: Underlay) {
+  return tracePlan(await floorPicture(underlay), underlay.W, underlay.D);
+}

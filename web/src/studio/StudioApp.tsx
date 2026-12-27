@@ -21,6 +21,7 @@ import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
 import { readFloorPlan, type ImportedPlan } from "./importPlan";
+import { convertUnderlay, inkBounds } from "./tracePlan";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas } from "./PlanCanvas";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -122,6 +123,101 @@ export function StudioApp({
     commit(next);
     setSelected(null);
     setToast("Three layout options are ready.");
+  };
+
+  const placeUnderlay = (convert: boolean) => {
+    if (!importing) return;
+    const apply = async () => {
+      const [cropX, cropY, cropW, cropH] = await inkBounds(importing.src, importing.width, importing.height);
+      const width = clamp(importWidth, 2, 200);
+      const scale = width / Math.max(cropW, 1);
+      const height = cropH * scale;
+      const underlay: Underlay = {
+        src: importing.src,
+        name: importing.name,
+        o: state.cur,
+        W: width,
+        D: height,
+        x: -cropX * scale,
+        y: -cropY * scale,
+        w: importing.width * scale,
+        h: importing.height * scale,
+        op: convert ? 0.3 : 0.45,
+      };
+      const next = { ...state, under: underlay };
+      if (!convert) {
+        commit(next);
+        setImporting(null);
+        setView("plan");
+        setToast(`Drawing added under option ${state.cur}.`);
+        return;
+      }
+      setToast("Reading the walls and rooms");
+      try {
+        const traced = await convertUnderlay(underlay);
+        next.opt = {
+          ...next.opt,
+          [next.cur]: {
+            W: underlay.W,
+            D: underlay.D,
+            ents: traced.entities,
+            fin: doc.fin,
+            notes: [`Converted from ${underlay.name}. Check it against the drawing.`],
+          },
+        };
+        next.brief = {
+          ...next.brief,
+          W: clamp(underlay.W, ...LIMITS.W),
+          D: clamp(underlay.D, ...LIMITS.D),
+        };
+        commit(next);
+        setImporting(null);
+        setSelected(null);
+        setView("plan");
+        setToast(
+          traced.entities.length
+            ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`
+            : "No walls were found. Check the scale, or draw rooms from the Library.",
+        );
+      } catch (error) {
+        commit({ ...state, under: underlay });
+        setImporting(null);
+        setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
+      }
+    };
+    void apply();
+  };
+
+  const convertCurrent = async () => {
+    if (!state.under) return;
+    setToast("Reading the walls and rooms");
+    try {
+      const traced = await convertUnderlay(state.under);
+      const next = clone(state);
+      next.opt[next.cur] = {
+        W: state.under.W,
+        D: state.under.D,
+        ents: traced.entities,
+        fin: doc.fin,
+        notes: [`Converted from ${state.under.name}. Check it against the drawing.`],
+      };
+      next.brief = {
+        ...next.brief,
+        W: clamp(state.under.W, ...LIMITS.W),
+        D: clamp(state.under.D, ...LIMITS.D),
+      };
+      next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
+      commit(next);
+      setSelected(null);
+      setView("plan");
+      setToast(
+        traced.entities.length
+          ? `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`
+          : "No walls were found. Check the scale, or draw rooms from the Library.",
+      );
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
+    }
   };
 
   const undo = () => {
@@ -252,6 +348,11 @@ export function StudioApp({
         <button type="button" onClick={() => fileRef.current?.click()}>
           Import plan
         </button>
+        {state.under ? (
+          <button type="button" onClick={() => void convertCurrent()}>
+            Convert to 2D and 3D
+          </button>
+        ) : null}
         <button type="button" onClick={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}>
           Save file
         </button>
@@ -522,29 +623,10 @@ export function StudioApp({
               <input type="number" min={2} max={200} value={importWidth} onChange={(event) => setImportWidth(Number(event.target.value))} />
             </label>
             <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="studio-go"
-                onClick={() => {
-                  const width = clamp(importWidth, 2, 200);
-                  const height = (width * importing.height) / Math.max(importing.width, 1);
-                  const underlay: Underlay = {
-                    src: importing.src,
-                    name: importing.name,
-                    o: state.cur,
-                    W: width,
-                    D: height,
-                    x: 0,
-                    y: 0,
-                    w: width,
-                    h: height,
-                    op: 0.45,
-                  };
-                  commit({ ...state, under: underlay });
-                  setImporting(null);
-                  setView("plan");
-                }}
-              >
+              <button type="button" className="studio-go" onClick={() => placeUnderlay(true)}>
+                Convert to 2D and 3D
+              </button>
+              <button type="button" onClick={() => placeUnderlay(false)}>
                 Use as background
               </button>
               <button type="button" onClick={() => setImporting(null)}>
