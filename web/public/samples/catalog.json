@@ -476,11 +476,11 @@
       "kind": "dxf",
       "origin": "cad",
       "widthM": 32.0,
-      "depthM": 18.0,
+      "depthM": 16.0,
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ASCII DXF with $INSUNITS metres. Title text sits outside the plate, so imported bounds can be deeper than 16 m."
+      "source": "Original ASCII DXF with $INSUNITS metres."
     },
     {
       "id": "dxf-centimetre-plate",
@@ -489,7 +489,7 @@
       "kind": "dxf",
       "origin": "cad",
       "widthM": 23.47,
-      "depthM": 16.2,
+      "depthM": 14.2,
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
@@ -502,7 +502,7 @@
       "kind": "dxf",
       "origin": "cad",
       "widthM": 48.0,
-      "depthM": 34.0,
+      "depthM": 32.0,
       "scale": "sheet",
       "topology": "campus",
       "license": "Original",

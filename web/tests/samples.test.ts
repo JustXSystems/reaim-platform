@@ -53,4 +53,26 @@ describe("commercial sample pack", () => {
     assert.ok(samples.some((sample) => /\.(png|jpe?g|webp)$/i.test(sample.file)));
     assert.ok(samples.some((sample) => sample.file.endsWith(".pdf")));
   });
+
+  test("includes DXF CAD plans in metres with matching plate widths", () => {
+    const samples = catalog().samples.filter((sample) => sample.kind === "dxf");
+    assert.ok(samples.length >= 4, `expected DXF samples, found ${samples.length}`);
+    for (const sample of samples) {
+      const text = readFileSync(diskPath(sample.file), "utf8");
+      assert.match(text, /\$INSUNITS\s+70\s+6/);
+      assert.match(text, /\nWALL\n/);
+      const lines = text.split(/\r?\n/);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let index = 0; index + 1 < lines.length; index += 2) {
+        const code = Number(lines[index]);
+        const value = Number(lines[index + 1]);
+        if (code === 10 || code === 11) {
+          minX = Math.min(minX, value);
+          maxX = Math.max(maxX, value);
+        }
+      }
+      assert.ok(Math.abs(maxX - minX - sample.widthM) < 0.02, `${sample.id} DXF width ${maxX - minX}`);
+    }
+  });
 });
