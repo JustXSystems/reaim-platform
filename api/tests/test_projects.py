@@ -107,6 +107,25 @@ def test_rejects_studio_document_missing_options() -> None:
         assert missing.status_code == 404
 
 
+def test_save_pantry_fitout_kinds() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Pantry fit-out", "finish_level": "standard"})
+        project_id = created.json()["id"]
+        document = studio_document()
+        document["opt"]["B"]["ents"] = [
+            {"id": "e1", "k": "fridge", "x": 4, "y": 4, "r": 0},
+            {"id": "e2", "k": "water", "x": 6, "y": 4, "r": 0},
+            {"id": "e3", "k": "island", "x": 8, "y": 4, "r": 0},
+            {"id": "e4", "k": "stool", "x": 10, "y": 4, "r": 0},
+            {"id": "e5", "k": "dining", "x": 13, "y": 4, "r": 0},
+        ]
+        saved = client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None})
+        assert saved.status_code == 200
+        loaded = client.get(f"/projects/{project_id}/studio")
+        kinds = [item["k"] for item in loaded.json()["document"]["opt"]["B"]["ents"]]
+        assert kinds == ["fridge", "water", "island", "stool", "dining"]
+
+
 def test_save_collaboration_fitout_kinds() -> None:
     with TestClient(app) as client:
         created = client.post("/projects", json={"name": "Collaboration fit-out", "finish_level": "standard"})

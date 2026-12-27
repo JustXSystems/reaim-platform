@@ -70,6 +70,11 @@ function detailMarkup(kind: string, look: Look, index: number) {
   if (kind === "coffee") return box(-0.2, 0, 0.24, 0.3, "#b4503f") + dot(0.25, 0.05, 0.05, "#fff");
   if (kind === "cafe") return dot(0.18, 0.1, 0.06, "#fff") + dot(-0.2, -0.08, 0.06, "#fff");
   if (kind === "counter") return dot(-0.3, -0.1, 0.07, "#fff") + dot(-0.12, -0.1, 0.07, "#b4503f") + box(1.1, 0, 0.35, 0.42, palette.metal);
+  if (kind === "fridge") return box(0, 0.18, 0.42, 0.03, palette.metal) + box(0, -0.16, 0.42, 0.03, palette.metal);
+  if (kind === "water") return dot(0, 0, 0.1, palette.glass);
+  if (kind === "island") return box(0.4, 0, 0.4, 0.28, palette.metal) + dot(-0.4, 0, 0.08, "#fff");
+  if (kind === "stool") return dot(0, 0, 0.08, palette.dark);
+  if (kind === "dining") return [-0.55, 0.55].map((x) => dot(x, 0.22, 0.05, "#fff") + dot(x, -0.22, 0.05, "#fff")).join("");
   if (kind === "plant") return [0, 1, 2, 3, 4, 5].map((n) => `<ellipse cx=".17" rx=".15" ry=".07" fill="${n % 2 ? palette.leaf : palette.leaf2}" transform="rotate(${n * 60})"/>`).join("") + dot(0, 0, 0.05, palette.dwood);
   return "";
 }
