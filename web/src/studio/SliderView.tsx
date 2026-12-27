@@ -6,9 +6,9 @@ import { drawPlan } from "./draw";
 import { captureTopView } from "./sceneGraph";
 import { floorViewBox, wipeSheetSvg } from "./sheet";
 import { underlayVisible } from "./document";
-import type { OptionId, StudioState } from "./types";
+import type { LayoutDoc, OptionId, StudioState } from "./types";
 
-export type WipeLayer = "sheet" | "plan" | "3d" | "render" | "orig";
+export type WipeLayer = "sheet" | "plan" | "3d" | "render" | "orig" | "before";
 
 const LAYERS: Array<{ id: WipeLayer; name: string }> = [
   { id: "sheet", name: "Blueprint" },
@@ -16,12 +16,13 @@ const LAYERS: Array<{ id: WipeLayer; name: string }> = [
   { id: "3d", name: "3D" },
   { id: "render", name: "Render" },
   { id: "orig", name: "Imported drawing" },
+  { id: "before", name: "Before" },
 ];
 const FOUR: WipeLayer[] = ["sheet", "plan", "3d", "render"];
 const LAYER_NAMES = Object.fromEntries(LAYERS.map((item) => [item.id, item.name])) as Record<WipeLayer, string>;
 
-function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, shot: string | null) {
-  const doc = state.opt[option];
+function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, shot: string | null, before: LayoutDoc | null) {
+  const doc = layer === "before" && before ? before : state.opt[option];
   if (layer === "orig" && underlayVisible(state.under, option, doc) && state.under) {
     const under = state.under;
     return `<svg viewBox="${floorViewBox(doc)}" aria-label="Imported drawing"><rect x="-300" y="-300" width="900" height="900" fill="#fff"/><image href="${under.src}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none"/></svg>`;
@@ -32,7 +33,7 @@ function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, sho
   if ((layer === "3d" || layer === "render") && shot) {
     return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" data-floor-view="${floorViewBox(doc)}" />`;
   }
-  return `<svg viewBox="${floorViewBox(doc)}" aria-label="Option ${option}">${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
+  return `<svg viewBox="${floorViewBox(doc)}" aria-label="${layer === "before" ? "Before" : `Option ${option}`}">${drawPlan(doc, state.look, { dimensions: true })}</svg>`;
 }
 
 function bandClip(index: number, positions: number[], vertical: boolean) {
@@ -55,7 +56,7 @@ function clampPan(pan: { x: number; y: number }, zoom: number, node: HTMLDivElem
   };
 }
 
-export function SliderView({ state }: { state: StudioState }) {
+export function SliderView({ state, before }: { state: StudioState; before: LayoutDoc | null }) {
   const [left, setLeft] = useState<OptionId>(state.cur);
   const [right, setRight] = useState<OptionId>(state.cur);
   const [leftLayer, setLeftLayer] = useState<WipeLayer>("plan");
@@ -277,7 +278,18 @@ export function SliderView({ state }: { state: StudioState }) {
   };
 
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
-  const layers = LAYERS.filter((item) => item.id !== "orig" || state.under);
+  const layers = LAYERS.filter((item) => (item.id !== "orig" || state.under) && (item.id !== "before" || before));
+
+  const showBeforeAfter = () => {
+    if (!before) return;
+    stopPlay();
+    setFour(false);
+    setLeftLayer("before");
+    setRightLayer("plan");
+    setLeft(state.cur);
+    setRight(state.cur);
+    setSplit(50);
+  };
 
   const sides = [
     { id: 0 as const, title: vertical ? "Top" : "Left", layer: leftLayer, option: left },
@@ -300,6 +312,9 @@ export function SliderView({ state }: { state: StudioState }) {
           )}
           <button type="button" aria-pressed={four} onClick={() => setFour((current) => !current)}>
             All four
+          </button>
+          <button type="button" disabled={!before} onClick={showBeforeAfter}>
+            Before and after
           </button>
           <button type="button" aria-pressed={vertical} onClick={() => setVertical((current) => !current)}>
             {vertical ? "Slide left to right" : "Slide top to bottom"}
@@ -368,7 +383,7 @@ export function SliderView({ state }: { state: StudioState }) {
               <div
                 className="studio-wipe-inner"
                 style={{ transform }}
-                dangerouslySetInnerHTML={{ __html: layerMarkup(band.layer, band.option, state, shots[`${band.layer}-${band.option}`] ?? null) }}
+                dangerouslySetInnerHTML={{ __html: layerMarkup(band.layer, band.option, state, shots[`${band.layer}-${band.option}`] ?? null, before) }}
               />
             </div>
           );
@@ -444,7 +459,7 @@ export function SliderView({ state }: { state: StudioState }) {
                 <select
                   aria-label={`${side.title} side layout option`}
                   value={side.option}
-                  disabled={side.layer === "orig"}
+                  disabled={side.layer === "orig" || side.layer === "before"}
                   onChange={(event) => pickSide(side.id, side.layer, event.target.value as OptionId)}
                 >
                   {(["A", "B", "C"] as OptionId[]).map((option) => (

@@ -99,6 +99,7 @@ export function StudioApp({
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState<ImportedPlan | null>(null);
   const [verifying, setVerifying] = useState<VerifyReport | null>(null);
+  const [before, setBefore] = useState<LayoutDoc | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const [pickingSample, setPickingSample] = useState(false);
   const [dropOver, setDropOver] = useState(false);
@@ -151,6 +152,7 @@ export function StudioApp({
       const current = JSON.stringify({ ...slimState(state), under: state.under ?? null });
       setHistory((items) => [...items.slice(-59), current]);
       setFuture([]);
+      setBefore(clone(doc));
     }
     setState(next);
     persist(next);
@@ -1005,7 +1007,7 @@ export function StudioApp({
             </p>
           </>
         ) : null}
-        {view === "wipe" ? <SliderView state={state} /> : null}
+        {view === "wipe" ? <SliderView state={state} before={before} /> : null}
         {view === "boq" ? (
           <BoqView
             option={state.cur}
