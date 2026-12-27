@@ -66,16 +66,31 @@ export function ProjectRow({ project }: { project: Project }) {
     return (
       <li className="px-5 py-4">
         <form onSubmit={onSave} className="grid gap-3">
-          <input name="name" required defaultValue={project.name} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+          <label className="grid gap-1 text-sm text-platinum/70">
+            Project name
+            <input name="name" required defaultValue={project.name} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+          </label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <input name="city" defaultValue={project.city} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
-            <select name="finish_level" defaultValue={project.finish_level} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum">
-              <option value="compact">Compact</option>
-              <option value="standard">Standard</option>
-              <option value="premium">Premium</option>
-            </select>
-            <input name="area_sqft" type="number" min={0} defaultValue={project.area_sqft} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
-            <input name="seats" type="number" min={0} defaultValue={project.seats} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            <label className="grid gap-1 text-sm text-platinum/70">
+              City
+              <input name="city" defaultValue={project.city} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            </label>
+            <label className="grid gap-1 text-sm text-platinum/70">
+              Finish
+              <select name="finish_level" defaultValue={project.finish_level} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum">
+                <option value="compact">Compact</option>
+                <option value="standard">Standard</option>
+                <option value="premium">Premium</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm text-platinum/70">
+              Area (sq ft)
+              <input name="area_sqft" type="number" min={0} defaultValue={project.area_sqft} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            </label>
+            <label className="grid gap-1 text-sm text-platinum/70">
+              Seats
+              <input name="seats" type="number" min={0} defaultValue={project.seats} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            </label>
           </div>
           {error ? <p className="text-sm text-red-300">{error}</p> : null}
           <div className="flex gap-3">
