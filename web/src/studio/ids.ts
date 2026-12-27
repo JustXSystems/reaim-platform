@@ -15,3 +15,7 @@ export function rememberIds(ids: string[]) {
   }, 0);
   nextId = max + 1;
 }
+
+export function rememberStudioIds(options: Array<{ ents: Array<{ id: string }> }>, versions: Array<{ doc: { ents: Array<{ id: string }> } }> = []) {
+  rememberIds([...options, ...versions.map((version) => version.doc)].flatMap((doc) => doc.ents.map((entity) => entity.id)));
+}

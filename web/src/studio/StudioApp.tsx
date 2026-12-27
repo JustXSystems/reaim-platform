@@ -31,7 +31,7 @@ import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from 
 import { nameAndFurnish } from "./furnishPlan";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
-import { nextEntityId } from "./ids";
+import { nextEntityId, rememberStudioIds } from "./ids";
 import { generateOptions, layoutFromBrief, makeLibraryItem } from "./layout";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
@@ -193,6 +193,7 @@ export function StudioApp({
       return;
     }
     const next = { ...state, opt: generateOptions(state.brief) };
+    rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
     setToast("Three layout options are ready.");
@@ -244,6 +245,7 @@ export function StudioApp({
           W: clamp(underlay.W, ...FLOOR_LIMITS.W),
           D: clamp(underlay.D, ...FLOOR_LIMITS.D),
         };
+        rememberStudioIds(Object.values(next.opt), next.vers);
         commit(next);
         setImporting(null);
         setSelected(null);
@@ -282,6 +284,7 @@ export function StudioApp({
         D: clamp(state.under.D, ...FLOOR_LIMITS.D),
       };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
+      rememberStudioIds(Object.values(next.opt), next.vers);
       commit(next);
       setSelected(null);
       setView("plan");
@@ -308,6 +311,7 @@ export function StudioApp({
       ents: furnished.entities,
       notes: [...doc.notes.filter((note) => !note.startsWith("Named ")), "Named rooms and placed furniture from the brief."],
     };
+    rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
     setView("plan");
@@ -959,6 +963,7 @@ export function StudioApp({
                 const next = clone(state);
                 next.opt[version.opt] = clone(version.doc);
                 next.cur = version.opt;
+                rememberStudioIds(Object.values(next.opt), next.vers);
                 commit(next);
               }}
               onApprove={(index, role, status) => {
