@@ -6,7 +6,11 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId) {
+export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false) {
+  const paper = white ? "#ffffff" : "#143254";
+  const ink = white ? "#101722" : "#edf0f2";
+  const muted = white ? "#4c5a68" : "#a9bfd6";
+  const line = white ? "#24323e" : "#edf0f2";
   const rooms = doc.ents.filter(isRoom);
   const scale = [50, 75, 100, 125, 150, 200, 250, 300, 400].find((value) => (doc.W * 1000) / value <= 254 && (doc.D * 1000) / value <= 171) || 500;
   const k = 1000 / scale;
@@ -25,30 +29,30 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   const totalY = 28 + rooms.length * 6.2;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" font-family="Arial, sans-serif">
-    <rect width="420" height="297" fill="#143254"/>
-    <rect x="8" y="8" width="404" height="281" fill="none" stroke="#edf0f2" stroke-width=".5"/>
-    <path d="M302 8V289M8 227H302M302 203H412" fill="none" stroke="#edf0f2" stroke-width=".5"/>
+    <rect width="420" height="297" fill="${paper}"/>
+    <rect x="8" y="8" width="404" height="281" fill="none" stroke="${line}" stroke-width=".5"/>
+    <path d="M302 8V289M8 227H302M302 203H412" fill="none" stroke="${line}" stroke-width=".5"/>
     <g transform="translate(${ox} ${oy}) scale(${k})">${drawPlan(doc, look, { dimensions: true })}</g>
-    <text x="12" y="236" font-size="4.2" fill="#edf0f2" font-weight="700">Furniture key</text>
-    <text x="12" y="246" font-size="3.2" fill="#a9bfd6">${doc.ents.filter((entity) => entity.k === "desk").length} workstations · option ${option} ${OPTIONS[option]}</text>
-    <text x="306" y="17" font-size="4.2" fill="#edf0f2" font-weight="700">Room schedule</text>
-    <text x="308" y="23" font-size="3" fill="#a9bfd6">No</text><text x="316" y="23" font-size="3" fill="#a9bfd6">Room</text><text x="382" y="23" font-size="3" fill="#a9bfd6" text-anchor="end">Size, m</text><text x="408" y="23" font-size="3" fill="#a9bfd6" text-anchor="end">Area</text>
-    <g fill="#edf0f2">${schedule}</g>
-    <text x="316" y="${totalY}" font-size="3.2" fill="#edf0f2">Open workspace</text>
-    <text x="408" y="${totalY}" font-size="3.2" fill="#edf0f2" text-anchor="end">${open.toFixed(1)}</text>
-    <text x="316" y="${totalY + 7}" font-size="3.2" fill="#edf0f2" font-weight="700">Total floor</text>
-    <text x="408" y="${totalY + 7}" font-size="3.2" fill="#edf0f2" text-anchor="end" font-weight="700">${(doc.W * doc.D).toFixed(1)}</text>
-    <text x="306" y="213" font-size="6" fill="#edf0f2" font-weight="700">ReAIM AI</text>
-    <text x="306" y="226" font-size="2.7" fill="#a9bfd6">Project</text>
-    <text x="306" y="232" font-size="4.4" fill="#edf0f2" font-weight="700">${escapeHtml(meta.proj)}</text>
-    <text x="306" y="244" font-size="2.7" fill="#a9bfd6">Drawing</text>
-    <text x="306" y="250" font-size="3.6" fill="#edf0f2">Furniture layout, option ${option}</text>
-    <text x="306" y="260" font-size="2.7" fill="#a9bfd6">Scale</text>
-    <text x="306" y="266" font-size="3.6" fill="#edf0f2">1:${scale} at A3</text>
-    <text x="361" y="260" font-size="2.7" fill="#a9bfd6">Date</text>
-    <text x="361" y="266" font-size="3.6" fill="#edf0f2">${date}</text>
-    <text x="306" y="278" font-size="2.7" fill="#a9bfd6">Drawn by</text>
-    <text x="306" y="284" font-size="3.4" fill="#edf0f2">${escapeHtml(meta.by || "ReAIM AI studio")}</text>
+    <text x="12" y="236" font-size="4.2" fill="${ink}" font-weight="700">Furniture key</text>
+    <text x="12" y="246" font-size="3.2" fill="${muted}">${doc.ents.filter((entity) => entity.k === "desk").length} workstations · option ${option} ${OPTIONS[option]}</text>
+    <text x="306" y="17" font-size="4.2" fill="${ink}" font-weight="700">Room schedule</text>
+    <text x="308" y="23" font-size="3" fill="${muted}">No</text><text x="316" y="23" font-size="3" fill="${muted}">Room</text><text x="382" y="23" font-size="3" fill="${muted}" text-anchor="end">Size, m</text><text x="408" y="23" font-size="3" fill="${muted}" text-anchor="end">Area</text>
+    <g fill="${ink}">${schedule}</g>
+    <text x="316" y="${totalY}" font-size="3.2" fill="${ink}">Open workspace</text>
+    <text x="408" y="${totalY}" font-size="3.2" fill="${ink}" text-anchor="end">${open.toFixed(1)}</text>
+    <text x="316" y="${totalY + 7}" font-size="3.2" fill="${ink}" font-weight="700">Total floor</text>
+    <text x="408" y="${totalY + 7}" font-size="3.2" fill="${ink}" text-anchor="end" font-weight="700">${(doc.W * doc.D).toFixed(1)}</text>
+    <text x="306" y="213" font-size="6" fill="${ink}" font-weight="700">ReAIM AI</text>
+    <text x="306" y="226" font-size="2.7" fill="${muted}">Project</text>
+    <text x="306" y="232" font-size="4.4" fill="${ink}" font-weight="700">${escapeHtml(meta.proj)}</text>
+    <text x="306" y="244" font-size="2.7" fill="${muted}">Drawing</text>
+    <text x="306" y="250" font-size="3.6" fill="${ink}">Furniture layout, option ${option}</text>
+    <text x="306" y="260" font-size="2.7" fill="${muted}">Scale</text>
+    <text x="306" y="266" font-size="3.6" fill="${ink}">1:${scale} at A3</text>
+    <text x="361" y="260" font-size="2.7" fill="${muted}">Date</text>
+    <text x="361" y="266" font-size="3.6" fill="${ink}">${date}</text>
+    <text x="306" y="278" font-size="2.7" fill="${muted}">Drawn by</text>
+    <text x="306" y="284" font-size="3.4" fill="${ink}">${escapeHtml(meta.by || "ReAIM AI studio")}</text>
     <text x="361" y="284" font-size="3.2" fill="#f0b66c">Not for construction</text>
   </svg>`;
 }
