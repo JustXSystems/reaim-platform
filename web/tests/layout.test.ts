@@ -151,6 +151,24 @@ function convertedPlan(): LayoutDoc {
   };
 }
 
+function convertedArrivalPlan(): LayoutDoc {
+  return {
+    W: 32,
+    D: 16,
+    fin: "signature",
+    notes: ["Converted from uploaded floor plan."],
+    ents: [
+      { id: "R1", k: "other", x: 5, y: 3.5, r: 0, w: 6.4, d: 5, door: "s", wall: "solid", name: "Room 1" },
+      { id: "R2", k: "other", x: 13, y: 3.5, r: 0, w: 7.2, d: 5, door: "s", wall: "solid", name: "Room 2" },
+      { id: "R3", k: "other", x: 22.4, y: 3.6, r: 0, w: 7, d: 5.2, door: "s", wall: "glass", name: "Room 3" },
+      { id: "R4", k: "other", x: 5.2, y: 12.4, r: 0, w: 8.2, d: 4.4, door: "n", wall: "glass", name: "Room 4" },
+      { id: "R5", k: "other", x: 16, y: 12.4, r: 0, w: 8.4, d: 4.4, door: "n", wall: "solid", name: "Room 5" },
+      { id: "R6", k: "other", x: 26.6, y: 12.4, r: 0, w: 8.2, d: 4.4, door: "n", wall: "glass", name: "Room 6" },
+      { id: "W1", k: "psolid", x: 16, y: 8.1, r: 0, len: 28 },
+    ] as Entity[],
+  };
+}
+
 describe("layout engine across floor sizes", () => {
   test("compact, wide, deep, square, and large floors choose different topologies", () => {
     const seen = new Map<string, string>();
@@ -307,6 +325,10 @@ describe("layout engine across floor sizes", () => {
     const label = `${source.W} × ${source.D} m converted`;
     assert.equal(hasPlanGeometry(source), true, `${label}: uploaded rooms were not detected`);
     const options = generateOptionsFromPlan(brief(source.W, source.D), source, 2);
+    if (!options.A.notes.some((note) => note.includes("Efficient concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Efficient concept note missing");
+    if (!options.C.notes.some((note) => note.includes("Premium concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Premium concept note missing");
+    if (signature(options.A) === signature(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient and Premium furnishing matched");
+    if (seatCount(options.A) <= seatCount(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient did not keep more seats than Premium");
     const original = source.ents.filter(isRoom);
     for (const option of OPTIONS) {
       const doc = options[option];
@@ -337,6 +359,38 @@ describe("layout engine across floor sizes", () => {
           fail(`${label} option ${option} click 2`, "uploaded room geometry changed", room.id);
         }
       }
+    }
+  });
+
+  test("converted arrival rooms take reception and visitor meetings before quiet rooms", () => {
+    const source = convertedArrivalPlan();
+    const label = `${source.W} × ${source.D} m converted arrival`;
+    const options = generateOptionsFromPlan(brief(source.W, source.D), source, 1);
+    const names = (doc: LayoutDoc) =>
+      roomsOf(doc)
+        .map((room) => `${room.id}:${room.k}:${room.name}`)
+        .sort()
+        .join("|");
+    for (const option of OPTIONS) {
+      const doc = options[option];
+      assertLayout(`${label} option ${option}`, option, doc, source.W, source.D);
+      const reception = roomsOf(doc).find((room) => room.k === "reception");
+      if (!reception) fail(`${label} option ${option}`, "converted reception missing from arrival");
+      if (reception.y < source.D * 0.5) fail(`${label} option ${option}`, "converted reception was not kept on the arrival side", reception.id);
+      const meetings = roomsOf(doc).filter((room) => room.k === "meeting" || room.k === "board");
+      if (!meetings.length) fail(`${label} option ${option}`, "converted visitor meetings were skipped");
+      if (!roomsOf(doc).some((room) => room.k === "pantry")) {
+        fail(`${label} option ${option}`, "converted arrival missed the pantry");
+      }
+      const cabins = roomsOf(doc).filter((room) => room.k === "cabin");
+      if (cabins.some((room) => room.y > source.D * 0.5)) {
+        fail(`${label} option ${option}`, "a cabin was named on the arrival side");
+      }
+    }
+    if (names(options.A) === names(options.C)) fail(label, "Efficient and Premium named the uploaded rooms the same way");
+    if (!roomsOf(options.C).some((room) => room.k === "board")) fail(label, "converted Premium missed the boardroom");
+    if (roomsOf(options.A).filter((room) => room.k === "cabin").length > roomsOf(options.B).filter((room) => room.k === "cabin").length) {
+      fail(label, "converted Efficient enclosed more cabins than Balanced");
     }
   });
 });

@@ -28,11 +28,10 @@ import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
-import { nameAndFurnish } from "./furnishPlan";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
-import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, makeLibraryItem } from "./layout";
+import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, layoutFromPlan, makeLibraryItem } from "./layout";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -256,22 +255,25 @@ export function StudioApp({
       setToast("Reading the walls and rooms");
       try {
         const traced = await convertUnderlay(underlay);
-        const furnished = nameAndFurnish(traced.entities, underlay.W, underlay.D, state.brief);
-        next.opt = {
-          ...next.opt,
-          [next.cur]: {
-            W: underlay.W,
-            D: underlay.D,
-            ents: furnished.entities,
-            fin: doc.fin,
-            notes: [`Converted from ${underlay.name}. Rooms are named from the brief. Check them against the drawing.`],
-          },
-        };
-        next.brief = {
-          ...next.brief,
+        const brief = {
+          ...state.brief,
           W: clamp(underlay.W, ...FLOOR_LIMITS.W),
           D: clamp(underlay.D, ...FLOOR_LIMITS.D),
         };
+        const planDoc = {
+          W: underlay.W,
+          D: underlay.D,
+          ents: traced.entities,
+          fin: doc.fin,
+          notes: [`Converted from ${underlay.name}. Rooms are named from the brief. Check them against the drawing.`],
+        };
+        next.brief = brief;
+        next.opt = traced.entities.some(isRoom)
+          ? generateOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current)
+          : {
+              ...next.opt,
+              [next.cur]: planDoc,
+            };
         rememberStudioIds(Object.values(next.opt), next.vers);
         commit(next);
         setImporting(null);
@@ -296,20 +298,22 @@ export function StudioApp({
     setToast("Reading the walls and rooms");
     try {
       const traced = await convertUnderlay(state.under);
-      const furnished = nameAndFurnish(traced.entities, state.under.W, state.under.D, state.brief);
       const next = clone(state);
-      next.opt[next.cur] = {
-        W: state.under.W,
-        D: state.under.D,
-        ents: furnished.entities,
-        fin: doc.fin,
-        notes: [`Converted from ${state.under.name}. Rooms are named from the brief. Check them against the drawing.`],
-      };
       next.brief = {
         ...next.brief,
         W: clamp(state.under.W, ...FLOOR_LIMITS.W),
         D: clamp(state.under.D, ...FLOOR_LIMITS.D),
       };
+      const planDoc = {
+        W: state.under.W,
+        D: state.under.D,
+        ents: traced.entities,
+        fin: doc.fin,
+        notes: [`Converted from ${state.under.name}. Rooms are named from the brief. Check them against the drawing.`],
+      };
+      next.opt = traced.entities.some(isRoom)
+        ? generateOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current)
+        : { ...next.opt, [next.cur]: planDoc };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
       rememberStudioIds(Object.values(next.opt), next.vers);
       commit(next);
@@ -331,18 +335,14 @@ export function StudioApp({
       setToast("Convert the drawing first, or add rooms from the Library.");
       return;
     }
-    const furnished = nameAndFurnish(doc.ents, doc.W, doc.D, state.brief);
+    const furnished = layoutFromPlan({ ...state.brief, W: doc.W, D: doc.D }, state.cur, doc, generateSerial.current);
     const next = clone(state);
-    next.opt[next.cur] = {
-      ...doc,
-      ents: furnished.entities,
-      notes: [...doc.notes.filter((note) => !note.startsWith("Named ")), "Named rooms and placed furniture from the brief."],
-    };
+    next.opt[next.cur] = furnished;
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
     setView("plan");
-    setToast(`Named ${furnished.rooms} room${furnished.rooms === 1 ? "" : "s"} and placed ${furnished.furniture} furniture item${furnished.furniture === 1 ? "" : "s"}.`);
+    setToast(`Named rooms and placed furniture from the ${state.cur === "A" ? "Efficient" : state.cur === "C" ? "Premium" : "Balanced"} program.`);
   };
 
   const undo = () => {
