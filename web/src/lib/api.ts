@@ -35,6 +35,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw new Error(`${path} failed with ${response.status}`);
   }
+  if (response.status === 204) {
+    return undefined as T;
+  }
   return (await response.json()) as T;
 }
 
@@ -61,6 +64,29 @@ export function createProject(payload: {
 
 export function getProject(id: string) {
   return request<Project>(`/projects/${id}`);
+}
+
+export function updateProject(
+  id: string,
+  payload: Partial<{
+    name: string;
+    city: string;
+    area_sqft: number;
+    seats: number;
+    finish_level: string;
+    status: string;
+  }>,
+) {
+  return request<Project>(`/projects/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteProject(id: string) {
+  return request<void>(`/projects/${id}`, {
+    method: "DELETE",
+  });
 }
 
 export function studioQuery(project: Project) {

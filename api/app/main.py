@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import Base, SessionLocal, engine, get_db
 from app.models import Project
-from app.schemas import HealthOut, ProjectCreate, ProjectOut
+from app.schemas import HealthOut, ProjectCreate, ProjectOut, ProjectUpdate
 from app.settings import settings
 
 
@@ -78,3 +78,24 @@ def get_project(project_id: UUID, db: Session = Depends(get_db)) -> Project:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+
+@app.patch("/projects/{project_id}", response_model=ProjectOut)
+def update_project(project_id: UUID, payload: ProjectUpdate, db: Session = Depends(get_db)) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(project, field, value)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+@app.delete("/projects/{project_id}", status_code=204)
+def delete_project(project_id: UUID, db: Session = Depends(get_db)) -> None:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    db.delete(project)
+    db.commit()

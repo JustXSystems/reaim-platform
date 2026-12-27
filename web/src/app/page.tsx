@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { CreateProjectForm } from "@/components/CreateProjectForm";
+import { ProjectRow } from "@/components/ProjectRow";
 import { getHealth, listProjects, type Project } from "@/lib/api";
 
 export default async function HomePage() {
@@ -56,19 +57,7 @@ export default async function HomePage() {
               {projects.length === 0 ? (
                 <li className="px-5 py-8 text-sm text-platinum/60">No projects yet.</li>
               ) : (
-                projects.map((project) => (
-                  <li key={project.id} className="flex items-center justify-between gap-4 px-5 py-4">
-                    <div>
-                      <p className="font-medium">{project.name}</p>
-                      <p className="text-sm text-platinum/60">
-                        {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} seats · {project.finish_level}
-                      </p>
-                    </div>
-                    <Link href={`/studio/${project.id}`} className="text-sm text-amber hover:underline">
-                      Open
-                    </Link>
-                  </li>
-                ))
+                projects.map((project) => <ProjectRow key={project.id} project={project} />)
               )}
             </ul>
           </div>

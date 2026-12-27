@@ -15,6 +15,15 @@ class ProjectCreate(BaseModel):
     finish_level: FinishLevel = "standard"
 
 
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    city: str | None = Field(default=None, max_length=80)
+    area_sqft: int | None = Field(default=None, ge=0)
+    seats: int | None = Field(default=None, ge=0)
+    finish_level: FinishLevel | None = None
+    status: str | None = Field(default=None, max_length=40)
+
+
 class ProjectOut(BaseModel):
     id: UUID
     name: str
