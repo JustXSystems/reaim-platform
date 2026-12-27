@@ -92,26 +92,61 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   }
   if (/\.pdf$/.test(name) || file.type === "application/pdf") {
     const pdf = await file.arrayBuffer();
-    const rendered = await renderPdfPage(pdf, 1);
+    try {
+      const rendered = await renderPdfPage(pdf, 1);
+      return withCrop({
+        name: file.name,
+        src: rendered.src,
+        width: rendered.width,
+        height: rendered.height,
+        page: 1,
+        pages: rendered.pages,
+        pdf,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/password/i.test(message) || (error as { name?: string }).name === "PasswordException") {
+        throw new Error("This PDF is password-protected. Remove the password, then import it again.");
+      }
+      throw new Error("This PDF could not be opened. Export a simpler PDF or an image, then import that.");
+    }
+  }
+  if (/\.svg$/.test(name) || file.type === "image/svg+xml") {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const width = image.naturalWidth || 1600;
+      const height = image.naturalHeight || 1000;
+      const raster = rasterize(image, width, height);
+      return withCrop({
+        name: file.name,
+        src: raster.src,
+        width: raster.width,
+        height: raster.height,
+        page: 1,
+        pages: 1,
+      });
+    } catch {
+      throw new Error("This SVG could not be opened. Export it as PDF or PNG, then import that.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const raster = rasterize(bitmap, bitmap.width, bitmap.height);
+    bitmap.close();
     return withCrop({
       name: file.name,
-      src: rendered.src,
-      width: rendered.width,
-      height: rendered.height,
+      src: raster.src,
+      width: raster.width,
+      height: raster.height,
       page: 1,
-      pages: rendered.pages,
-      pdf,
+      pages: 1,
     });
+  } catch {
+    throw new Error("This image could not be opened. Use a PDF, PNG, JPEG, WebP, or SVG floor plan.");
   }
-  const bitmap = await createImageBitmap(file);
-  const raster = rasterize(bitmap, bitmap.width, bitmap.height);
-  bitmap.close();
-  return withCrop({
-    name: file.name,
-    src: raster.src,
-    width: raster.width,
-    height: raster.height,
-    page: 1,
-    pages: 1,
-  });
 }
