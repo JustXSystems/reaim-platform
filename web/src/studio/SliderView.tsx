@@ -42,10 +42,10 @@ function bandClip(index: number, positions: number[], vertical: boolean) {
 }
 
 export function SliderView({ state }: { state: StudioState }) {
-  const [left, setLeft] = useState<OptionId>("A");
-  const [right, setRight] = useState<OptionId>("B");
+  const [left, setLeft] = useState<OptionId>(state.cur);
+  const [right, setRight] = useState<OptionId>(state.cur);
   const [leftLayer, setLeftLayer] = useState<WipeLayer>("plan");
-  const [rightLayer, setRightLayer] = useState<WipeLayer>("plan");
+  const [rightLayer, setRightLayer] = useState<WipeLayer>("3d");
   const [split, setSplit] = useState(50);
   const [four, setFour] = useState(false);
   const [fourSplits, setFourSplits] = useState([25, 50, 75]);
