@@ -40,15 +40,15 @@ export function writeCache(state: StudioState, projectId?: string) {
 }
 
 export async function loadRemoteStudio(projectId: string): Promise<{ document: Partial<StudioState>; underlay: Underlay | null } | null> {
+  let response: Response;
   try {
-    const response = await fetch(`${apiBase}/projects/${projectId}/studio`, { cache: "no-store" });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Studio document could not be loaded");
-    const body = (await response.json()) as { document: Partial<StudioState>; underlay: Underlay | null };
-    return body;
+    response = await fetch(`${apiBase}/projects/${projectId}/studio`, { cache: "no-store" });
   } catch {
-    return null;
+    throw new Error("The studio document could not be loaded.");
   }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("The studio document could not be loaded.");
+  return (await response.json()) as { document: Partial<StudioState>; underlay: Underlay | null };
 }
 
 export async function saveRemoteStudio(projectId: string, state: StudioState) {

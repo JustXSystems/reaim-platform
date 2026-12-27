@@ -132,10 +132,14 @@ export function StudioApp({
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
       if (project?.id) {
-        const remote = await loadRemoteStudio(project.id);
-        if (remote?.document?.opt) {
-          saved = remote.document;
-          underlay = remote.underlay;
+        try {
+          const remote = await loadRemoteStudio(project.id);
+          if (remote?.document?.opt) {
+            saved = remote.document;
+            underlay = remote.underlay;
+          }
+        } catch (error) {
+          setToast(error instanceof Error ? error.message : "The studio document could not be loaded.");
         }
       }
       saved ??= readCache(project?.id);
