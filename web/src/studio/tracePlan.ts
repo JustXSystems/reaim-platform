@@ -1,5 +1,6 @@
 import { clamp } from "./catalog";
 import { nextEntityId } from "./ids";
+import { readImageLabels } from "./planLabels";
 import type { DoorSide, Entity, Underlay } from "./types";
 
 type InkMap = { w: number; h: number; O: Uint8Array };
@@ -777,5 +778,20 @@ export async function floorPicture(underlay: Underlay) {
 }
 
 export async function convertUnderlay(underlay: Underlay) {
-  return tracePlan(await floorPicture(underlay), underlay.W, underlay.D);
+  const picture = await floorPicture(underlay);
+  const traced = tracePlan(picture, underlay.W, underlay.D);
+  const labels = underlay.labels?.length ? underlay.labels : await readImageLabels(underlay.src).catch(() => []);
+  if (!labels.length) return traced;
+  const { applyPlanLabels } = await import("./planLabels");
+  let imageWidth = underlay.imageWidth || 0;
+  let imageHeight = underlay.imageHeight || 0;
+  if (!imageWidth || !imageHeight) {
+    const image = new Image();
+    image.src = underlay.src;
+    await image.decode();
+    imageWidth = image.naturalWidth || 1;
+    imageHeight = image.naturalHeight || 1;
+  }
+  applyPlanLabels(traced.entities, labels, underlay, imageWidth, imageHeight);
+  return traced;
 }

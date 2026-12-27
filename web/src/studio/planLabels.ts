@@ -1,0 +1,258 @@
+import { isRoom } from "./catalog";
+import type { Entity, RoomKind, Underlay } from "./types";
+
+export type PlanLabel = {
+  text: string;
+  x: number;
+  y: number;
+};
+
+type BoxedLabel = PlanLabel & { x0: number; x1: number; y0: number; y1: number; confidence: number };
+
+type OcrWord = { text: string; confidence?: number; bbox: { x0: number; x1: number; y0: number; y1: number } };
+type OcrLine = { words?: OcrWord[] };
+type OcrParagraph = { lines?: OcrLine[] };
+type OcrBlock = { paragraphs?: OcrParagraph[] };
+
+const SKIP = /^(DRAWING|WIDTH|DEPTH|SCALE|ORIGINAL|CAD|SAMPLE|PAGE|NORTH|N|FIG|SHEET|TYPICAL|FLOOR|PLAN|M|OF)$/i;
+const TITLE = /\b(WIDTH|DEPTH|SCALE|DRAWING|ORIGINAL CAD|CAD SAMPLE|REAIM)\b/i;
+const SUFFIX = /^(DESKS?|FLOOR|ROOMS?|AREA|SPACE|HALL|[0-9]{1,2})$/i;
+
+function cleanText(text: string) {
+  return text.replace(/[^A-Za-z0-9 .'-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function classifyLabel(text: string): { kind: RoomKind; name: string; wall?: "glass" | "solid" | "open" } | null {
+  const raw = cleanText(text);
+  if (!raw || SKIP.test(raw) || TITLE.test(raw) || /^\d+([.,]\d+)?\s*m$/i.test(raw)) return null;
+  const key = raw.toUpperCase();
+  if (/RECEPTION|WAITING|LOBBY|ARRIVAL/.test(key)) return { kind: "reception", name: title(raw), wall: "open" };
+  if (/BOARD/.test(key)) return { kind: "board", name: title(raw), wall: "glass" };
+  if (/MEETING|CONSULT|HUDDLE|CONFERENCE/.test(key)) return { kind: "meeting", name: title(raw), wall: "glass" };
+  if (/CABIN|OFFICE/.test(key)) return { kind: "cabin", name: title(raw), wall: "glass" };
+  if (/PANTRY|KITCHEN|CAFE/.test(key)) return { kind: "pantry", name: title(raw), wall: "solid" };
+  if (/LOUNGE|ATRIUM/.test(key)) return { kind: "lounge", name: title(raw), wall: "open" };
+  if (/WC|WASH|TOILET|RESTROOM/.test(key)) return { kind: "wc", name: title(raw) === "Wc" ? "WC" : title(raw), wall: "solid" };
+  if (/CORE|IT\b|SERVER|LIFT/.test(key)) return { kind: "it", name: title(raw), wall: "solid" };
+  if (/STORE|STORAGE|LAB/.test(key)) return { kind: "storeroom", name: title(raw), wall: "solid" };
+  if (/OPEN|DESK|WORKSPACE|SHOP|HALL/.test(key)) return { kind: "other", name: title(raw), wall: "open" };
+  if (/STAFF|TREATMENT|FOCUS|TRAINING/.test(key)) {
+    if (/TRAINING/.test(key)) return { kind: "training", name: title(raw), wall: "solid" };
+    if (/FOCUS/.test(key)) return { kind: "focus", name: title(raw), wall: "glass" };
+    return { kind: "other", name: title(raw), wall: "solid" };
+  }
+  if (/^[A-Z0-9][A-Z0-9 .'-]{1,24}$/.test(key) && /[A-Z]{3,}/.test(key)) return { kind: "other", name: title(raw) };
+  return null;
+}
+
+function title(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+    .replace(/\bWc\b/g, "WC")
+    .replace(/\bIt\b/g, "IT");
+}
+
+export function applyPlanLabels(entities: Entity[], labels: PlanLabel[], underlay: Underlay, imageWidth: number, imageHeight: number) {
+  const rooms = entities.filter(isRoom);
+  const used = new Set<string>();
+  for (const room of rooms) {
+    const hits = labels
+      .map((label) => {
+        const x = (label.x / Math.max(imageWidth, 1)) * underlay.w + underlay.x;
+        const y = (label.y / Math.max(imageHeight, 1)) * underlay.h + underlay.y;
+        return { label, x, y, classified: classifyLabel(label.text) };
+      })
+      .filter((item) => item.classified && Math.abs(item.x - room.x) <= room.w / 2 + 0.2 && Math.abs(item.y - room.y) <= room.d / 2 + 0.2)
+      .sort((left, right) => Math.hypot(left.x - room.x, left.y - room.y) - Math.hypot(right.x - room.x, right.y - room.y));
+    const hit = hits.find((item) => !used.has(`${item.label.text}@${item.label.x},${item.label.y}`));
+    if (!hit?.classified) continue;
+    used.add(`${hit.label.text}@${hit.label.x},${hit.label.y}`);
+    room.k = hit.classified.kind;
+    room.name = hit.classified.name;
+    if (hit.classified.wall) room.wall = hit.classified.wall;
+  }
+  return entities;
+}
+
+export async function readPdfLabels(pdf: ArrayBuffer, pageNumber: number, width: number, height: number) {
+  void height;
+  const browser = !(typeof process !== "undefined" && process.versions?.node) && typeof window !== "undefined";
+  const pdfjs = browser ? await import("pdfjs-dist") : await import("pdfjs-dist/legacy/build/pdf.mjs");
+  if (browser) pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
+  const document = await pdfjs.getDocument({ data: pdf.slice(0), disableWorker: !browser } as never).promise;
+  const page = await document.getPage(pageNumber);
+  const viewport = page.getViewport({ scale: width / Math.max(page.getViewport({ scale: 1 }).width, 1) });
+  const content = await page.getTextContent();
+  const labels: BoxedLabel[] = [];
+  for (const item of content.items) {
+    if (!("str" in item)) continue;
+    const text = String(item.str || "").trim();
+    if (!text) continue;
+    const point = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+    const itemWidth = "width" in item ? Number(item.width) * viewport.scale : Math.max(12, text.length * 7);
+    const itemHeight = Math.max(10, Math.hypot(item.transform[2], item.transform[3]) * viewport.scale);
+    labels.push({
+      text,
+      x: point[0] + itemWidth / 2,
+      y: point[1],
+      x0: point[0],
+      x1: point[0] + itemWidth,
+      y0: point[1] - itemHeight,
+      y1: point[1] + 2,
+      confidence: 99,
+    });
+  }
+  return mergeNearby(labels).map(({ text, x, y }) => ({ text, x, y }));
+}
+
+export async function readImageLabels(src: string | HTMLCanvasElement) {
+  const prepared = await prepareReadingImage(src);
+  const { createWorker } = await import("tesseract.js");
+  const worker = await createWorker("eng", 1, tesseractOptions());
+  try {
+    const first = await recognizeWords(worker, prepared.image, "3");
+    const sparse = await recognizeWords(worker, prepared.image, "11");
+    const words = mergeWords([...first, ...sparse]).map((word) => ({
+      ...word,
+      x: word.x / prepared.scale,
+      y: word.y / prepared.scale,
+      x0: word.x0 / prepared.scale,
+      x1: word.x1 / prepared.scale,
+      y0: word.y0 / prepared.scale,
+      y1: word.y1 / prepared.scale,
+    }));
+    return mergeNearby(words).map(({ text, x, y }) => ({ text, x, y }));
+  } finally {
+    await worker.terminate();
+  }
+}
+
+function tesseractOptions() {
+  if (typeof process !== "undefined" && process.versions?.node) return undefined;
+  return {
+    workerPath: "/vendor/tesseract/worker.min.js",
+    corePath: "/vendor/tesseract/core",
+    langPath: "/vendor/tesseract/lang",
+    gzip: true,
+    workerBlobURL: false,
+  };
+}
+
+async function recognizeWords(worker: { setParameters: (params: Record<string, string>) => Promise<unknown>; recognize: (image: string | HTMLCanvasElement, options?: object, output?: object) => Promise<{ data: { blocks?: OcrBlock[] | null } }> }, image: string | HTMLCanvasElement, psm: string) {
+  await worker.setParameters({ tessedit_pageseg_mode: psm });
+  const result = await worker.recognize(image, {}, { text: true, blocks: true });
+  const words: BoxedLabel[] = [];
+  for (const block of result.data.blocks || []) {
+    for (const paragraph of block.paragraphs || []) {
+      for (const line of paragraph.lines || []) {
+        for (const word of line.words || []) {
+          const text = cleanText(word.text);
+          if (!text) continue;
+          const confidence = word.confidence ?? 0;
+          const classified = Boolean(classifyLabel(text) || SUFFIX.test(text));
+          if (confidence < 42 && !(classified && confidence >= 28)) continue;
+          words.push({
+            text,
+            x: (word.bbox.x0 + word.bbox.x1) / 2,
+            y: (word.bbox.y0 + word.bbox.y1) / 2,
+            x0: word.bbox.x0,
+            x1: word.bbox.x1,
+            y0: word.bbox.y0,
+            y1: word.bbox.y1,
+            confidence,
+          });
+        }
+      }
+    }
+  }
+  return words;
+}
+
+function mergeWords(words: BoxedLabel[]) {
+  const kept: BoxedLabel[] = [];
+  for (const word of words.sort((left, right) => right.confidence - left.confidence)) {
+    const duplicate = kept.find((item) => Math.hypot(item.x - word.x, item.y - word.y) < 14 && item.text.toUpperCase() === word.text.toUpperCase());
+    if (!duplicate) kept.push(word);
+  }
+  return kept;
+}
+
+async function prepareReadingImage(src: string | HTMLCanvasElement) {
+  if ((typeof process !== "undefined" && process.versions?.node) || typeof document === "undefined" || typeof Image === "undefined") {
+    return { image: src, scale: 1 };
+  }
+  const image = typeof src === "string" ? await loadImage(src) : src;
+  const width = "naturalWidth" in image ? image.naturalWidth || image.width : image.width;
+  const height = "naturalHeight" in image ? image.naturalHeight || image.height : image.height;
+  const longest = Math.max(width, height, 1);
+  const scale = longest < 2400 ? Math.min(2, 3200 / longest) : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingEnabled = scale > 1;
+  context.imageSmoothingQuality = "high";
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image as CanvasImageSource, 0, 0, canvas.width, canvas.height);
+  sharpen(context, canvas.width, canvas.height);
+  return { image: canvas, scale };
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("The drawing image could not be read."));
+    image.src = src;
+  });
+}
+
+function sharpen(context: CanvasRenderingContext2D, width: number, height: number) {
+  const pixels = context.getImageData(0, 0, width, height);
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const value = gray < 196 ? Math.max(0, gray - 28) : Math.min(255, gray + 18);
+    data[i] = data[i + 1] = data[i + 2] = value;
+  }
+  context.putImageData(pixels, 0, 0);
+}
+
+function mergeNearby(labels: BoxedLabel[]) {
+  const next = labels
+    .map((label) => ({ ...label }))
+    .sort((left, right) => left.y - right.y || left.x - right.x);
+  for (let i = 0; i < next.length; i += 1) {
+    for (let j = i + 1; j < next.length; j += 1) {
+      const line = Math.max(10, (next[i].y1 - next[i].y0 + next[j].y1 - next[j].y0) / 2);
+      if (Math.abs(next[i].y - next[j].y) > line * 0.7) continue;
+      const gap = next[j].x0 - next[i].x1;
+      if (gap > Math.max(18, line * 1.15) || next[j].x1 < next[i].x0) continue;
+      if (!canMerge(next[i].text, next[j].text)) continue;
+      next[i] = {
+        text: `${next[i].text} ${next[j].text}`.replace(/\s+/g, " ").trim(),
+        x: (next[i].x0 + next[j].x1) / 2,
+        y: (next[i].y + next[j].y) / 2,
+        x0: Math.min(next[i].x0, next[j].x0),
+        x1: Math.max(next[i].x1, next[j].x1),
+        y0: Math.min(next[i].y0, next[j].y0),
+        y1: Math.max(next[i].y1, next[j].y1),
+        confidence: Math.min(next[i].confidence, next[j].confidence),
+      };
+      next.splice(j, 1);
+      j -= 1;
+    }
+  }
+  return next.filter((label) => classifyLabel(label.text));
+}
+
+function canMerge(left: string, right: string) {
+  const first = cleanText(left);
+  const second = cleanText(right);
+  if (!first || !second) return false;
+  if (SUFFIX.test(second) && (classifyLabel(first) || /^[A-Z]{2,}$/i.test(first))) return true;
+  if (classifyLabel(first) || classifyLabel(second)) return false;
+  return true;
+}

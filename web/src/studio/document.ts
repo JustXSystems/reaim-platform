@@ -200,6 +200,14 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
           w: Number(underIn.w),
           h: Number(underIn.h),
           op: Number(underIn.op),
+          labels: Array.isArray(underIn.labels)
+            ? underIn.labels
+                .filter((label) => label && typeof label.text === "string" && Number.isFinite(label.x) && Number.isFinite(label.y))
+                .slice(0, 400)
+                .map((label) => ({ text: String(label.text).slice(0, 80), x: Number(label.x), y: Number(label.y) }))
+            : undefined,
+          imageWidth: Number.isFinite(Number(underIn.imageWidth)) ? Number(underIn.imageWidth) : undefined,
+          imageHeight: Number.isFinite(Number(underIn.imageHeight)) ? Number(underIn.imageHeight) : undefined,
         }
       : null;
   const rates: Record<string, number> = {};

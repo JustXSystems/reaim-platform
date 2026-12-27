@@ -1,6 +1,12 @@
 import { createCanvas } from "@napi-rs/canvas";
 
-const root = globalThis as typeof globalThis & { document?: Document };
+const root = globalThis as typeof globalThis & {
+  document?: Document;
+  window?: typeof globalThis;
+  location?: { href: string };
+  requestAnimationFrame?: (callback: FrameRequestCallback) => number;
+  cancelAnimationFrame?: (handle: number) => void;
+};
 
 if (!root.document) {
   root.document = {
@@ -9,6 +15,13 @@ if (!root.document) {
       return createCanvas(1, 1) as unknown as HTMLCanvasElement;
     },
   } as Document;
+}
+
+if (!root.window) {
+  (root as { window: unknown }).window = root;
+  (root as { location: { href: string } }).location = { href: "http://127.0.0.1:3005/studio" };
+  root.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0) as unknown as number;
+  root.cancelAnimationFrame = (handle) => clearTimeout(handle);
 }
 
 export async function canvasFromImage(file: string) {

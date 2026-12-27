@@ -29,6 +29,7 @@ import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
+import { readPdfLabels } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
@@ -248,6 +249,9 @@ export function StudioApp({
         w: importing.width * scale,
         h: importing.height * scale,
         op: convert ? 0.3 : 0.45,
+        labels: importing.labels,
+        imageWidth: importing.width,
+        imageHeight: importing.height,
       };
       const next = { ...state, under: underlay };
       if (!convert) {
@@ -270,7 +274,7 @@ export function StudioApp({
           D: underlay.D,
           ents: traced.entities,
           fin: doc.fin,
-          notes: [`Converted from ${underlay.name}. Rooms are named from the brief. Check them against the drawing.`],
+          notes: [`Converted from ${underlay.name}. Rooms keep drawing labels where they were read.`],
         };
         next.brief = brief;
         next.opt = traced.entities.some(isRoom)
@@ -314,7 +318,7 @@ export function StudioApp({
         D: state.under.D,
         ents: traced.entities,
         fin: doc.fin,
-        notes: [`Converted from ${state.under.name}. Rooms are named from the brief. Check them against the drawing.`],
+        notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`],
       };
       next.opt = traced.entities.some(isRoom)
         ? generateOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current)
@@ -977,6 +981,7 @@ export function StudioApp({
               if (!importing.pdf) return;
               void renderPdfPage(importing.pdf, page).then(async (rendered) => {
                 const crop = await guessFloorCrop(rendered.src, rendered.width, rendered.height);
+                const labels = importing.pdf ? await readPdfLabels(importing.pdf, page, rendered.width, rendered.height).catch(() => []) : importing.labels;
                 setImporting({
                   ...importing,
                   src: rendered.src,
@@ -985,6 +990,7 @@ export function StudioApp({
                   page,
                   pages: rendered.pages,
                   crop: [crop[0], crop[1], crop[2], crop[3]],
+                  labels,
                 });
               });
             }}

@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 import { isRoom } from "../src/studio/catalog";
 import { canvasFromImage, canvasFromPdf, cropCanvas, croppedCanvas } from "./canvasEnv";
 import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
+import { defaultBrief } from "../src/studio/document";
+import { nameAndFurnish } from "../src/studio/furnishPlan";
+import { applyPlanLabels, classifyLabel, readImageLabels, readPdfLabels } from "../src/studio/planLabels";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
+import { readFileSync } from "node:fs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -129,3 +133,87 @@ describe("CAD PDF sheets", () => {
     assert.ok(traced.rooms >= 7, `clinic rooms ${traced.rooms}`);
   });
 });
+
+describe("drawing labels", () => {
+  test("classifies printed room names from CAD and architect sheets", () => {
+    assert.equal(classifyLabel("RECEPTION")?.kind, "reception");
+    assert.equal(classifyLabel("CABIN 1")?.name, "Cabin 1");
+    assert.equal(classifyLabel("WC")?.kind, "wc");
+    assert.equal(classifyLabel("OPEN DESKS")?.wall, "open");
+    assert.equal(classifyLabel("CABIN 2 =")?.name, "Cabin 2");
+    assert.equal(classifyLabel("WIDTH"), null);
+  });
+
+  test("clinic PDF text includes the drawn room labels", async () => {
+    const bytes = readFileSync(join(root, "public/samples/pdf/cad-clinic-floor.pdf"));
+    const labels = await readPdfLabels(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), 1, 3200, 2199);
+    const text = labels.map((label) => label.text.toUpperCase()).join(" ");
+    for (const name of ["WAITING", "CONSULT", "TREATMENT", "LAB", "STAFF", "STORE", "CORE"]) {
+      assert.equal(text.includes(name), true, `clinic PDF missing ${name}`);
+    }
+  });
+
+  test("places drawing labels onto the rooms that contain them", () => {
+    const entities = applyPlanLabels(
+      [
+        { id: "R1", k: "other", x: 2, y: 2, r: 0, w: 3, d: 3, door: "s", wall: "solid", name: "Room 1" },
+        { id: "R2", k: "other", x: 6, y: 2, r: 0, w: 3, d: 3, door: "s", wall: "solid", name: "Room 2" },
+      ],
+      [
+        { text: "RECEPTION", x: 20, y: 20 },
+        { text: "MEETING", x: 60, y: 20 },
+      ],
+      { src: "", name: "plan", o: "B", W: 10, D: 8, x: 0, y: 0, w: 10, h: 8, op: 0.3 },
+      100,
+      80,
+    );
+    assert.equal(entities[0].name, "Reception");
+    assert.equal(entities[1].name, "Meeting");
+  });
+
+  test("compact and wide CAD images keep the printed room names", async () => {
+    const compact = await namedFromImage("public/samples/cad/cad-compact-suite.png", 12);
+    for (const name of ["Reception", "Meeting", "Cabin 1", "Open Desks", "Cabin 2", "WC"]) {
+      assert.equal(compact.includes(name), true, `compact missing ${name}: ${compact.join(", ")}`);
+    }
+    const wide = await namedFromImage("public/samples/cad/cad-wide-plate.png", 32);
+    for (const name of ["Meeting", "Board", "Core", "Open Floor"]) {
+      assert.equal(wide.includes(name), true, `wide missing ${name}: ${wide.join(", ")}`);
+    }
+  });
+
+  test("brief naming keeps rooms already named from the drawing", () => {
+    const furnished = nameAndFurnish(
+      [
+        { id: "R1", k: "reception", x: 3, y: 6, r: 0, w: 4, d: 3, door: "s", wall: "open", name: "Reception" },
+        { id: "R2", k: "meeting", x: 8, y: 6, r: 0, w: 4, d: 3.2, door: "s", wall: "glass", name: "Meeting" },
+        { id: "R3", k: "other", x: 6, y: 2.4, r: 0, w: 8, d: 3.6, door: "s", wall: "open", name: "Open Desks" },
+      ],
+      12,
+      8,
+      { ...defaultBrief(), W: 12, D: 8, meet: 3, cab: 2 },
+    );
+    const names = furnished.entities.filter(isRoom).map((room) => room.name);
+    assert.equal(names.includes("Reception"), true);
+    assert.equal(names.includes("Meeting"), true);
+    assert.equal(names.includes("Open Desks"), true);
+  });
+});
+
+async function namedFromImage(file: string, W: number) {
+  const canvas = await canvasFromImage(join(root, file));
+  const crop = guessCropFromCanvas(canvas);
+  assert.ok(crop, `${file} produced no crop`);
+  const depth = W * (crop[3] / crop[2]);
+  const traced = tracePlan(cropCanvas(canvas, crop), W, depth);
+  const labels = await readImageLabels(join(root, file));
+  const scale = W / Math.max(crop[2], 1);
+  applyPlanLabels(
+    traced.entities,
+    labels,
+    { src: "", name: file, o: "B", W, D: depth, x: -crop[0] * scale, y: -crop[1] * scale, w: canvas.width * scale, h: canvas.height * scale, op: 0.3 },
+    canvas.width,
+    canvas.height,
+  );
+  return traced.entities.filter(isRoom).map((room) => room.name || "");
+}

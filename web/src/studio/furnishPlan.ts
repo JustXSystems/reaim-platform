@@ -30,6 +30,9 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
     room.wall = ROOMS[kind].wall;
     used.add(room.id);
   };
+  for (const room of rooms) {
+    if (room.name && !/^Room \d+$/.test(room.name)) used.add(room.id);
+  }
   const unused = () => rooms.filter((room) => !used.has(room.id));
   const bySide = (left: Room, right: Room) => (flip ? right.x - left.x : left.x - right.x);
   const canMeet = (room: Room) => room.w >= 3.4 && room.d >= 3.1 && area(room) >= 10;

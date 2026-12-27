@@ -1,4 +1,5 @@
 import { readDxf } from "./importDxf";
+import { readImageLabels, readPdfLabels, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
 
 export const MAX_RASTER = 3200;
@@ -26,7 +27,7 @@ function rasterize(source: CanvasImageSource, width: number, height: number) {
   context.imageSmoothingEnabled = size.scale < 1;
   context.imageSmoothingQuality = "high";
   context.drawImage(source, 0, 0, size.width, size.height);
-  return { src: encodeRaster(canvas), width: canvas.width, height: canvas.height };
+  return { src: encodeRaster(canvas), width: canvas.width, height: canvas.height, canvas };
 }
 
 export type CropBox = [number, number, number, number];
@@ -43,11 +44,20 @@ export type ImportedPlan = {
   pages: number;
   pdf?: ArrayBuffer;
   crop: CropBox;
+  labels?: PlanLabel[];
 };
 
-async function withCrop(plan: Omit<ImportedPlan, "crop">): Promise<ImportedPlan> {
+async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
   const crop = await guessFloorCrop(plan.src, plan.width, plan.height);
-  return { ...plan, crop: [crop[0], crop[1], crop[2], crop[3]] };
+  let labels = plan.labels;
+  if (!labels?.length) {
+    try {
+      labels = plan.pdf ? await readPdfLabels(plan.pdf, plan.page, plan.width, plan.height) : await readImageLabels(reading ?? plan.src);
+    } catch {
+      labels = [];
+    }
+  }
+  return { ...plan, labels, crop: [crop[0], crop[1], crop[2], crop[3]] };
 }
 
 export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
@@ -87,6 +97,7 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
     width: canvas.width,
     height: canvas.height,
     crop: [plan.height - y - h, x, h, w],
+    labels: plan.labels?.map((label) => ({ ...label, x: plan.height - label.y, y: label.x })),
   };
 }
 
@@ -97,15 +108,18 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   if (/\.dxf$/.test(name)) {
     const drawing = readDxf(await file.text());
     const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
-    return withCrop({
-      name: file.name,
-      src: raster.src,
-      width: raster.width,
-      height: raster.height,
-      suggestedWidth: drawing.widthMetres,
-      page: 1,
-      pages: 1,
-    });
+    return withCrop(
+      {
+        name: file.name,
+        src: raster.src,
+        width: raster.width,
+        height: raster.height,
+        suggestedWidth: drawing.widthMetres,
+        page: 1,
+        pages: 1,
+      },
+      raster.canvas,
+    );
   }
   if (/\.pdf$/.test(name) || file.type === "application/pdf") {
     const pdf = await file.arrayBuffer();
@@ -137,14 +151,17 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
       const width = image.naturalWidth || 1600;
       const height = image.naturalHeight || 1000;
       const raster = rasterize(image, width, height);
-      return withCrop({
-        name: file.name,
-        src: raster.src,
-        width: raster.width,
-        height: raster.height,
-        page: 1,
-        pages: 1,
-      });
+      return withCrop(
+        {
+          name: file.name,
+          src: raster.src,
+          width: raster.width,
+          height: raster.height,
+          page: 1,
+          pages: 1,
+        },
+        raster.canvas,
+      );
     } catch {
       throw new Error("This SVG could not be opened. Export it as PDF or PNG, then import that.");
     } finally {
@@ -155,14 +172,17 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
     const bitmap = await createImageBitmap(file);
     const raster = rasterize(bitmap, bitmap.width, bitmap.height);
     bitmap.close();
-    return withCrop({
-      name: file.name,
-      src: raster.src,
-      width: raster.width,
-      height: raster.height,
-      page: 1,
-      pages: 1,
-    });
+    return withCrop(
+      {
+        name: file.name,
+        src: raster.src,
+        width: raster.width,
+        height: raster.height,
+        page: 1,
+        pages: 1,
+      },
+      raster.canvas,
+    );
   } catch {
     throw new Error("This image could not be opened. Use a PDF, PNG, JPEG, WebP, or SVG floor plan.");
   }

@@ -124,6 +124,9 @@ export type Underlay = {
   w: number;
   h: number;
   op: number;
+  labels?: Array<{ text: string; x: number; y: number }>;
+  imageWidth?: number;
+  imageHeight?: number;
 };
 
 export type StudioState = {
