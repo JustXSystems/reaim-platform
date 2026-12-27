@@ -81,3 +81,22 @@ describe("open floor conversion", () => {
     assert.ok(traced.rooms >= 5, `compact suite rooms ${traced.rooms}`);
   });
 });
+
+describe("irregular plates", () => {
+  test("L-wing conversion keeps the drawn rooms inside the L", async () => {
+    const traced = await traceSample("public/samples/cad/cad-l-wing.png", 30);
+    const rooms = traced.entities.filter(isRoom);
+    assert.ok(rooms.length >= 5, `L-wing rooms ${rooms.length}`);
+    assert.equal(
+      rooms.some((room) => room.x > 24 && room.y > 16 && room.w > 8 && room.d > 8),
+      false,
+      "empty southeast of the L became a room",
+    );
+    assert.ok(rooms.some((room) => room.w * room.d > 40), "L-wing open floor missing");
+  });
+
+  test("square plates keep meeting, board, core, and open floor", async () => {
+    const traced = await traceSample("public/samples/cad/cad-square-plate.png", 22);
+    assert.ok(traced.rooms >= 4, `square plate rooms ${traced.rooms}`);
+  });
+});

@@ -468,11 +468,119 @@ function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean
   return { entities, rooms, walls: wallsAdded };
 }
 
+function wallMask(canvas: HTMLCanvasElement) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const data = canvas.getContext("2d")!.getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    const r = data[i * 4];
+    const g = data[i * 4 + 1];
+    const b = data[i * 4 + 2];
+    const lum = (r * 3 + g * 6 + b) / 10;
+    if (lum < 168) mask[i] = 1;
+  }
+  const closed = new Uint8Array(mask);
+  for (let y = 1; y < h - 1; y += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
+      if (!mask[y * w + x]) continue;
+      for (let oy = -1; oy <= 1; oy += 1) {
+        for (let ox = -1; ox <= 1; ox += 1) closed[(y + oy) * w + x + ox] = 1;
+      }
+    }
+  }
+  return { w, h, closed };
+}
+
+function traceInterior(canvas: HTMLCanvasElement, W: number, D: number) {
+  const { w, h, closed } = wallMask(canvas);
+  const mark = new Int32Array(w * h);
+  const flood = (start: number, id: number, blocked: (index: number) => boolean) => {
+    const queue = [start];
+    mark[start] = id;
+    let n = 0;
+    let x0 = w;
+    let x1 = 0;
+    let y0 = h;
+    let y1 = 0;
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const cell = queue[cursor];
+      const x = cell % w;
+      const y = (cell - x) / w;
+      n += 1;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x + 1);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y + 1);
+      const next = [cell - 1, cell + 1, cell - w, cell + w];
+      const ok = [x > 0, x < w - 1, y > 0, y < h - 1];
+      for (let i = 0; i < 4; i += 1) {
+        if (!ok[i] || mark[next[i]] || blocked(next[i])) continue;
+        mark[next[i]] = id;
+        queue.push(next[i]);
+      }
+    }
+    return { n, x0, x1, y0, y1 };
+  };
+  for (let x = 0; x < w; x += 1) {
+    if (!closed[x] && !mark[x]) flood(x, -1, (index) => Boolean(closed[index]));
+    const bottom = (h - 1) * w + x;
+    if (!closed[bottom] && !mark[bottom]) flood(bottom, -1, (index) => Boolean(closed[index]));
+  }
+  for (let y = 0; y < h; y += 1) {
+    const left = y * w;
+    const right = left + w - 1;
+    if (!closed[left] && !mark[left]) flood(left, -1, (index) => Boolean(closed[index]));
+    if (!closed[right] && !mark[right]) flood(right, -1, (index) => Boolean(closed[index]));
+  }
+  const scaleX = w / Math.max(W, 0.001);
+  const scaleY = h / Math.max(D, 0.001);
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const entities: Entity[] = [];
+  let id = 1;
+  for (let start = 0; start < mark.length; start += 1) {
+    if (mark[start] || closed[start]) continue;
+    const region = flood(start, id, (index) => Boolean(closed[index]) || mark[index] === -1);
+    id += 1;
+    const area = region.n / (scaleX * scaleY);
+    const boxW = (region.x1 - region.x0) / scaleX;
+    const boxH = (region.y1 - region.y0) / scaleY;
+    if (area < 1.2 || area > W * D * 0.98 || boxW < 0.8 || boxH < 0.8) continue;
+    if (region.n < 0.72 * (region.x1 - region.x0) * (region.y1 - region.y0)) continue;
+    const x = round2(region.x0 / scaleX);
+    const y = round2(region.y0 / scaleY);
+    const rw = round2(boxW);
+    const rd = round2(boxH);
+    entities.push({
+      id: nextEntityId(),
+      k: "other",
+      x: round2(x + rw / 2),
+      y: round2(y + rd / 2),
+      r: 0,
+      w: rw,
+      d: rd,
+      door: y + rd > D * 0.55 ? "n" : "s",
+      wall: area > W * D * 0.42 ? "open" : "solid",
+      name: `Room ${entities.length + 1}`,
+    });
+  }
+  return { entities, rooms: entities.length, walls: 0 };
+}
+
 export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
+  const interior = traceInterior(canvas, W, D);
   const first = trace1(canvas, W, D, false);
-  if (first.rooms) return first;
-  const second = trace1(canvas, W, D, true);
-  return second.rooms || second.walls > first.walls ? second : first;
+  const traced = first.rooms ? first : trace1(canvas, W, D, true);
+  const walls = traced.rooms || traced.walls > first.walls ? traced : first;
+  const interiorRooms = interior.entities.filter((entity) => (entity.w || 0) >= 1.5 && (entity.d || 0) >= 1.5);
+  const slivers = interior.rooms - interiorRooms.length;
+  if (interiorRooms.length >= 3 && slivers <= 2 && interiorRooms.length >= walls.rooms) {
+    return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
+  }
+  if (walls.rooms <= 1 && interiorRooms.length > walls.rooms) {
+    return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
+  }
+  return walls.rooms ? walls : interiorRooms.length ? { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 } : walls;
 }
 
 function occupancy(map: InkMap) {
