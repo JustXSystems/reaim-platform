@@ -62,10 +62,17 @@ function addPart(
   scene.add(mesh);
 }
 
+const LIGHT_COLORS = {
+  warm: { sky: 0xffe2c4, ground: 0x8a7460, sun: 0xffd6a3 },
+  neutral: { sky: 0xffffff, ground: 0x8aa0b5, sun: 0xfff1df },
+  cool: { sky: 0xe8f2ff, ground: 0x7f93a8, sun: 0xe2efff },
+} as const;
+
 export function populateStudioScene(scene: THREE.Scene, doc: LayoutDoc, look: Look, mode: "3d" | "render") {
+  const light = LIGHT_COLORS[look.light] ?? LIGHT_COLORS.neutral;
   scene.background = new THREE.Color(mode === "render" ? "#cfe0ea" : "#d7dee6");
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8aa0b5, 1.1));
-  const sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
+  scene.add(new THREE.HemisphereLight(light.sky, light.ground, 1.1));
+  const sun = new THREE.DirectionalLight(light.sun, 1.2);
   sun.position.set(12, 18, 8);
   sun.castShadow = true;
   scene.add(sun);
