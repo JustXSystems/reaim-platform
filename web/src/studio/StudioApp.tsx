@@ -719,6 +719,7 @@ export function StudioApp({
               <button type="button" className="studio-go" onClick={generate}>
                 Generate layouts
               </button>
+              <p className="studio-muted">A adds 10% more seats for growth. B matches your project. C uses 20% fewer, with more room and premium finishes.</p>
             </>
           ) : null}
           {leftTab === "lib" ? (
