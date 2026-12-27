@@ -214,3 +214,71 @@ export async function sheetPdf(svg: string) {
 export function planSvg(doc: LayoutDoc, look: Look) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: true })}</svg>`;
 }
+
+export function floorViewBox(doc: LayoutDoc) {
+  return `-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 6.2}`;
+}
+
+export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
+  const paper = white ? "#ffffff" : "#143254";
+  const ink = white ? "#101722" : "#edf0f2";
+  const muted = white ? "#5a6875" : "#a9bfd6";
+  const accent = white ? "#8a5208" : "#f0b66c";
+  const rooms = doc.ents.filter(isRoom);
+  let markup = `<rect x="-300" y="-300" width="900" height="900" fill="${paper}"/>`;
+  for (let x = 0, i = 0; x <= doc.W + 0.01; x += doc.W / 5, i += 1) {
+    markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${doc.D + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="${ink}">${"ABCDEF"[i]}</text>`;
+  }
+  for (let y = 0, i = 1; y <= doc.D + 0.01; y += doc.D / 3, i += 1) {
+    markup += `<line y1="${y}" y2="${y}" x1="-1.1" x2="${doc.W + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cy="${y}" cx="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="-1.55" y="${y + 0.17}" text-anchor="middle" font-size=".48" fill="${ink}">${i}</text>`;
+  }
+  markup += `<path d="M0 ${doc.D + 1.3}H${doc.W}M0 ${doc.D + 1.05}v.5M${doc.W} ${doc.D + 1.05}v.5M${doc.W + 1.2} 0V${doc.D}M${doc.W + 0.95} 0h.5M${doc.W + 0.95} ${doc.D}h.5" stroke="${accent}" stroke-width=".04" fill="none"/><text x="${doc.W / 2}" y="${doc.D + 1.95}" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.W * 1000)} mm</text><text transform="translate(${doc.W + 1.8} ${doc.D / 2}) rotate(90)" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.D * 1000)} mm</text>`;
+  for (const room of rooms) {
+    const box = rect(room);
+    markup +=
+      room.wall === "open"
+        ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width=".05" stroke-dasharray=".3 .2"/>`
+        : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}"/>`;
+    if (room.wall === "open") continue;
+    const door = doorAt(room);
+    const swing = room.door === "s" || room.door === "e" ? -1 : 1;
+    markup += door.h
+      ? `<path d="M${door.x - 0.45} ${door.y}h.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x - 0.45} ${door.y}v${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 0 : 1} ${door.x + 0.45} ${door.y}" fill="none" stroke="${ink}" stroke-width=".04"/>`
+      : `<path d="M${door.x} ${door.y - 0.45}v.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x} ${door.y - 0.45}h${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + 0.45}" fill="none" stroke="${ink}" stroke-width=".04"/>`;
+  }
+  for (const entity of doc.ents) {
+    if (isRoom(entity) || !furnitureSpec(entity)) continue;
+    markup += `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})" fill="${paper}" stroke="${ink}" stroke-width=".03">${lineSymbol(entity.k as FurnitureKind, entity.len)}</g>`;
+  }
+  markup += `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".22"/>`;
+  const window = (from: number, to: number, across: number, horizontal: boolean) => {
+    const count = Math.max(1, Math.round((to - from) / 3));
+    const span = (to - from) / count;
+    for (let index = 0; index < count; index += 1) {
+      const start = from + index * span + 0.2;
+      const length = span - 0.4;
+      if (horizontal) {
+        markup += `<rect x="${start}" y="${across - 0.127}" width="${length}" height=".254" fill="${paper}"/>`;
+        markup += `<rect x="${start}" y="${across - 0.125}" width="${length}" height=".25" fill="none" stroke="${ink}" stroke-width=".03"/>`;
+        markup += `<rect x="${start}" y="${across - 0.02}" width="${length}" height=".04" fill="${ink}"/>`;
+      } else {
+        markup += `<rect y="${start}" x="${across - 0.127}" height="${length}" width=".254" fill="${paper}"/>`;
+        markup += `<rect y="${start}" x="${across - 0.125}" height="${length}" width=".25" fill="none" stroke="${ink}" stroke-width=".03"/>`;
+        markup += `<rect y="${start}" x="${across - 0.02}" height="${length}" width=".04" fill="${ink}"/>`;
+      }
+    }
+  };
+  window(0, doc.W, -0.125, true);
+  window(0, doc.W / 2 - 0.9, doc.D + 0.125, true);
+  window(doc.W / 2 + 0.9, doc.W, doc.D + 0.125, true);
+  window(0, doc.D, -0.125, false);
+  window(0, doc.D, doc.W + 0.125, false);
+  markup += `<rect x="${doc.W / 2 - 0.9}" y="${doc.D - 0.02}" width="1.8" height=".3" fill="${paper}"/><path d="M${doc.W / 2 - 0.9} ${doc.D}v-.9A.9 .9 0 0 1 ${doc.W / 2} ${doc.D}A.9 .9 0 0 1 ${doc.W / 2 + 0.9} ${doc.D - 0.9}v.9" fill="none" stroke="${ink}" stroke-width=".05"/>`;
+  rooms.forEach((room, index) => {
+    const box = rect(room);
+    markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="${ink}">${index + 1}  ${escapeHtml(room.name || "Room")}</text>`;
+    markup += `<text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="${muted}">${box.w.toFixed(2)} × ${box.d.toFixed(2)}</text>`;
+  });
+  markup += `<text x="${doc.W / 2}" y="${doc.D + 0.72}" text-anchor="middle" font-size=".44" font-weight="600" fill="${ink}">Entrance</text>`;
+  return `<svg viewBox="${floorViewBox(doc)}" aria-label="Blueprint option ${option}" font-family="Arial, sans-serif">${markup}</svg>`;
+}
