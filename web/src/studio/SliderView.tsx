@@ -326,20 +326,22 @@ export function SliderView({ state }: { state: StudioState }) {
             aria-valuenow={Math.round(value)}
             onKeyDown={(event) => {
               const step = event.shiftKey ? 10 : 2;
+              const jump = event.key === "Home" ? 0 : event.key === "End" ? 100 : null;
               const delta =
                 (!vertical && event.key === "ArrowLeft") || (vertical && event.key === "ArrowUp")
                   ? -step
                   : (!vertical && event.key === "ArrowRight") || (vertical && event.key === "ArrowDown")
                     ? step
                     : 0;
-              if (!delta) return;
-              if (!four) setSplit((current) => clamp(current + delta, 0, 100));
+              if (jump == null && !delta) return;
+              event.preventDefault();
+              if (!four) setSplit(jump ?? clamp(split + delta, 0, 100));
               else {
                 setFourSplits((current) => {
                   const next = [...current];
                   const min = index === 0 ? 0 : next[index - 1];
                   const max = index === next.length - 1 ? 100 : next[index + 1];
-                  next[index] = clamp(next[index] + delta, min, max);
+                  next[index] = clamp(jump ?? next[index] + delta, min, max);
                   return next;
                 });
               }
