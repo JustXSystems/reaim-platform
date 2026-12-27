@@ -174,6 +174,7 @@ export function SliderView({ state }: { state: StudioState }) {
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest(".studio-wipe-sides")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     stopPlay();
     if (zoom > 1 && !(event.target as HTMLElement).closest(".studio-wipe-handle")) {
@@ -217,57 +218,14 @@ export function SliderView({ state }: { state: StudioState }) {
   const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
   const layers = LAYERS.filter((item) => item.id !== "orig" || state.under);
 
+  const sides = [
+    { id: 0 as const, title: vertical ? "Top" : "Left", layer: leftLayer, option: left },
+    { id: 1 as const, title: vertical ? "Bottom" : "Right", layer: rightLayer, option: right },
+  ];
+
   return (
     <div className={`studio-wipe${vertical ? " vertical" : ""}`}>
       <div className="studio-wipe-picks">
-        {four ? null : (
-          <>
-            <label>
-              Left view
-              <select aria-label={vertical ? "Top side view" : "Left side view"} value={leftLayer} onChange={(event) => pickSide(0, event.target.value as WipeLayer, left)}>
-                {layers.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {vertical ? "Top" : "Left"}
-              <select value={left} onChange={(event) => pickSide(0, leftLayer, event.target.value as OptionId)} disabled={leftLayer === "orig"}>
-                {(["A", "B", "C"] as OptionId[]).map((option) => (
-                  <option key={option} value={option}>
-                    {option} · {OPTIONS[option]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Right view
-              <select aria-label={vertical ? "Bottom side view" : "Right side view"} value={rightLayer} onChange={(event) => pickSide(1, event.target.value as WipeLayer, right)}>
-                {layers.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {vertical ? "Bottom" : "Right"}
-              <select value={right} onChange={(event) => pickSide(1, rightLayer, event.target.value as OptionId)} disabled={rightLayer === "orig"}>
-                {(["A", "B", "C"] as OptionId[]).map((option) => (
-                  <option key={option} value={option}>
-                    {option} · {OPTIONS[option]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Slider
-              <input type="range" min={0} max={100} value={split} onChange={(event) => setSplit(Number(event.target.value))} />
-            </label>
-          </>
-        )}
         <div className="studio-wipe-tools">
           {four ? null : (
             <>
@@ -377,6 +335,38 @@ export function SliderView({ state }: { state: StudioState }) {
             </div>
           );
         })}
+        {four ? null : (
+          <div className="studio-wipe-sides">
+            {sides.map((side) => (
+              <fieldset key={side.id}>
+                <legend>{side.title}</legend>
+                <select
+                  aria-label={`${side.title} side view`}
+                  value={side.layer}
+                  onChange={(event) => pickSide(side.id, event.target.value as WipeLayer, side.option)}
+                >
+                  {layers.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={`${side.title} side layout option`}
+                  value={side.option}
+                  disabled={side.layer === "orig"}
+                  onChange={(event) => pickSide(side.id, side.layer, event.target.value as OptionId)}
+                >
+                  {(["A", "B", "C"] as OptionId[]).map((option) => (
+                    <option key={option} value={option}>
+                      {option} · {OPTIONS[option]}
+                    </option>
+                  ))}
+                </select>
+              </fieldset>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
