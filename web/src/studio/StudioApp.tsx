@@ -1,6 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { updateProject } from "@/lib/api";
 import {
   ACCENTS,
   clamp,
@@ -91,6 +93,7 @@ export function StudioApp({
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [wide, setWide] = useState(false);
+  const router = useRouter();
 
   const doc = currentDoc(state);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
@@ -692,6 +695,12 @@ export function StudioApp({
                   onBlur={() => {
                     setState((current) => {
                       persist(current);
+                      const name = current.meta.proj.trim();
+                      if (project?.id && name && name !== project.name) {
+                        updateProject(project.id, { name })
+                          .then(() => router.refresh())
+                          .catch(() => setToast("The project name could not be saved."));
+                      }
                       return current;
                     });
                   }}
