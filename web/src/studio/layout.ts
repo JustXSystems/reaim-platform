@@ -337,12 +337,28 @@ function fillBandProgram(rooms: BandRoom[], span: number): BandRoom[] {
 }
 
 function amenityRooms(W: number): BandRoom[] {
-  const rooms: BandRoom[] = [
-    { k: "pantry", name: "Pantry", min: 3.2, target: program.pantryWidth, max: Math.max(program.pantryWidth, 8.4), wall: "solid" },
-    { k: "reception", name: "Reception", min: 4, target: program.receptionWidth, max: Math.max(program.receptionWidth, 10.2), wall: "open" },
-  ];
+  const rooms: BandRoom[] = [{ k: "reception", name: "Reception", min: 4, target: program.receptionWidth, max: Math.max(program.receptionWidth, 10.2), wall: "open" }];
   if (W >= 11) rooms.push({ k: "lounge", name: "Lounge", min: 3.4, target: program.loungeWidth, max: Math.max(program.loungeWidth, 9.4), wall: "open" });
+  rooms.push({ k: "pantry", name: "Pantry", min: 3.2, target: program.pantryWidth, max: Math.max(program.pantryWidth, 8.4), wall: "solid" });
   return rooms;
+}
+
+function quietRooms(floor: Floor): BandRoom[] {
+  return fillBandProgram([...cabinRooms(), ...supportRooms(floor)], floor.W);
+}
+
+function zoneDepths(floor: Floor) {
+  const quiet = Math.min(plan.option === "C" ? 5.2 : 4.8, Math.max(3.2, floor.D * 0.2));
+  const meet = Math.min(plan.option === "C" ? 5.4 : 4.8, Math.max(3.1, floor.D * 0.19));
+  const amenity = Math.min(plan.option === "C" ? 5.2 : 4.6, Math.max(3.1, floor.D * (plan.option === "C" ? 0.22 : 0.18)));
+  const open = floor.D - quiet - meet - amenity;
+  if (open >= 4.2) return { quiet: round2(quiet), meet: round2(meet), amenity: round2(amenity) };
+  const scale = Math.max(0.7, (floor.D - 4.2) / (quiet + meet + amenity));
+  return {
+    quiet: round2(Math.max(2.8, quiet * scale)),
+    meet: round2(Math.max(2.8, meet * scale)),
+    amenity: round2(Math.max(2.8, amenity * scale)),
+  };
 }
 
 function packBenches(
@@ -463,42 +479,36 @@ function placeBooths(entities: Entity[], brief: Brief, option: OptionId, spots: 
   if (left > 0) notes.push(`${left} phone booths did not fit beside reception.`);
 }
 
-function bandDepth(floor: Floor) {
-  const room = Math.min(plan.option === "C" ? 5.6 : 5.2, Math.max(3.2, floor.D * (plan.option === "A" ? 0.2 : plan.option === "C" ? 0.25 : 0.23)));
-  const amenity = Math.min(plan.option === "C" ? 5.2 : 4.8, Math.max(3.1, floor.D * (plan.option === "C" ? 0.24 : 0.2)));
-  const open = floor.D - room - amenity;
-  if (open >= 4.4) return { room: round2(room), amenity: round2(amenity) };
-  const scale = Math.max(0.72, (floor.D - 4.4) / (room + amenity));
-  return { room: round2(Math.max(2.8, room * scale)), amenity: round2(Math.max(2.8, amenity * scale)) };
-}
-
 function seatTarget() {
   return program.seats;
 }
 
 function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
   const entities: Entity[] = [];
-  const { room, amenity } = bandDepth(floor);
+  const { quiet, meet, amenity } = zoneDepths(floor);
   const cabins = cabinRooms();
-  const topRooms = fillBandProgram(
-    plan.wrapRooms ? [...meetingRooms(), ...supportRooms(floor)] : [...meetingRooms(), ...cabins, ...supportRooms(floor)],
-    floor.W,
-  );
-  const placedTop = placeBand(entities, ordered(topRooms), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
-  if (placedTop < topRooms.length) notes.push(`Only ${placedTop} enclosed rooms fit along the ${round1(floor.W)} m wall.`);
+  const northRooms = plan.wrapRooms ? fillBandProgram([...supportRooms(floor)], floor.W) : quietRooms(floor);
+  const placedTop = placeBand(entities, ordered(northRooms), 0, quiet / 2, floor.W, quiet, true, "s", option, floor.W, floor.D);
+  if (placedTop < northRooms.length) notes.push(`Only ${placedTop} quiet or support rooms fit along the ${round1(floor.W)} m wall.`);
+  const meetY = floor.D - amenity - meet / 2;
   const y0 = floor.D - amenity;
   const side = round2(Math.min(5.2, Math.max(3.2, floor.W * 0.16)));
   const wrapEast = plan.spineEast;
-  if (plan.wrapRooms && cabins.length) {
-    placeBand(entities, ordered(cabins), room, wrapEast ? floor.W - side / 2 : side / 2, floor.D - room - amenity, side, false, wrapEast ? "w" : "e", option, floor.W, floor.D);
+  const wrapCabins = plan.wrapRooms && cabins.length > 0;
+  const meetOrigin = wrapCabins && !wrapEast ? side : 0;
+  const meetSpan = wrapCabins ? floor.W - side : floor.W;
+  const placedMeet = placeBand(entities, ordered(meetingRooms()), meetOrigin, meetY, meetSpan, meet, true, "n", option, floor.W, floor.D);
+  if (placedMeet < meetingRooms().length) notes.push(`Only ${placedMeet} visitor meeting rooms fit beside reception.`);
+  if (wrapCabins) {
+    placeBand(entities, ordered(cabins), quiet, wrapEast ? floor.W - side / 2 : side / 2, floor.D - quiet - meet - amenity, side, false, wrapEast ? "w" : "e", option, floor.W, floor.D);
   }
-  placeBand(entities, ordered(amenityRooms(floor.W)), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
+  placeBand(entities, amenityRooms(floor.W), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   packDesks(
     entities,
     (plan.wrapRooms && cabins.length && !wrapEast ? side : 0) + 0.4,
-    room + 1.2,
+    quiet + 1.2,
     floor.W - (plan.wrapRooms && cabins.length && wrapEast ? side : 0) - 0.4,
-    y0 - 1.2,
+    floor.D - amenity - meet - 1.2,
     seatTarget(),
     option,
     notes,
@@ -510,15 +520,16 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
     brief,
     option,
     [
-      [1.1, room + 1.5],
-      [floor.W - 1.1, room + 1.5],
-      [floor.W / 2, y0 - 1.4],
+      [1.1, quiet + 1.5],
+      [floor.W - 1.1, quiet + 1.5],
+      [floor.W / 2, y0 - meet - 1.4],
       [2.4, y0 - 1.4],
     ],
     notes,
     floor.W,
     floor.D,
   );
+  notes.push("Zoned arrival and visitor meetings at the entry, open work in the middle, and quiet rooms deeper in the floor.");
   return entities;
 }
 
@@ -528,16 +539,17 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
   const amenity = round2(Math.min(4.8, Math.max(3.1, floor.D * 0.16)));
   const stack = fillBandProgram(
     [
-      ...meetingRooms(),
       ...cabinRooms(),
-      { k: "pantry", name: "Pantry", min: 3.2, target: round2(Math.min(5.4, Math.max(3.6, floor.D * 0.14))), wall: "solid" },
       ...supportRooms(floor),
+      ...meetingRooms(),
+      { k: "pantry", name: "Pantry", min: 3.2, target: round2(Math.min(5.4, Math.max(3.6, floor.D * 0.14))), wall: "solid" },
     ],
     floor.D - amenity,
   );
   const east = plan.spineEast;
   const placed = placeBand(entities, ordered(stack), 0, east ? floor.W - side / 2 : side / 2, floor.D - amenity, side, false, east ? "w" : "e", option, floor.W, floor.D);
   if (placed < stack.length) notes.push(`Only ${placed} rooms fit along the ${round1(floor.D)} m spine.`);
+  notes.push("Zoned reception at the entry, meetings and pantry toward arrival, and cabins deeper along the spine.");
   placeBand(
     entities,
     [
@@ -580,29 +592,33 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
 
 function layoutSquare(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
   const entities: Entity[] = [];
-  const { room, amenity } = bandDepth(floor);
+  const { quiet, meet, amenity } = zoneDepths(floor);
   const side = round2(Math.min(5.6, Math.max(3.2, floor.W * 0.24)));
-  placeBand(entities, ordered(fillBandProgram([...meetingRooms(), ...supportRooms(floor)], floor.W)), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
+  placeBand(entities, ordered(fillBandProgram([...supportRooms(floor)], floor.W)), 0, quiet / 2, floor.W, quiet, true, "s", option, floor.W, floor.D);
   const cabins = cabinRooms();
   const east = plan.spineEast;
+  const meetOrigin = cabins.length && !east ? side : 0;
+  const meetSpan = cabins.length ? floor.W - side : floor.W;
+  placeBand(entities, ordered(meetingRooms()), meetOrigin, floor.D - amenity - meet / 2, meetSpan, meet, true, "n", option, floor.W, floor.D);
   if (cabins.length) {
-    const placed = placeBand(entities, ordered(cabins), room, east ? floor.W - side / 2 : side / 2, floor.D - room - amenity, side, false, east ? "w" : "e", option, floor.W, floor.D);
+    const placed = placeBand(entities, ordered(cabins), quiet, east ? floor.W - side / 2 : side / 2, floor.D - quiet - meet - amenity, side, false, east ? "w" : "e", option, floor.W, floor.D);
     if (placed < cabins.length) notes.push(`Only ${placed} cabins fit on the side wall.`);
   }
-  placeBand(entities, ordered(amenityRooms(floor.W)), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
+  placeBand(entities, amenityRooms(floor.W), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   packDesks(
     entities,
     (cabins.length && !east ? side : 0) + 1.2,
-    room + 1.2,
+    quiet + 1.2,
     floor.W - (cabins.length && east ? side : 0) - 0.4,
-    floor.D - amenity - 1.2,
+    floor.D - amenity - meet - 1.2,
     seatTarget(),
     option,
     notes,
     floor.W,
     floor.D,
   );
-  placeBooths(entities, brief, option, east ? [[1.2, room + 1.6], [1.2, floor.D - amenity - 1.5]] : [[floor.W - 1.2, room + 1.6], [floor.W - 1.2, floor.D - amenity - 1.5]], notes, floor.W, floor.D);
+  placeBooths(entities, brief, option, east ? [[1.2, quiet + 1.6], [1.2, floor.D - amenity - 1.5]] : [[floor.W - 1.2, quiet + 1.6], [floor.W - 1.2, floor.D - amenity - 1.5]], notes, floor.W, floor.D);
+  notes.push("Zoned arrival at the entry, visitor meetings beside reception, and cabins on the quieter side wall.");
   return entities;
 }
 
@@ -617,12 +633,10 @@ function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: stri
   if (canEnclose && plan.option === "C" && floor.W >= 11) top.push({ k: "focus", name: "Focus room", min: 2.4, target: 2.6, wall: "glass" });
   if (top.length) placeBand(entities, ordered(top), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
   else if (brief.meet || brief.cab) notes.push("The compact floor kept collaboration open instead of extra enclosed rooms.");
-  const amenities: BandRoom[] = [
-    { k: "pantry", name: "Pantry", min: 2.8, target: Math.max(2.8, floor.W * 0.32), wall: "solid" },
-    { k: "reception", name: "Reception", min: 3.4, target: Math.max(3.4, floor.W * 0.4), wall: "open" },
-  ];
+  const amenities: BandRoom[] = [{ k: "reception", name: "Reception", min: 3.4, target: Math.max(3.4, floor.W * 0.4), wall: "open" }];
   if (floor.W >= 12 || plan.option === "C") amenities.push({ k: "lounge", name: "Lounge", min: 3, target: Math.max(3, floor.W * (plan.option === "C" ? 0.3 : 0.26)), wall: "open" });
-  placeBand(entities, ordered(amenities), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
+  amenities.push({ k: "pantry", name: "Pantry", min: 2.8, target: Math.max(2.8, floor.W * 0.32), wall: "solid" });
+  placeBand(entities, amenities, 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   const topUsed = top.length ? room : 0;
   packDesks(entities, 0.35, topUsed + 1.05, floor.W - 0.35, floor.D - amenity - 1.05, seatTarget(), option, notes, floor.W, floor.D);
   if (brief.booth) placeBooths(entities, brief, option, [[floor.W - 1, topUsed + 1.3]], notes, floor.W, floor.D);
@@ -631,10 +645,10 @@ function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: stri
 
 function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
   const entities: Entity[] = [];
-  const { room, amenity } = bandDepth(floor);
-  const topRooms = fillBandProgram([...meetingRooms(), ...cabinRooms(), ...supportRooms(floor)], floor.W);
-  placeBand(entities, ordered(topRooms), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
-  placeBand(entities, ordered(amenityRooms(floor.W)), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
+  const { quiet, meet, amenity } = zoneDepths(floor);
+  placeBand(entities, ordered(quietRooms(floor)), 0, quiet / 2, floor.W, quiet, true, "s", option, floor.W, floor.D);
+  placeBand(entities, ordered(meetingRooms()), 0, floor.D - amenity - meet / 2, floor.W, meet, true, "n", option, floor.W, floor.D);
+  placeBand(entities, amenityRooms(floor.W), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   const want = seatTarget();
   const split = floor.W >= floor.D;
   const midGap = 1.8;
@@ -642,21 +656,22 @@ function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: strin
   const secondShare = want - firstShare;
   if (split) {
     const half = (floor.W - midGap) / 2;
-    packDesks(entities, 0.4, room + 1.2, half, floor.D - amenity - 1.2, firstShare, option, notes, floor.W, floor.D);
-    packDesks(entities, half + midGap, room + 1.2, floor.W - 0.4, floor.D - amenity - 1.2, secondShare, option, notes, floor.W, floor.D);
+    packDesks(entities, 0.4, quiet + 1.2, half, floor.D - amenity - meet - 1.2, firstShare, option, notes, floor.W, floor.D);
+    packDesks(entities, half + midGap, quiet + 1.2, floor.W - 0.4, floor.D - amenity - meet - 1.2, secondShare, option, notes, floor.W, floor.D);
   } else {
-    const half = (floor.D - room - amenity - midGap) / 2;
-    packDesks(entities, 0.4, room + 1.2, floor.W - 0.4, room + 1.2 + half, firstShare, option, notes, floor.W, floor.D);
-    packDesks(entities, 0.4, room + 1.2 + half + midGap, floor.W - 0.4, floor.D - amenity - 1.2, secondShare, option, notes, floor.W, floor.D);
+    const half = (floor.D - quiet - meet - amenity - midGap) / 2;
+    packDesks(entities, 0.4, quiet + 1.2, floor.W - 0.4, quiet + 1.2 + half, firstShare, option, notes, floor.W, floor.D);
+    packDesks(entities, 0.4, quiet + 1.2 + half + midGap, floor.W - 0.4, floor.D - amenity - meet - 1.2, secondShare, option, notes, floor.W, floor.D);
   }
+  notes.push("Zoned a campus arrival court, visitor meetings beside reception, and quieter team rooms on the far wall.");
   placeBooths(
     entities,
     brief,
     option,
     [
-      [1.1, room + 1.5],
-      [floor.W - 1.1, room + 1.5],
-      [floor.W / 2, (room + floor.D - amenity) / 2],
+      [1.1, quiet + 1.5],
+      [floor.W - 1.1, quiet + 1.5],
+      [floor.W / 2, (quiet + floor.D - amenity - meet) / 2],
     ],
     notes,
     floor.W,

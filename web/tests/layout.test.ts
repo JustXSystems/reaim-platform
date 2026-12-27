@@ -209,6 +209,24 @@ describe("layout engine across floor sizes", () => {
     if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
   });
 
+  test("typical floors keep reception at entry and meetings closer to arrival than cabins", () => {
+    for (const floor of FLOORS.filter((item) => item.topology !== "compact")) {
+      const label = `${floor.W} × ${floor.D} m ${floor.name}`;
+      const doc = generateOptions(brief(floor.W, floor.D), 0).B;
+      const rooms = roomsOf(doc);
+      const reception = rooms.find((room) => room.k === "reception");
+      if (!reception) fail(label, "reception was missing from the arrival zone");
+      if (reception.y < floor.D * 0.55) fail(label, "reception was not placed on the entry side", `${reception.y.toFixed(2)}`);
+      const meetings = rooms.filter((room) => room.k === "meeting" || room.k === "board");
+      const cabins = rooms.filter((room) => room.k === "cabin");
+      if (meetings.length && cabins.length) {
+        const meetY = meetings.reduce((sum, room) => sum + room.y, 0) / meetings.length;
+        const cabinY = cabins.reduce((sum, room) => sum + room.y, 0) / cabins.length;
+        if (meetY <= cabinY) fail(label, "meeting rooms were not closer to arrival than cabins", `meet ${meetY.toFixed(2)} cabin ${cabinY.toFixed(2)}`);
+      }
+    }
+  });
+
   test("architect programs differ by strategy before rooms are drawn", () => {
     const floor = { W: 32, D: 16, area: 512 };
     const brief32 = brief(32, 16, 40);
