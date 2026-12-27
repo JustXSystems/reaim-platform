@@ -469,8 +469,9 @@ function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean
 }
 
 function wallMask(canvas: HTMLCanvasElement) {
-  const w = canvas.width;
-  const h = canvas.height;
+  const ink = inkMap(canvas);
+  const w = ink.w;
+  const h = ink.h;
   const data = canvas.getContext("2d")!.getImageData(0, 0, w, h).data;
   const mask = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i += 1) {
@@ -478,14 +479,14 @@ function wallMask(canvas: HTMLCanvasElement) {
     const g = data[i * 4 + 1];
     const b = data[i * 4 + 2];
     const lum = (r * 3 + g * 6 + b) / 10;
-    if (lum < 168) mask[i] = 1;
+    if (lum < 196 || ink.O[i]) mask[i] = 1;
   }
   const closed = new Uint8Array(mask);
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
+  for (let y = 2; y < h - 2; y += 1) {
+    for (let x = 2; x < w - 2; x += 1) {
       if (!mask[y * w + x]) continue;
-      for (let oy = -1; oy <= 1; oy += 1) {
-        for (let ox = -1; ox <= 1; ox += 1) closed[(y + oy) * w + x + ox] = 1;
+      for (let oy = -2; oy <= 2; oy += 1) {
+        for (let ox = -2; ox <= 2; ox += 1) closed[(y + oy) * w + x + ox] = 1;
       }
     }
   }
@@ -572,15 +573,17 @@ export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
   const first = trace1(canvas, W, D, false);
   const traced = first.rooms ? first : trace1(canvas, W, D, true);
   const walls = traced.rooms || traced.walls > first.walls ? traced : first;
-  const interiorRooms = interior.entities.filter((entity) => (entity.w || 0) >= 1.5 && (entity.d || 0) >= 1.5);
+  const interiorRooms = interior.entities.filter((entity) => (entity.w || 0) >= 1.6 && (entity.d || 0) >= 1.6);
+  const wallRooms = walls.entities.filter((entity) => (entity.w || 0) >= 1.6 && (entity.d || 0) >= 1.6);
   const slivers = interior.rooms - interiorRooms.length;
-  if (interiorRooms.length >= 3 && slivers <= 2 && interiorRooms.length >= walls.rooms) {
+  if (interiorRooms.length >= 2 && slivers <= 3 && interiorRooms.length >= wallRooms.length) {
     return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
   }
-  if (walls.rooms <= 1 && interiorRooms.length > walls.rooms) {
-    return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
+  if (wallRooms.length) {
+    const kept = walls.entities.filter((entity) => !(entity.w && entity.d) || ((entity.w || 0) >= 1.6 && (entity.d || 0) >= 1.6));
+    return { entities: kept, rooms: wallRooms.length, walls: kept.filter((entity) => entity.k === "psolid" || entity.k === "pglass").length };
   }
-  return walls.rooms ? walls : interiorRooms.length ? { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 } : walls;
+  return interiorRooms.length ? { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 } : walls;
 }
 
 function occupancy(map: InkMap) {
@@ -636,10 +639,14 @@ function inkCrop(map: InkMap): [number, number, number, number] | null {
   return [left, top, right - left + 1, bottom - top + 1];
 }
 
+function sheetFrame(box: [number, number, number, number], imageW: number, imageH: number) {
+  return box[0] < imageW * 0.05 && box[1] < imageH * 0.05 && box[0] + box[2] > imageW * 0.95 && box[1] + box[3] > imageH * 0.95;
+}
+
 function coversPlate(box: [number, number, number, number], plate: [number, number, number, number] | null, imageW: number, imageH: number) {
   const area = box[2] * box[3];
-  if (area < imageW * imageH * 0.12) return false;
-  if (!plate) return area > imageW * imageH * 0.18;
+  if (sheetFrame(box, imageW, imageH) || area < imageW * imageH * 0.12) return false;
+  if (!plate || sheetFrame(plate, imageW, imageH)) return box[2] > imageW * 0.35 && box[3] > imageH * 0.28;
   return box[2] >= plate[2] * 0.62 && box[3] >= plate[3] * 0.62 && area >= plate[2] * plate[3] * 0.45;
 }
 
@@ -684,9 +691,11 @@ export function guessCropFromCanvas(canvas: HTMLCanvasElement) {
   const horizWalls = wallsFrom(horizontal, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
   const vertWalls = wallsFrom(vertical, thin, Math.max(2, 3.5 * unit), 16 * unit, join);
   const walls = pick(horizWalls.W, vertWalls.W) || pick(mergeW(horizWalls.T, join, 2), mergeW(vertWalls.T, join, 2));
-  if (walls) return padCrop(walls, ink.w, ink.h, 1);
-  const chosen = tightenToLongWalls(plate, horizWalls, vertWalls) || plate;
-  return chosen ? padCrop(chosen, ink.w, ink.h, 2) : null;
+  if (walls && !sheetFrame(walls, ink.w, ink.h)) return padCrop(walls, ink.w, ink.h, 1);
+  const framed = Boolean(plate && sheetFrame(plate, ink.w, ink.h));
+  const inner = framed ? tightenToLongWalls([ink.w * 0.06, ink.h * 0.06, ink.w * 0.88, ink.h * 0.88], horizWalls, vertWalls) : null;
+  const chosen = inner && !sheetFrame(inner, ink.w, ink.h) ? inner : plate && !framed ? plate : inner;
+  return chosen ? padCrop(chosen, ink.w, ink.h, chosen === plate ? 2 : 1) : null;
 }
 
 function tightenToLongWalls(

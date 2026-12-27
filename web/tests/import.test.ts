@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRoom } from "../src/studio/catalog";
-import { canvasFromImage, croppedCanvas } from "./canvasEnv";
+import { canvasFromImage, canvasFromPdf, cropCanvas, croppedCanvas } from "./canvasEnv";
 import { fitReadingSize, MAX_RASTER, pdfReadingScale, RASTER_QUALITY } from "../src/studio/importPlan";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 
@@ -98,5 +98,34 @@ describe("irregular plates", () => {
   test("square plates keep meeting, board, core, and open floor", async () => {
     const traced = await traceSample("public/samples/cad/cad-square-plate.png", 22);
     assert.ok(traced.rooms >= 4, `square plate rooms ${traced.rooms}`);
+  });
+});
+
+async function tracePdf(file: string, W: number) {
+  const canvas = await canvasFromPdf(join(root, file));
+  const crop = guessCropFromCanvas(canvas);
+  assert.ok(crop, `${file} produced no crop`);
+  const depth = W * (crop[3] / crop[2]);
+  return { depth, traced: tracePlan(cropCanvas(canvas, crop), W, depth), crop };
+}
+
+describe("CAD PDF sheets", () => {
+  test("tower PDF crops to the square floor and keeps the offices", async () => {
+    const { depth, traced } = await tracePdf("public/samples/pdf/cad-tower-typical.pdf", 18);
+    assert.ok(Math.abs(depth - 18) < 0.4, `tower depth ${depth}`);
+    assert.ok(traced.rooms >= 5, `tower rooms ${traced.rooms}`);
+  });
+
+  test("dual-core PDF keeps the open floors instead of sliver rooms", async () => {
+    const { depth, traced } = await tracePdf("public/samples/pdf/cad-dual-core.pdf", 42);
+    const rooms = traced.entities.filter(isRoom);
+    assert.ok(Math.abs(depth - 18) < 0.5, `dual-core depth ${depth}`);
+    assert.ok(rooms.length >= 2, `dual-core rooms ${rooms.length}`);
+    assert.equal(rooms.every((room) => room.w >= 8), true, `dual-core still has sliver rooms ${rooms.map((room) => room.w).join(",")}`);
+  });
+
+  test("clinic PDF keeps the drawn rooms as separate spaces", async () => {
+    const { traced } = await tracePdf("public/samples/pdf/cad-clinic-floor.pdf", 24);
+    assert.ok(traced.rooms >= 7, `clinic rooms ${traced.rooms}`);
   });
 });

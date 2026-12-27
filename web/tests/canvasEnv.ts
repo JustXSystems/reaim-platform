@@ -19,10 +19,29 @@ export async function canvasFromImage(file: string) {
   return canvas as unknown as HTMLCanvasElement;
 }
 
+export async function canvasFromPdf(file: string) {
+  const { readFileSync } = await import("node:fs");
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const data = new Uint8Array(readFileSync(file));
+  const document = await pdfjs.getDocument({ data, disableWorker: true } as never).promise;
+  const page = await document.getPage(1);
+  const base = page.getViewport({ scale: 1 });
+  const scale = 3200 / Math.max(base.width, base.height, 1);
+  const viewport = page.getViewport({ scale });
+  const canvas = createCanvas(Math.max(1, Math.round(viewport.width)), Math.max(1, Math.round(viewport.height)));
+  await page.render({ canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, canvas: canvas as unknown as HTMLCanvasElement }).promise;
+  return canvas as unknown as HTMLCanvasElement;
+}
+
 export async function croppedCanvas(file: string, crop: [number, number, number, number]) {
   const { loadImage } = await import("@napi-rs/canvas");
   const image = await loadImage(file);
+  return cropCanvas(image, crop);
+}
+
+export function cropCanvas(source: { width: number; height: number }, crop: [number, number, number, number]) {
   const canvas = createCanvas(Math.max(1, Math.round(crop[2])), Math.max(1, Math.round(crop[3])));
-  canvas.getContext("2d").drawImage(image, crop[0], crop[1], crop[2], crop[3], 0, 0, canvas.width, canvas.height);
+  canvas.getContext("2d").drawImage(source as never, crop[0], crop[1], crop[2], crop[3], 0, 0, canvas.width, canvas.height);
   return canvas as unknown as HTMLCanvasElement;
 }
