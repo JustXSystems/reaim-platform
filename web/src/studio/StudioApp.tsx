@@ -50,15 +50,19 @@ import { BoqView } from "./BoqView";
 import { CompareView } from "./CompareView";
 import { SliderView } from "./SliderView";
 import { ToolbarMenus } from "./ToolbarMenus";
+import { VerifyDialog } from "./VerifyDialog";
+import { planVerifyReport, type VerifyReport } from "./verifyPlan";
 import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
-function convertToast(traced: { entities: { name?: string; w?: number; d?: number }[]; rooms: number; walls: number }) {
+function convertToast(traced: { entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
   if (!traced.entities.length) return "No walls were found. Check the scale, or draw rooms from the Library.";
   const kept = [...new Set(traced.entities.filter((entity) => entity.w && entity.d && entity.name && !/^Room \d+$/.test(entity.name)).map((entity) => entity.name as string))];
-  const summary = `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"} and ${traced.walls} separate wall${traced.walls === 1 ? "" : "s"}.`;
+  const doors = traced.entities.filter((entity) => entity.w && entity.d && entity.wall !== "open").length;
+  const walls = traced.walls || doors;
+  const summary = `Converted ${traced.rooms} room${traced.rooms === 1 ? "" : "s"}, ${walls} wall${walls === 1 ? "" : "s"}, and ${doors} door${doors === 1 ? "" : "s"}.`;
   return kept.length ? `${summary} Kept drawing names: ${kept.join(", ")}.` : `${summary} Named leftover rooms from the brief.`;
 }
 
@@ -94,6 +98,7 @@ export function StudioApp({
   const [future, setFuture] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState<ImportedPlan | null>(null);
+  const [verifying, setVerifying] = useState<VerifyReport | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
   const [pickingSample, setPickingSample] = useState(false);
   const [dropOver, setDropOver] = useState(false);
@@ -299,6 +304,7 @@ export function StudioApp({
         setImporting(null);
         setSelected(null);
         setView("plan");
+        setVerifying(planVerifyReport(planDoc, traced.walls));
         setToast(convertToast(traced));
       } catch (error) {
         commit({ ...state, under: underlay });
@@ -335,6 +341,7 @@ export function StudioApp({
       commit(next);
       setSelected(null);
       setView("plan");
+      setVerifying(planVerifyReport(planDoc, traced.walls));
       setToast(convertToast(traced));
     } catch (error) {
       setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
@@ -1027,6 +1034,16 @@ export function StudioApp({
             onDuplicate={duplicateSelected}
             onSwap={() => swapSelected()}
             onDelete={deleteSelected}
+          />
+        ) : null}
+        {verifying ? (
+          <VerifyDialog
+            report={verifying}
+            onConfirm={() => {
+              setVerifying(null);
+              setToast("Walls, scale and details confirmed.");
+            }}
+            onEdit={() => setVerifying(null)}
           />
         ) : null}
         {pickingSample ? <SampleGallery onPick={(sample) => void openSample(sample)} onCancel={() => setPickingSample(false)} /> : null}
