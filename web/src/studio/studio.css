@@ -303,3 +303,31 @@
   .studio-options { grid-template-columns: 1fr; }
   .studio-toolbar { align-items: stretch; }
 }
+
+.studio-shell :focus-visible {
+  outline: 2px solid #e8a44e;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell *,
+  .studio-shell *::before,
+  .studio-shell *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .studio-shell button,
+  .studio-shell input,
+  .studio-shell select,
+  .studio-shell textarea {
+    min-height: 44px;
+  }
+  .studio-shell input,
+  .studio-shell select,
+  .studio-shell textarea {
+    font-size: 16px;
+  }
+}
