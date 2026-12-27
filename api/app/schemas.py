@@ -1,7 +1,10 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+FinishLevel = Literal["compact", "standard", "premium"]
 
 
 class ProjectCreate(BaseModel):
@@ -9,7 +12,7 @@ class ProjectCreate(BaseModel):
     city: str = Field(default="Bengaluru", max_length=80)
     area_sqft: int = Field(default=0, ge=0)
     seats: int = Field(default=0, ge=0)
-    finish_level: str = Field(default="standard", max_length=40)
+    finish_level: FinishLevel = "standard"
 
 
 class ProjectOut(BaseModel):

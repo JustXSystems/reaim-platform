@@ -27,3 +27,18 @@ def test_create_and_list_projects() -> None:
         fetched = client.get(f"/projects/{body['id']}")
         assert fetched.status_code == 200
         assert fetched.json()["seats"] == 18
+
+
+def test_rejects_unknown_finish_level() -> None:
+    with TestClient(app) as client:
+        response = client.post(
+            "/projects",
+            json={
+                "name": "Invalid finish",
+                "city": "Bengaluru",
+                "area_sqft": 1800,
+                "seats": 18,
+                "finish_level": "luxury",
+            },
+        )
+    assert response.status_code == 422
