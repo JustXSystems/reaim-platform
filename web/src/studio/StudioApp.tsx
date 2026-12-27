@@ -74,7 +74,7 @@ export function StudioApp({
 
   const commit = (next: StudioState, snapshot = true) => {
     if (snapshot) {
-      const current = JSON.stringify(slimState(state));
+      const current = JSON.stringify({ ...slimState(state), under: state.under ?? null });
       setHistory((items) => [...items.slice(-59), current]);
       setFuture([]);
     }
@@ -127,7 +127,7 @@ export function StudioApp({
   const undo = () => {
     const previous = history.at(-1);
     if (!previous) return;
-    setFuture((items) => [JSON.stringify(slimState(state)), ...items]);
+    setFuture((items) => [JSON.stringify({ ...slimState(state), under: state.under ?? null }), ...items]);
     setHistory((items) => items.slice(0, -1));
     const restored = createStudioState(project, JSON.parse(previous) as Partial<StudioState>);
     setState(restored);
@@ -137,7 +137,7 @@ export function StudioApp({
   const redo = () => {
     const nextRaw = future[0];
     if (!nextRaw) return;
-    setHistory((items) => [...items, JSON.stringify(slimState(state))]);
+    setHistory((items) => [...items, JSON.stringify({ ...slimState(state), under: state.under ?? null })]);
     setFuture((items) => items.slice(1));
     const restored = createStudioState(project, JSON.parse(nextRaw) as Partial<StudioState>);
     setState(restored);
@@ -145,7 +145,11 @@ export function StudioApp({
   };
 
   const updateBrief = (key: keyof Brief, value: number) => {
-    setState({ ...state, brief: { ...state.brief, [key]: clampBriefValue(key, value) } });
+    setState((current) => {
+      const next = { ...current, brief: { ...current.brief, [key]: clampBriefValue(key, value) } };
+      persist(next);
+      return next;
+    });
   };
 
   const applyCopilot = (text: string) => {
@@ -290,7 +294,17 @@ export function StudioApp({
             <>
               <label>
                 Project name
-                <input value={state.meta.proj} maxLength={40} onChange={(event) => setState({ ...state, meta: { ...state.meta, proj: event.target.value } })} onBlur={() => persist(state)} />
+                <input
+                  value={state.meta.proj}
+                  maxLength={40}
+                  onChange={(event) => setState((current) => ({ ...current, meta: { ...current.meta, proj: event.target.value } }))}
+                  onBlur={() => {
+                    setState((current) => {
+                      persist(current);
+                      return current;
+                    });
+                  }}
+                />
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 {(
