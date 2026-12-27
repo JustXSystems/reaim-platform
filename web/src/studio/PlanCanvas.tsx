@@ -44,17 +44,20 @@ export const PlanCanvas = forwardRef<
   } | null>(null);
   const pointers = useRef(new Map<number, [number, number]>());
   const pinch = useRef(0);
+  const [live, setLive] = useState<LayoutDoc | null>(null);
+  const liveRef = useRef<LayoutDoc | null>(null);
+  const shown = live ?? doc;
 
   const markup = useMemo(
     () =>
-      drawPlan(doc, look, {
+      drawPlan(shown, look, {
         selected,
         clashes,
         dimensions,
         walk,
         underlay: Boolean(underlay),
       }),
-    [doc, look, selected, clashes, walk, dimensions, underlay],
+    [shown, look, selected, clashes, walk, dimensions, underlay],
   );
 
   const fit = useCallback(() => {
@@ -251,17 +254,22 @@ export const PlanCanvas = forwardRef<
             }
           }
         }
-        onChange(next, false);
+        liveRef.current = next;
+        setLive(next);
       }}
       onPointerUp={(event) => {
         pointers.current.delete(event.pointerId);
         if (pointers.current.size < 2) pinch.current = 0;
-        if (drag.current && drag.current.type !== "pan") onChange(doc, true);
+        if (drag.current && drag.current.type !== "pan" && liveRef.current) onChange(liveRef.current, true);
+        liveRef.current = null;
+        setLive(null);
         drag.current = null;
       }}
       onPointerCancel={(event) => {
         pointers.current.delete(event.pointerId);
         pinch.current = 0;
+        liveRef.current = null;
+        setLive(null);
         drag.current = null;
       }}
     >
