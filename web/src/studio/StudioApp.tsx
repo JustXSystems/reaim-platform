@@ -476,6 +476,9 @@ export function StudioApp({
         <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look))}>
           SVG
         </button>
+        <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur))}>
+          Blueprint SVG
+        </button>
         <button type="button" onClick={() => download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc))}>
           DXF
         </button>
