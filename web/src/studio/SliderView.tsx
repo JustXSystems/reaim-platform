@@ -65,6 +65,7 @@ export function SliderView({ state }: { state: StudioState }) {
   const handle = useRef(0);
   const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const playFrame = useRef(0);
+  const followed = useRef(state.cur);
 
   useEffect(() => {
     const node = stage.current;
@@ -87,6 +88,20 @@ export function SliderView({ state }: { state: StudioState }) {
   }, [four, left, leftLayer, right, rightLayer, state.cur, state.look, state.opt]);
 
   useEffect(() => () => cancelAnimationFrame(playFrame.current), []);
+
+  useEffect(() => {
+    const previous = followed.current;
+    if (previous === state.cur) return;
+    followed.current = state.cur;
+    let nextLeft = left === previous ? state.cur : left;
+    let nextRight = right === previous ? state.cur : right;
+    if (sameWipe(leftLayer, nextLeft, rightLayer, nextRight)) {
+      if (left === previous) nextLeft = previous;
+      else if (right === previous) nextRight = previous;
+    }
+    setLeft(nextLeft);
+    setRight(nextRight);
+  }, [left, leftLayer, right, rightLayer, state.cur]);
 
   const stopPlay = () => {
     cancelAnimationFrame(playFrame.current);
