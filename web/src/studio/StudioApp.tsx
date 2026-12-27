@@ -199,8 +199,9 @@ export function StudioApp({
   };
 
   const generate = () => {
-    const width = state.under && underlayVisible(state.under, state.cur, doc) ? state.under.W : doc.W;
-    const depth = state.under && underlayVisible(state.under, state.cur, doc) ? state.under.D : doc.D;
+    const underlaySize = Boolean(state.under && underlayVisible(state.under, state.cur, doc));
+    const width = underlaySize && state.under ? state.under.W : state.brief.W;
+    const depth = underlaySize && state.under ? state.under.D : state.brief.D;
     const blocked = generateBlockReason(width, depth);
     if (blocked) {
       setToast(blocked);
@@ -209,10 +210,11 @@ export function StudioApp({
     const brief = { ...state.brief, W: width, D: depth };
     generateSerial.current += 1;
     const variation = generateSerial.current;
+    const keepPlan = hasPlanGeometry(doc) && Math.abs(doc.W - width) < 0.001 && Math.abs(doc.D - depth) < 0.001;
     const next = {
       ...state,
       brief,
-      opt: hasPlanGeometry(doc) ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation) : generateOptions(brief, variation),
+      opt: keepPlan ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation) : generateOptions(brief, variation),
     };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
