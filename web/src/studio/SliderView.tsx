@@ -18,7 +18,7 @@ const LAYERS: Array<{ id: WipeLayer; name: string }> = [
   { id: "orig", name: "Imported drawing" },
 ];
 const FOUR: WipeLayer[] = ["sheet", "plan", "3d", "render"];
-const FOUR_NAMES = ["Blueprint", "2D", "3D", "Render"];
+const LAYER_NAMES = Object.fromEntries(LAYERS.map((item) => [item.id, item.name])) as Record<WipeLayer, string>;
 
 function layerMarkup(layer: WipeLayer, option: OptionId, state: StudioState, shot: string | null) {
   const doc = state.opt[option];
@@ -145,6 +145,11 @@ export function SliderView({ state }: { state: StudioState }) {
         { layer: leftLayer, option: left },
         { layer: rightLayer, option: right },
       ];
+  const bandName = (index: number) => {
+    const name = LAYER_NAMES[bands[index].layer];
+    if (four || left === right) return name;
+    return `${name}, option ${bands[index].option}`;
+  };
 
   const moveWipe = (clientX: number, clientY: number) => {
     const box = stage.current?.getBoundingClientRect();
@@ -309,7 +314,7 @@ export function SliderView({ state }: { state: StudioState }) {
             style={vertical ? { top: `${value}%` } : { left: `${value}%` }}
             role="slider"
             tabIndex={0}
-            aria-label={four ? `Slider between ${FOUR_NAMES[index]} and ${FOUR_NAMES[index + 1]}` : "Comparison slider"}
+            aria-label={`Slider between ${bandName(index)} and ${bandName(index + 1)}`}
             aria-orientation={vertical ? "vertical" : "horizontal"}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -336,17 +341,15 @@ export function SliderView({ state }: { state: StudioState }) {
             }}
           />
         ))}
-        {four
-          ? FOUR_NAMES.map((name, index) => {
-              const edges = [0, ...fourSplits, 100];
-              const mid = (edges[index] + edges[index + 1]) / 2;
-              return (
-                <div key={name} className="studio-wipe-label" style={vertical ? { top: `${mid}%` } : { left: `${mid}%` }}>
-                  {name}
-                </div>
-              );
-            })
-          : null}
+        {bands.map((_, index) => {
+          const edges = [0, ...positions, 100];
+          const mid = (edges[index] + edges[index + 1]) / 2;
+          return (
+            <div key={`label-${index}`} className="studio-wipe-label" style={vertical ? { top: `${mid}%` } : { left: `${mid}%` }}>
+              {bandName(index)}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
