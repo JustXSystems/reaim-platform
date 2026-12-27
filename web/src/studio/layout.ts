@@ -19,7 +19,7 @@ type Floor = {
 
 type Strategy = {
   option: OptionId;
-  name: "Efficient" | "Balanced" | "Premium";
+  name: "Optimized" | "Balanced" | "Premium";
   variation: number;
   seatFactor: number;
   aisle: number;
@@ -76,7 +76,7 @@ let program: ArchitectProgram = architectProgram({ W: 30, D: 18, ws: 60, meet: 3
 function strategyFor(option: OptionId, floor: Floor, variation: number): Strategy {
   const architect: ArchitectScheme = architectFor(option, variation);
   const wideLike = floor.topology === "wide" || floor.topology === "square" || floor.topology === "campus";
-  const name = option === "A" ? "Efficient" : option === "C" ? "Premium" : "Balanced";
+  const name = option === "A" ? "Optimized" : option === "C" ? "Premium" : "Balanced";
   return {
     option,
     name,
@@ -939,7 +939,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0): 
             : layoutWide(brief, option, floor, notes);
   notes.push(
     option === "A"
-      ? "Efficient concept: bench neighbourhoods, compact arrival, and fewer enclosed cabins."
+      ? "Optimized concept: bench neighbourhoods, compact arrival, and fewer enclosed cabins."
       : option === "C"
         ? "Premium concept: hospitality arrival, larger lounge, boardroom, and wider aisles."
         : "Balanced concept: assigned desks, mixed meetings, and focus rooms around the brief.",

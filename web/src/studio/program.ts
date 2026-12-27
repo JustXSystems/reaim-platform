@@ -17,7 +17,7 @@ export type MeetingSpec = {
 
 export type ArchitectProgram = {
   option: OptionId;
-  name: "Efficient" | "Balanced" | "Premium";
+  name: "Optimized" | "Balanced" | "Premium";
   density: number;
   seats: number;
   meetings: MeetingSpec[];
@@ -112,7 +112,7 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
 export function architectProgram(brief: Brief, floor: FloorMeasure, option: OptionId): ArchitectProgram {
   const density = densityFor(option);
   const seats = seatsFor(brief, floor, option, density);
-  const name = option === "A" ? "Efficient" : option === "C" ? "Premium" : "Balanced";
+  const name = option === "A" ? "Optimized" : option === "C" ? "Premium" : "Balanced";
   const cabins = compactFloor(floor)
     ? option === "A" || floor.W < 10.2 || floor.D < 9
       ? 0
@@ -160,7 +160,7 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
   const size = `${floor.W.toFixed(2).replace(/\.00$/, "")} × ${floor.D.toFixed(2).replace(/\.00$/, "")} m`;
   const intent =
     option === "A"
-      ? "Efficient keeps density high with bench neighbourhoods, compact arrival, and fewer enclosed cabins."
+      ? "Optimized keeps density high with bench neighbourhoods, compact arrival, and fewer enclosed cabins."
       : option === "C"
         ? "Premium lowers density for a hospitality arrival, larger lounge, boardroom, and wider aisles."
         : "Balanced follows the brief with assigned desks, mixed meetings, and focus rooms beside the work floor.";

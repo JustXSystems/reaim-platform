@@ -354,7 +354,7 @@ export function StudioApp({
     commit(next);
     setSelected(null);
     setView("plan");
-    setToast(`Named rooms and placed furniture from the ${state.cur === "A" ? "Efficient" : state.cur === "C" ? "Premium" : "Balanced"} program.`);
+    setToast(`Named rooms and placed furniture from the ${state.cur === "A" ? "Optimized" : state.cur === "C" ? "Premium" : "Balanced"} program.`);
   };
 
   const undo = () => {
@@ -914,7 +914,7 @@ export function StudioApp({
               </button>
               <p className="studio-muted">
                 Each Generate click draws three new architect schemes. Current floor: {schemeFromNotes(doc.notes) || "awaiting the first scheme"}.
-                A Efficient uses bench neighbourhoods, B Balanced keeps the brief, and C Premium opens a hospitality arrival.
+                A Optimized uses bench neighbourhoods, B Balanced keeps the brief, and C Premium opens a hospitality arrival.
               </p>
             </>
           ) : null}

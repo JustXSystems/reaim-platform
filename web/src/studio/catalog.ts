@@ -27,7 +27,7 @@ export function generateBlockReason(width: number, depth: number) {
   return null;
 }
 
-export const OPTIONS = { A: "Efficient", B: "Balanced", C: "Premium" } as const;
+export const OPTIONS = { A: "Optimized", B: "Balanced", C: "Premium" } as const;
 export const OPTION_COLORS = { A: "#629d87", B: "#d9953f", C: "#6f97bf" } as const;
 
 export const FINISHES: Record<FinishId, { n: string; m: number }> = {

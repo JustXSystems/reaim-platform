@@ -9,7 +9,7 @@ import { architectProgram } from "../src/studio/program";
 import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
-const STRATEGY = { A: "Efficient", B: "Balanced", C: "Premium" } as const;
+const STRATEGY = { A: "Optimized", B: "Balanced", C: "Premium" } as const;
 const TOPOLOGY_NOTE = {
   compact: "compact mixed plan",
   wide: "wide-plate plan",
@@ -188,7 +188,7 @@ describe("layout engine across floor sizes", () => {
 
   for (const floor of FLOORS) {
     const label = `${floor.W} × ${floor.D} m ${floor.name}`;
-    test(`${label} generates Efficient, Balanced, and Premium layouts inside the floor`, () => {
+    test(`${label} generates Optimized, Balanced, and Premium layouts inside the floor`, () => {
       const options = generateOptions(brief(floor.W, floor.D), 1);
       const topologies = new Set<string>();
       for (const option of OPTIONS) {
@@ -227,7 +227,7 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
-  test("a second Generate click rebuilds Efficient, Balanced, and Premium on every floor type", () => {
+  test("a second Generate click rebuilds Optimized, Balanced, and Premium on every floor type", () => {
     for (const floor of FLOORS) {
       const label = `${floor.W} × ${floor.D} m ${floor.name}`;
       const first = generateOptions(brief(floor.W, floor.D), 4);
@@ -247,11 +247,11 @@ describe("layout engine across floor sizes", () => {
     const label = `${W} × ${D} m large`;
     const options = generateOptions(brief(W, D, 40), 1);
     for (const option of OPTIONS) assertLayout(`${label} option ${option}`, option, options[option], W, D);
-    if (seatCount(options.A) < 80) fail(label, "Efficient seat count ignored the large floor", `${seatCount(options.A)} seats`);
-    if (occupancy(options.A) < 52) fail(label, "Efficient leftover floor stayed sparse", `${occupancy(options.A).toFixed(1)}% occupied`);
+    if (seatCount(options.A) < 80) fail(label, "Optimized seat count ignored the large floor", `${seatCount(options.A)} seats`);
+    if (occupancy(options.A) < 52) fail(label, "Optimized leftover floor stayed sparse", `${occupancy(options.A).toFixed(1)}% occupied`);
     if (occupancy(options.B) < 48) fail(label, "Balanced leftover floor stayed sparse", `${occupancy(options.B).toFixed(1)}% occupied`);
     if (occupancy(options.C) < 46) fail(label, "Premium leftover floor stayed sparse", `${occupancy(options.C).toFixed(1)}% occupied`);
-    if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Efficient");
+    if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Optimized");
     if (seatCount(options.C) < 70) fail(label, "Premium froze near the brief instead of the measured 18 m² density", `${seatCount(options.C)} seats`);
     if (seatCount(options.B) <= seatCount(options.C)) fail(label, "Balanced should keep more seats than Premium on a large floor");
   });
@@ -276,7 +276,7 @@ describe("layout engine across floor sizes", () => {
     if (!doc.notes.some((note) => note.includes("primary aisle"))) fail(label, "circulation note missing");
   });
 
-  test("Efficient, Balanced, and Premium read as different workplace concepts", () => {
+  test("Optimized, Balanced, and Premium read as different workplace concepts", () => {
     const label = "32 × 16 m wide";
     const options = generateOptions(brief(32, 16, 40), 0);
     const benches = (doc: LayoutDoc) => doc.ents.filter((entity) => entity.k === "bench").length;
@@ -285,14 +285,14 @@ describe("layout engine across floor sizes", () => {
       roomsOf(doc)
         .filter((room) => room.k === kind)
         .reduce((sum, room) => sum + room.w * room.d, 0);
-    if (benches(options.A) === 0) fail(label, "Efficient did not use bench neighbourhoods");
+    if (benches(options.A) === 0) fail(label, "Optimized did not use bench neighbourhoods");
     if (benches(options.C) > 0) fail(label, "Premium used dense bench seating");
-    if (cabins(options.A) > cabins(options.B)) fail(label, "Efficient enclosed more cabins than Balanced");
+    if (cabins(options.A) > cabins(options.B)) fail(label, "Optimized enclosed more cabins than Balanced");
     if (!roomsOf(options.C).some((room) => room.k === "board")) fail(label, "Premium missed the boardroom");
     if (areaOf(options.C, "lounge") + areaOf(options.C, "reception") <= areaOf(options.A, "lounge") + areaOf(options.A, "reception")) {
-      fail(label, "Premium arrival was not larger than Efficient");
+      fail(label, "Premium arrival was not larger than Optimized");
     }
-    if (!options.A.notes.some((note) => note.includes("Efficient concept"))) fail(label, "Efficient concept note missing");
+    if (!options.A.notes.some((note) => note.includes("Optimized concept"))) fail(label, "Optimized concept note missing");
     if (!options.C.notes.some((note) => note.includes("Premium concept"))) fail(label, "Premium concept note missing");
   });
 
@@ -343,10 +343,10 @@ describe("layout engine across floor sizes", () => {
         .filter((room) => room.k === "meeting" || room.k === "board")
         .map((room) => Math.max(room.w, room.d).toFixed(1));
     const unique = new Set(sizes(options.A));
-    if (unique.size < 2) fail("48 × 32 m option A", "Efficient campus repeated one meeting size", [...unique].join(","));
+    if (unique.size < 2) fail("48 × 32 m option A", "Optimized campus repeated one meeting size", [...unique].join(","));
     if (!roomsOf(options.C).some((room) => room.k === "board")) fail("48 × 32 m option C", "Premium campus missed the boardroom");
     if (!roomsOf(options.C).some((room) => room.name === "Client meeting")) fail("48 × 32 m option C", "Premium campus missed the client meeting");
-    if (sizes(options.A).length > 8) fail("48 × 32 m option A", "Efficient campus drew too many meeting rooms", `${sizes(options.A).length}`);
+    if (sizes(options.A).length > 8) fail("48 × 32 m option A", "Optimized campus drew too many meeting rooms", `${sizes(options.A).length}`);
   });
 
   test("deep and square plates keep programmed cabins and the boardroom", () => {
@@ -431,9 +431,9 @@ describe("layout engine across floor sizes", () => {
     const balanced = architectProgram(brief32, floor, "B");
     const premium = architectProgram(brief32, floor, "C");
     if (!(efficient.density < balanced.density && balanced.density < premium.density)) {
-      fail("32 × 16 m program", "density did not follow Efficient, Balanced, Premium");
+      fail("32 × 16 m program", "density did not follow Optimized, Balanced, Premium");
     }
-    if (!(efficient.seats > premium.seats)) fail("32 × 16 m program", "Efficient did not plan more seats than Premium");
+    if (!(efficient.seats > premium.seats)) fail("32 × 16 m program", "Optimized did not plan more seats than Premium");
     if (premium.meetings.length < balanced.meetings.length) fail("32 × 16 m program", "Premium meeting mix was thinner than Balanced");
     const large = architectProgram(brief(48, 32, 40), { W: 48, D: 32, area: 1536 }, "B");
     if (!large.wc || !large.store || !large.it) fail("48 × 32 m program", "large floor missed occupancy support rooms");
@@ -441,7 +441,7 @@ describe("layout engine across floor sizes", () => {
     if (!generated.A.notes.some((note) => note.includes("m² per person"))) {
       fail("32 × 16 m option A", "architect program note was missing");
     }
-    if (generated.A.notes.join(" ") === generated.C.notes.join(" ")) fail("32 × 16 m", "Efficient and Premium concept notes were the same");
+    if (generated.A.notes.join(" ") === generated.C.notes.join(" ")) fail("32 × 16 m", "Optimized and Premium concept notes were the same");
     if (!generated.B.notes.some((note) => note.includes("Zoning:"))) fail("32 × 16 m option B", "zoning rationale missing");
   });
 
@@ -455,16 +455,16 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
-  test("converted rooms keep uploaded geometry on Efficient, Balanced, and Premium", () => {
+  test("converted rooms keep uploaded geometry on Optimized, Balanced, and Premium", () => {
     const source = convertedPlan();
     const label = `${source.W} × ${source.D} m converted`;
     assert.equal(hasPlanGeometry(source), true, `${label}: uploaded rooms were not detected`);
     const options = generateOptionsFromPlan(brief(source.W, source.D), source, 2);
-    if (!options.A.notes.some((note) => note.includes("Efficient concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Efficient concept note missing");
+    if (!options.A.notes.some((note) => note.includes("Optimized concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Optimized concept note missing");
     if (!options.C.notes.some((note) => note.includes("Premium concept"))) fail(`${source.W} × ${source.D} m converted`, "converted Premium concept note missing");
-    if (signature(options.A) === signature(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient and Premium furnishing matched");
-    if (seatCount(options.A) <= seatCount(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Efficient did not keep more seats than Premium");
-    if (!options.A.ents.some((entity) => entity.k === "bench")) fail(`${source.W} × ${source.D} m converted`, "converted Efficient leftover packing skipped benches");
+    if (signature(options.A) === signature(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Optimized and Premium furnishing matched");
+    if (seatCount(options.A) <= seatCount(options.C)) fail(`${source.W} × ${source.D} m converted`, "converted Optimized did not keep more seats than Premium");
+    if (!options.A.ents.some((entity) => entity.k === "bench")) fail(`${source.W} × ${source.D} m converted`, "converted Optimized leftover packing skipped benches");
     if (options.C.ents.some((entity) => entity.k === "bench")) fail(`${source.W} × ${source.D} m converted`, "converted Premium used dense bench seating");
     const original = source.ents.filter(isRoom);
     for (const option of OPTIONS) {
@@ -524,10 +524,10 @@ describe("layout engine across floor sizes", () => {
         fail(`${label} option ${option}`, "a cabin was named on the arrival side");
       }
     }
-    if (names(options.A) === names(options.C)) fail(label, "Efficient and Premium named the uploaded rooms the same way");
+    if (names(options.A) === names(options.C)) fail(label, "Optimized and Premium named the uploaded rooms the same way");
     if (!roomsOf(options.C).some((room) => room.k === "board")) fail(label, "converted Premium missed the boardroom");
     if (roomsOf(options.A).filter((room) => room.k === "cabin").length > roomsOf(options.B).filter((room) => room.k === "cabin").length) {
-      fail(label, "converted Efficient enclosed more cabins than Balanced");
+      fail(label, "converted Optimized enclosed more cabins than Balanced");
     }
   });
 
