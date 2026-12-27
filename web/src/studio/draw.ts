@@ -60,6 +60,11 @@ function detailMarkup(kind: string, look: Look, index: number) {
   if (kind === "exec") return arms(0, -0.85) + laptop(-0.35, -0.1) + dot(0.75, 0, 0.05, "#b4503f") + box(0.66, -0.4, 0.22, 0.3, "#3d6690");
   if (kind === "meet8") return [-0.9, 0, 0.9].map((x) => box(x, -0.32, 0.21, 0.28, "#fff") + box(x, 0.32, 0.21, 0.28, "#fff") + dot(x + 0.24, 0.32, 0.045, "#fff") + dot(x + 0.24, -0.32, 0.045, "#fff")).join("") + laptop(0.45, 0);
   if (kind === "meet4") return laptop(0, 0.2) + dot(0.3, -0.15, 0.05, "#fff");
+  if (kind === "huddle") return laptop(0, 0.12) + dot(0.22, -0.16, 0.04, "#fff");
+  if (kind === "high") return laptop(0, 0) + dot(0.4, 0.12, 0.04, "#fff");
+  if (kind === "acoustic") return box(0, 0, 1.4, 0.03, palette.fab);
+  if (kind === "wboard") return box(-0.35, 0, 0.4, 0.02, "#3d6690") + box(0.2, 0.01, 0.28, 0.02, "#b4503f");
+  if (kind === "display") return box(0, 0, 1.1, 0.03, "#6f97bf");
   if (kind === "recep") return laptop(-0.7, 0.35) + dot(1.1, 0.35, 0.13, palette.leaf2);
   if (kind === "sofa") return box(-0.45, 0, 0.86, 0.56, "none") + box(0.45, 0, 0.86, 0.56, "none") + box(-0.6, 0.18, 0.4, 0.2, palette.amb) + box(0.6, 0.18, 0.4, 0.2, palette.amb);
   if (kind === "coffee") return box(-0.2, 0, 0.24, 0.3, "#b4503f") + dot(0.25, 0.05, 0.05, "#fff");
