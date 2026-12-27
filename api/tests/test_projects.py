@@ -107,6 +107,26 @@ def test_rejects_studio_document_missing_options() -> None:
         assert missing.status_code == 404
 
 
+def test_save_commercial_room_kinds() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Commercial rooms", "finish_level": "standard"})
+        project_id = created.json()["id"]
+        document = studio_document()
+        document["opt"]["B"]["ents"] = [
+            {"id": "e1", "k": "focus", "x": 4, "y": 4, "r": 0, "w": 2.4, "d": 2.4, "door": "s", "wall": "glass", "name": "Focus room"},
+            {"id": "e2", "k": "board", "x": 12, "y": 4, "r": 0, "w": 7, "d": 4.8, "door": "s", "wall": "glass", "name": "Boardroom"},
+            {"id": "e3", "k": "training", "x": 8, "y": 12, "r": 0, "w": 8, "d": 6, "door": "s", "wall": "solid", "name": "Training room"},
+            {"id": "e4", "k": "storeroom", "x": 20, "y": 4, "r": 0, "w": 3.2, "d": 3.2, "door": "s", "wall": "solid", "name": "Store"},
+            {"id": "e5", "k": "it", "x": 24, "y": 4, "r": 0, "w": 3.6, "d": 3.2, "door": "s", "wall": "solid", "name": "IT room"},
+            {"id": "e6", "k": "wc", "x": 24, "y": 10, "r": 0, "w": 3.6, "d": 3.2, "door": "s", "wall": "solid", "name": "Washroom"},
+        ]
+        saved = client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None})
+        assert saved.status_code == 200
+        loaded = client.get(f"/projects/{project_id}/studio")
+        kinds = [item["k"] for item in loaded.json()["document"]["opt"]["B"]["ents"]]
+        assert kinds == ["focus", "board", "training", "storeroom", "it", "wc"]
+
+
 def test_save_support_fitout_kinds() -> None:
     with TestClient(app) as client:
         created = client.post("/projects", json={"name": "Support fit-out", "finish_level": "standard"})

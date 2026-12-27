@@ -79,6 +79,12 @@ export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "so
   pantry: { n: "Pantry", c: "#e4e9ee", wall: "solid", w: 5, d: 4, g: "rooms" },
   reception: { n: "Reception", c: "#f6ecdc", wall: "open", w: 7, d: 4, g: "rooms" },
   lounge: { n: "Lounge", c: "#e0ebe6", wall: "open", w: 6, d: 4, g: "rooms" },
+  focus: { n: "Focus room", c: "#d7e4ef", wall: "glass", w: 2.4, d: 2.4, g: "rooms" },
+  board: { n: "Boardroom", c: "#d5e3dc", wall: "glass", w: 7, d: 4.8, g: "rooms" },
+  training: { n: "Training room", c: "#e8e2d6", wall: "solid", w: 8, d: 6, g: "rooms" },
+  storeroom: { n: "Store", c: "#e6e8ea", wall: "solid", w: 3.2, d: 3.2, g: "rooms" },
+  it: { n: "IT room", c: "#d9dee6", wall: "solid", w: 3.6, d: 3.2, g: "rooms" },
+  wc: { n: "Washroom", c: "#e4eef0", wall: "solid", w: 3.6, d: 3.2, g: "rooms" },
   other: { n: "Room", c: "#eceff1", wall: "solid", w: 4, d: 4, g: "rooms" },
 };
 

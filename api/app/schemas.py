@@ -46,7 +46,20 @@ AccentId = Literal["sage", "amber", "navy", "clay"]
 LightId = Literal["warm", "neutral", "cool"]
 WallKind = Literal["glass", "solid", "open"]
 DoorSide = Literal["n", "s", "e", "w"]
-RoomKind = Literal["meeting", "cabin", "pantry", "reception", "lounge", "other"]
+RoomKind = Literal[
+    "meeting",
+    "cabin",
+    "pantry",
+    "reception",
+    "lounge",
+    "focus",
+    "board",
+    "training",
+    "storeroom",
+    "it",
+    "wc",
+    "other",
+]
 FurnitureKind = Literal[
     "desk",
     "bench",

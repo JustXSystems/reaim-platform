@@ -60,7 +60,19 @@ export type FurnitureKind =
   | "pglass"
   | "psolid";
 
-export type RoomKind = "meeting" | "cabin" | "pantry" | "reception" | "lounge" | "other";
+export type RoomKind =
+  | "meeting"
+  | "cabin"
+  | "pantry"
+  | "reception"
+  | "lounge"
+  | "focus"
+  | "board"
+  | "training"
+  | "storeroom"
+  | "it"
+  | "wc"
+  | "other";
 export type EntityKind = FurnitureKind | RoomKind;
 
 export type Entity = {
