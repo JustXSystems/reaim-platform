@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent } from "react";
+import { FormEvent, useEffect, useRef } from "react";
 import { thumbnailSvg } from "./draw";
 import type { ApprovalStatus, Look, VersionRecord } from "./types";
 
@@ -16,16 +16,24 @@ function versionLabel(approvals: Record<string, ApprovalStatus>) {
 export function VersionPanel({
   versions,
   look,
+  focusName,
   onSave,
   onRestore,
   onApprove,
 }: {
   versions: VersionRecord[];
   look: Look;
+  focusName?: boolean;
   onSave: (name: string) => void;
   onRestore: (version: VersionRecord) => void;
   onApprove: (index: number, role: string, status: ApprovalStatus) => void;
 }) {
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (focusName) nameRef.current?.focus();
+  }, [focusName]);
+
   return (
     <>
       <form
@@ -38,7 +46,7 @@ export function VersionPanel({
       >
         <label>
           Version name
-          <input name="version" maxLength={60} />
+          <input ref={nameRef} name="version" maxLength={60} placeholder={`Version ${versions.length + 1}`} autoComplete="off" />
         </label>
         <button className="studio-go" type="submit">
           Save version

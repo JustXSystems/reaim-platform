@@ -74,6 +74,7 @@ export function StudioApp({
   const [view, setView] = useState<ViewId>("sheet");
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
   const [rightTab, setRightTab] = useState<"ins" | "ver">("ins");
+  const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [future, setFuture] = useState<string[]>([]);
@@ -634,7 +635,7 @@ export function StudioApp({
           onSaveProject={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}
           onSaveVersion={() => {
             setRightTab("ver");
-            saveVersion("", new Date().getTime());
+            setFocusVersionName(true);
           }}
           onOpenProject={() => projectRef.current?.click()}
           onExport={(kind) => {
@@ -935,7 +936,7 @@ export function StudioApp({
 
       <aside className="studio-panel right">
         <div className="studio-seg">
-          <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => setRightTab("ins")}>
+          <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => { setRightTab("ins"); setFocusVersionName(false); }}>
             Insights
           </button>
           <button type="button" className="tab" aria-pressed={rightTab === "ver"} onClick={() => setRightTab("ver")}>
@@ -958,7 +959,11 @@ export function StudioApp({
             <VersionPanel
               versions={state.vers}
               look={state.look}
-              onSave={(name) => saveVersion(name, new Date().getTime())}
+              focusName={focusVersionName}
+              onSave={(name) => {
+                saveVersion(name, new Date().getTime());
+                setFocusVersionName(false);
+              }}
               onRestore={(version) => {
                 const next = clone(state);
                 next.opt[version.opt] = clone(version.doc);
