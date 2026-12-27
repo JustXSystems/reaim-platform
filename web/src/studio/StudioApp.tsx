@@ -119,6 +119,10 @@ export function StudioApp({
         .catch(() => setToast("The layout could not be saved to the project."));
     }, 400);
   };
+  const persistRef = useRef(persist);
+  useEffect(() => {
+    persistRef.current = persist;
+  });
 
   const commit = (next: StudioState, snapshot = true) => {
     if (snapshot) {
@@ -140,12 +144,14 @@ export function StudioApp({
       hashReady.current = true;
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
+      let remoteSaved = false;
       if (project?.id) {
         try {
           const remote = await loadRemoteStudio(project.id);
           if (remote?.document?.opt) {
             saved = remote.document;
             underlay = remote.underlay;
+            remoteSaved = true;
           }
         } catch (error) {
           setToast(error instanceof Error ? error.message : "The studio document could not be loaded.");
@@ -156,6 +162,9 @@ export function StudioApp({
       if (saved?.opt?.B) {
         const next = createStudioState(project, { ...saved, under: underlay });
         setState(next);
+        if (project?.id && !remoteSaved) persistRef.current(next);
+      } else if (project?.id && !remoteSaved) {
+        persistRef.current(createStudioState(project));
       }
     };
     if (!hydrated.current) {
