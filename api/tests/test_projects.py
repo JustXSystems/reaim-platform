@@ -88,3 +88,11 @@ def test_rejects_unknown_finish_level() -> None:
             },
         )
     assert response.status_code == 422
+
+
+def test_rejects_unknown_status() -> None:
+    with TestClient(app) as client:
+        created = client.post("/projects", json={"name": "Status check", "finish_level": "standard"})
+        project_id = created.json()["id"]
+        response = client.patch(f"/projects/{project_id}", json={"status": "archived"})
+    assert response.status_code == 422

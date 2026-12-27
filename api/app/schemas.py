@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 FinishLevel = Literal["compact", "standard", "premium"]
+ProjectStatus = Literal["draft"]
 
 
 class ProjectCreate(BaseModel):
@@ -21,7 +22,7 @@ class ProjectUpdate(BaseModel):
     area_sqft: int | None = Field(default=None, ge=0)
     seats: int | None = Field(default=None, ge=0)
     finish_level: FinishLevel | None = None
-    status: str | None = Field(default=None, max_length=40)
+    status: ProjectStatus | None = None
 
 
 class ProjectOut(BaseModel):
