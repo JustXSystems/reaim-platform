@@ -37,6 +37,7 @@ import { planSvg, sheetPdf, sheetSvg } from "./sheet";
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
+import { BoqView } from "./BoqView";
 import { SliderView } from "./SliderView";
 import { ToolbarMenus } from "./ToolbarMenus";
 import { VersionPanel } from "./VersionPanel";
@@ -851,51 +852,13 @@ export function StudioApp({
         ) : null}
         {view === "wipe" ? <SliderView state={state} /> : null}
         {view === "boq" ? (
-          <div className="studio-page">
-            <h1>Bill of quantities</h1>
-            <p>Option {state.cur}, measured from the plan.</p>
-            <table className="studio-table">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th className="n">Quantity</th>
-                  <th className="n">Rate ₹</th>
-                  <th className="n">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.Q.rows.map((row) => (
-                  <tr key={row.key}>
-                    <td>{row.name}</td>
-                    <td className="n">
-                      {row.q.toFixed(1)} {row.unit}
-                    </td>
-                    <td className="n">
-                      <input
-                        type="number"
-                        min={0}
-                        value={row.rate}
-                        onChange={(event) => commit({ ...state, rates: { ...state.rates, [row.key]: Number(event.target.value) } })}
-                      />
-                    </td>
-                    <td className="n">{formatInr(row.q * row.rate)}</td>
-                  </tr>
-                ))}
-                <tr>
-                  <td colSpan={3}>GST 18%</td>
-                  <td className="n">{formatInr(stats.Q.gst)}</td>
-                </tr>
-                <tr>
-                  <td colSpan={3}>
-                    <strong>Total</strong>
-                  </td>
-                  <td className="n">
-                    <strong>{formatInr(stats.Q.total)}</strong>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <BoqView
+            option={state.cur}
+            quantity={stats.Q}
+            rates={state.rates}
+            onRate={(key, value) => commit({ ...state, rates: { ...state.rates, [key]: value } })}
+            onReset={() => commit({ ...state, rates: {} })}
+          />
         ) : null}
         {view === "compare" ? (
           <div className="studio-page" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>

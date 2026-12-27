@@ -197,6 +197,18 @@
 .studio-table th, .studio-table td { padding: 7px 8px; border-bottom: 1px solid #cdd5dc; text-align: left; }
 .studio-table .n { text-align: right; }
 .studio-page { position: absolute; inset: 0; overflow: auto; padding: 18px; background: #f7f5f1; color: #101722; }
+.studio-page-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: end; margin-bottom: 12px; }
+.studio-page-actions { display: flex; gap: 8px; }
+.studio-page-actions button, .studio-compare button { min-height: 32px; padding: 0 10px; border: 1px solid #c3ccd4; border-radius: 5px; background: #fff; color: #101722; }
+.studio-table tr.group td { font-weight: 600; padding-top: 16px; }
+.studio-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.studio-compare svg { width: 100%; background: #edf0f2; border-radius: 4px; display: block; }
+.studio-compare h2 { font-size: 18px; margin: 10px 0 2px; }
+.studio-compare-row { margin-top: 10px; }
+.studio-compare-row > div:first-child { display: flex; justify-content: space-between; gap: 6px; }
+.studio-bar { height: 6px; background: #e4e9ee; border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.studio-bar i { display: block; height: 100%; background: #629d87; }
+.studio-compare button { width: 100%; margin-top: 14px; }
 .studio-toast {
   position: absolute;
   left: 50%;
