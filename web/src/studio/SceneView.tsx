@@ -69,11 +69,13 @@ export function SceneView({
   doc,
   look,
   mode = "3d",
+  camera: preset = "air",
   canvasRef,
 }: {
   doc: LayoutDoc;
   look: Look;
   mode?: "3d" | "render";
+  camera?: "desk" | "rec" | "meet" | "cabin" | "pantry" | "lounge" | "air";
   canvasRef?: { current: HTMLCanvasElement | null };
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -186,14 +188,23 @@ export function SceneView({
     let theta = 0.7;
     let phi = mode === "render" ? 0.18 : 0.85;
     let radius = mode === "render" ? 8 : Math.max(doc.W, doc.D) * 1.3;
+    const roomKind = { rec: "reception", meet: "meeting", cabin: "cabin", pantry: "pantry", lounge: "lounge" } as const;
     const place = () => {
-      if (mode === "render") {
-        camera.position.set(Math.sin(theta) * radius, 1.6, Math.cos(theta) * radius);
-        camera.lookAt(0, 1.4, 0);
+      if (preset === "air") {
+        camera.position.set(Math.sin(theta) * Math.cos(phi) * radius, Math.sin(phi) * radius, Math.cos(theta) * Math.cos(phi) * radius);
+        camera.lookAt(0, 0.4, 0);
         return;
       }
-      camera.position.set(Math.sin(theta) * Math.cos(phi) * radius, Math.sin(phi) * radius, Math.cos(theta) * Math.cos(phi) * radius);
-      camera.lookAt(0, 0.4, 0);
+      if (preset !== "desk") {
+        const room = doc.ents.find((entity) => entity.k === roomKind[preset] && isRoom(entity));
+        if (room && isRoom(room)) {
+          camera.position.set(room.x - doc.W / 2, 1.65, room.y - doc.D / 2 + 0.4);
+          camera.lookAt(room.x - doc.W / 2, 1.4, room.y - doc.D / 2 - 1.2);
+          return;
+        }
+      }
+      camera.position.set(Math.sin(theta) * radius, 1.6, Math.cos(theta) * radius);
+      camera.lookAt(0, 1.4, 0);
     };
     place();
     const down = (event: PointerEvent) => {
@@ -204,7 +215,7 @@ export function SceneView({
     const move = (event: PointerEvent) => {
       if (!dragging) return;
       theta -= (event.clientX - lastX) * 0.006;
-      if (mode !== "render") phi = Math.min(1.4, Math.max(0.15, phi - (event.clientY - lastY) * 0.005));
+      if (preset === "air") phi = Math.min(1.4, Math.max(0.15, phi - (event.clientY - lastY) * 0.005));
       lastX = event.clientX;
       lastY = event.clientY;
       place();
@@ -229,7 +240,7 @@ export function SceneView({
       if (canvasRef) canvasRef.current = null;
       node.replaceChildren();
     };
-  }, [canvasRef, doc, look, mode]);
+  }, [canvasRef, doc, look, mode, preset]);
 
   return <div ref={host} style={{ width: "100%", height: "100%" }} />;
 }

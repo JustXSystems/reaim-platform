@@ -21,6 +21,7 @@ import { clampBriefValue, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, parseProjectFile, slimState } from "./document";
 import { libraryIcon, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
+import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { InsightsPanel } from "./InsightsPanel";
@@ -79,6 +80,7 @@ export function StudioApp({
   const planRef = useRef<PlanCanvasHandle>(null);
   const hydrated = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
+  const [camera, setCamera] = useState<CameraId>("air");
 
   const doc = currentDoc(state);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
@@ -430,7 +432,16 @@ export function StudioApp({
         <strong>{state.meta.proj}</strong>
         <div className="studio-seg" aria-label="View">
           {apiViews.map((item) => (
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>
+            <button
+              key={item}
+              type="button"
+              aria-pressed={view === item}
+              onClick={() => {
+                setView(item);
+                if (item === "3d") setCamera("air");
+                if (item === "render") setCamera("desk");
+              }}
+            >
               {viewLabel[item]}
             </button>
           ))}
@@ -684,7 +695,29 @@ export function StudioApp({
             />
           </>
         ) : null}
-        {view === "3d" || view === "render" ? <SceneView doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} canvasRef={canvasRef} /> : null}
+        {view === "3d" || view === "render" ? (
+          <>
+            <SceneView doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={camera} canvasRef={canvasRef} />
+            <CameraBar
+              camera={camera}
+              onCamera={(next) => {
+                const kinds: Partial<Record<CameraId, string>> = {
+                  rec: "reception",
+                  meet: "meeting",
+                  cabin: "cabin",
+                  pantry: "pantry",
+                  lounge: "lounge",
+                };
+                const kind = kinds[next];
+                if (kind && !doc.ents.some((entity) => entity.k === kind)) {
+                  setToast(`This layout has no ${kind}. Add one from the Library in 2D.`);
+                  return;
+                }
+                setCamera(next);
+              }}
+            />
+          </>
+        ) : null}
         {view === "wipe" ? <SliderView state={state} /> : null}
         {view === "boq" ? (
           <div className="studio-page">
