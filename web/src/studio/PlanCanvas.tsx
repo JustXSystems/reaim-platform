@@ -42,6 +42,8 @@ export const PlanCanvas = forwardRef<
     ids: string[];
     view: ViewBox;
   } | null>(null);
+  const pointers = useRef(new Map<number, [number, number]>());
+  const pinch = useRef(0);
 
   const markup = useMemo(
     () =>
@@ -130,6 +132,18 @@ export const PlanCanvas = forwardRef<
     return [view.x + (event.clientX - box.left) * view.k, view.y + (event.clientY - box.top) * view.k] as const;
   };
 
+  const zoomAt = (nextScale: number, cx: number, cy: number, current: ViewBox) => {
+    const scale = Math.min(0.2, Math.max(0.006, nextScale));
+    const factor = scale / current.k;
+    setView({
+      k: scale,
+      w: current.w * factor,
+      h: current.h * factor,
+      x: cx - (cx - current.x) * factor,
+      y: cy - (cy - current.y) * factor,
+    });
+  };
+
   return (
     <svg
       ref={svgRef}
@@ -152,19 +166,22 @@ export const PlanCanvas = forwardRef<
         event.preventDefault();
         if (!view) return;
         const [cx, cy] = point(event);
-        const nextScale = Math.min(0.2, Math.max(0.006, view.k * Math.exp(Math.min(120, Math.max(-120, event.deltaY)) * 0.002)));
-        const factor = nextScale / view.k;
-        setView({
-          k: nextScale,
-          w: view.w * factor,
-          h: view.h * factor,
-          x: cx - (cx - view.x) * factor,
-          y: cy - (cy - view.y) * factor,
-        });
+        zoomAt(view.k * Math.exp(Math.min(120, Math.max(-120, event.deltaY)) * 0.002), cx, cy, view);
       }}
       onPointerDown={(event) => {
         if (!view) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic pointer events used in tests may not be active pointers.
+        }
+        pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
+        if (pointers.current.size === 2) {
+          const [a, b] = [...pointers.current.values()];
+          pinch.current = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          drag.current = null;
+          return;
+        }
         const target = event.target as SVGElement;
         const group = target.closest("[data-id]");
         const [x, y] = point(event);
@@ -187,6 +204,19 @@ export const PlanCanvas = forwardRef<
         }
       }}
       onPointerMove={(event) => {
+        if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
+        if (pointers.current.size === 2 && pinch.current && view) {
+          const [a, b] = [...pointers.current.values()];
+          const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          const box = svgRef.current?.getBoundingClientRect();
+          if (box && length) {
+            const cx = view.x + ((a[0] + b[0]) / 2 - box.left) * view.k;
+            const cy = view.y + ((a[1] + b[1]) / 2 - box.top) * view.k;
+            zoomAt(view.k * (pinch.current / length), cx, cy, view);
+            pinch.current = length;
+          }
+          return;
+        }
         if (!drag.current || !view) return;
         if (drag.current.type === "pan") {
           setView({
@@ -223,8 +253,15 @@ export const PlanCanvas = forwardRef<
         }
         onChange(next, false);
       }}
-      onPointerUp={() => {
+      onPointerUp={(event) => {
+        pointers.current.delete(event.pointerId);
+        if (pointers.current.size < 2) pinch.current = 0;
         if (drag.current && drag.current.type !== "pan") onChange(doc, true);
+        drag.current = null;
+      }}
+      onPointerCancel={(event) => {
+        pointers.current.delete(event.pointerId);
+        pinch.current = 0;
         drag.current = null;
       }}
     >
