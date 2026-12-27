@@ -47,6 +47,14 @@ function sameWipe(leftLayer: WipeLayer, left: OptionId, rightLayer: WipeLayer, r
   return leftLayer === "orig" || left === right;
 }
 
+function clampPan(pan: { x: number; y: number }, zoom: number, node: HTMLDivElement | null) {
+  if (!node || zoom <= 1) return { x: 0, y: 0 };
+  return {
+    x: clamp(pan.x, node.clientWidth * (1 - zoom), 0),
+    y: clamp(pan.y, node.clientHeight * (1 - zoom), 0),
+  };
+}
+
 export function SliderView({ state }: { state: StudioState }) {
   const [left, setLeft] = useState<OptionId>(state.cur);
   const [right, setRight] = useState<OptionId>(state.cur);
@@ -157,10 +165,16 @@ export function SliderView({ state }: { state: StudioState }) {
     const scale = next / zoom;
     const originX = cx ?? (node ? node.clientWidth / 2 : 0);
     const originY = cy ?? (node ? node.clientHeight / 2 : 0);
-    setPan({
-      x: originX - (originX - pan.x) * scale,
-      y: originY - (originY - pan.y) * scale,
-    });
+    setPan(
+      clampPan(
+        {
+          x: originX - (originX - pan.x) * scale,
+          y: originY - (originY - pan.y) * scale,
+        },
+        next,
+        node,
+      ),
+    );
     setZoom(next);
   };
 
@@ -317,10 +331,16 @@ export function SliderView({ state }: { state: StudioState }) {
             return;
           }
           if (dragging.current === "pan") {
-            setPan({
-              x: panStart.current.panX + event.clientX - panStart.current.x,
-              y: panStart.current.panY + event.clientY - panStart.current.y,
-            });
+            setPan(
+              clampPan(
+                {
+                  x: panStart.current.panX + event.clientX - panStart.current.x,
+                  y: panStart.current.panY + event.clientY - panStart.current.y,
+                },
+                zoom,
+                stage.current,
+              ),
+            );
             return;
           }
           if (dragging.current === "wipe") moveWipe(event.clientX, event.clientY);
