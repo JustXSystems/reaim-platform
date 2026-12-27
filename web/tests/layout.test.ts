@@ -204,5 +204,18 @@ describe("layout engine across floor sizes", () => {
         fail(`${label} option ${option}`, "uploaded wall was dropped");
       }
     }
+    const again = generateOptionsFromPlan(brief(source.W, source.D), source, 3);
+    for (const option of OPTIONS) {
+      assertLayout(`${label} option ${option} click 2`, option, again[option], source.W, source.D);
+      if (signature(options[option]) === signature(again[option])) {
+        fail(`${label} option ${option}`, "Generate click left converted furnishing unchanged");
+      }
+      for (const room of original) {
+        const kept = again[option].ents.find((entity) => entity.id === room.id);
+        if (!kept || kept.x !== room.x || kept.y !== room.y || kept.w !== room.w || kept.d !== room.d) {
+          fail(`${label} option ${option} click 2`, "uploaded room geometry changed", room.id);
+        }
+      }
+    }
   });
 });

@@ -19,8 +19,9 @@ function padded(box: Rect, pad: number): Rect {
   return { x: box.x + pad, y: box.y + pad, w: box.w - pad * 2, d: box.d - pad * 2 };
 }
 
-function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: OptionId = "B") {
+function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: OptionId = "B", variation = 0) {
   const used = new Set<string>();
+  const flip = variation % 2 === 1;
   const assign = (room: Room, kind: RoomKind, name: string) => {
     room.k = kind;
     room.name = name;
@@ -33,7 +34,7 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   let cabins = 0;
   const meetNeed = brief.meet + (option === "C" ? 1 : 0);
   const cabinNeed = option === "A" ? Math.max(0, brief.cab - 1) : brief.cab;
-  const top = rooms.filter((room) => room.y < D * 0.42).sort((left, right) => left.x - right.x);
+  const top = rooms.filter((room) => room.y < D * 0.42).sort((left, right) => (flip ? right.x - left.x : left.x - right.x));
   for (const room of top) {
     if (meetings < meetNeed && room.w >= 3.4 && area(room) >= 10) {
       meetings += 1;
@@ -44,7 +45,7 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
     }
   }
 
-  for (const room of unused().sort((left, right) => area(right) - area(left))) {
+  for (const room of unused().sort((left, right) => (flip ? area(left) - area(right) : area(right) - area(left)))) {
     if (meetings < meetNeed && area(room) >= 12 && Math.min(room.w, room.d) >= 3.2) {
       meetings += 1;
       assign(room, "meeting", `Meeting ${meetings}`);
@@ -58,9 +59,9 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
 
   const bottom = unused()
     .filter((room) => room.y > D * 0.55)
-    .sort((left, right) => left.x - right.x);
-  if (bottom[0]) assign(bottom[0], "pantry", "Pantry");
-  if (bottom.length > 1) assign(bottom[bottom.length - 1], "lounge", "Lounge");
+    .sort((left, right) => (flip ? right.x - left.x : left.x - right.x));
+  if (bottom[0]) assign(bottom[0], flip ? "lounge" : "pantry", flip ? "Lounge" : "Pantry");
+  if (bottom.length > 1) assign(bottom[bottom.length - 1], flip ? "pantry" : "lounge", flip ? "Pantry" : "Lounge");
   const reception = unused()
     .filter((room) => room.y > D * 0.5)
     .sort((left, right) => Math.abs(left.x - W / 2) - Math.abs(right.x - W / 2))[0];
@@ -80,10 +81,11 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   }
 }
 
-export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: Brief, option: OptionId = "B") {
+export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: Brief, option: OptionId = "B", variation = 0) {
   const next = clone(entities);
   const rooms = next.filter(isRoom);
-  nameRooms(rooms, W, D, brief, option);
+  const flip = variation % 2 === 1;
+  nameRooms(rooms, W, D, brief, option, variation);
 
   const furniture = next.filter((entity) => !isRoom(entity));
   const occupied = furniture.map((entity) => rect(entity));
@@ -105,14 +107,22 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
     return true;
   };
 
-  const placeCenter = (room: Room, kind: FurnitureKind, rotation = 0) => tryPlace(kind, room.x, room.y, rotation, room);
+  const placeCenter = (room: Room, kind: FurnitureKind, rotation = 0) => {
+    const nudge = flip ? 0.18 : 0;
+    return tryPlace(kind, room.x + nudge, room.y - nudge, rotation, room) || tryPlace(kind, room.x, room.y, rotation, room);
+  };
   const backWall = (room: Room) => {
     const box = rect(room);
-    if (room.door === "n") return { x: room.x, y: box.y + box.d - 0.45, r: 2 };
-    if (room.door === "s") return { x: room.x, y: box.y + 0.45, r: 0 };
-    if (room.door === "w") return { x: box.x + box.w - 0.45, y: room.y, r: 1 };
-    return { x: box.x + 0.45, y: room.y, r: 3 };
+    const shift = flip ? -0.35 : 0.35;
+    if (room.door === "n") return { x: room.x + shift, y: box.y + box.d - 0.45, r: 2 };
+    if (room.door === "s") return { x: room.x + shift, y: box.y + 0.45, r: 0 };
+    if (room.door === "w") return { x: box.x + box.w - 0.45, y: room.y + shift, r: 1 };
+    return { x: box.x + 0.45, y: room.y + shift, r: 3 };
   };
+  const plantCorner = (room: Room) =>
+    flip
+      ? { x: room.x + room.w / 2 - 0.45, y: room.y + room.d / 2 - 0.45 }
+      : { x: room.x - room.w / 2 + 0.45, y: room.y - room.d / 2 + 0.45 };
 
   let desks = next.filter((entity) => entity.k === "desk").length + next.filter((entity) => entity.k === "bench").length * 4;
   let booths = next.filter((entity) => entity.k === "booth").length;
@@ -126,12 +136,18 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       const wall = backWall(room);
       if (long >= 3.4) tryPlace("display", wall.x, wall.y, wall.r, room);
       if (long >= 4.2) tryPlace("wboard", room.x + (room.w > room.d ? room.w / 2 - 0.2 : 0), room.y + (room.d >= room.w ? room.d / 2 - 0.2 : 0), room.w >= room.d ? 1 : 0, room);
-      if (option !== "A" && short >= 3.6) tryPlace("plant", room.x - room.w / 2 + 0.45, room.y - room.d / 2 + 0.45, 0, room);
+      if (option !== "A" && short >= 3.6) {
+        const plant = plantCorner(room);
+        tryPlace("plant", plant.x, plant.y, 0, room);
+      }
     } else if (room.k === "cabin") {
       if (short >= 2.6 && !placeCenter(room, "exec")) tryPlace("exec", room.x, room.y + 0.1, 0, room);
       else placeCenter(room, "desk");
       if (room.d >= 3.3 && room.w >= 3.1) tryPlace("credenza", room.x, rect(room).y + 0.4, 0, room);
-      if (option !== "A") tryPlace("plant", room.x + room.w / 2 - 0.45, room.y - room.d / 2 + 0.45, 0, room);
+      if (option !== "A") {
+        const plant = plantCorner(room);
+        tryPlace("plant", plant.x, plant.y, 0, room);
+      }
     } else if (room.k === "pantry") {
       tryPlace("counter", room.x, room.y + room.d / 2 - 0.5, 0, room);
       if (room.w >= 3.6) tryPlace("fridge", rect(room).x + 0.5, room.y + room.d / 2 - 0.5, 0, room);
@@ -176,15 +192,33 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       const bottom = rect(room).y + room.d - 1.2;
       const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
       const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
+      const ys = [];
+      const xs = [];
+      for (let y = top; y <= bottom; y += row) ys.push(y);
+      for (let x = left; x <= right; x += pitch) xs.push(x);
+      if (flip) {
+        ys.reverse();
+        xs.reverse();
+      }
       if (option === "A") {
-        for (let y = top; y <= bottom && desks + 4 <= brief.ws; y += 3.3) {
-          for (let x = left + 1.6; x <= right - 1.6 && desks + 4 <= brief.ws; x += 5.8) {
+        const benchY = [];
+        const benchX = [];
+        for (let y = top; y <= bottom; y += 3.3) benchY.push(y);
+        for (let x = left + 1.6; x <= right - 1.6; x += 5.8) benchX.push(x);
+        if (flip) {
+          benchY.reverse();
+          benchX.reverse();
+        }
+        for (const y of benchY) {
+          for (const x of benchX) {
+            if (desks + 4 > brief.ws) break;
             if (tryPlace("bench", x, y, 0, room)) desks += 4;
           }
         }
       }
-      for (let y = top; y <= bottom && desks < brief.ws; y += row) {
-        for (let x = left; x <= right && desks < brief.ws; x += pitch) {
+      for (const y of ys) {
+        for (const x of xs) {
+          if (desks >= brief.ws) break;
           const rotation = Math.round((y - top) / row) % 2 === 0 ? 2 : 0;
           if (tryPlace("desk", x, y, rotation, room)) desks += 1;
         }
@@ -211,8 +245,17 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
     const row = option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1;
     const pitch = option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5;
     const alongX = W >= D;
-    for (let y = 1.3; y <= D - 1.3 && desks < brief.ws; y += alongX ? row : pitch) {
-      for (let x = 1.2; x <= W - 1.2 && desks < brief.ws; x += alongX ? pitch : row) {
+    const ys = [];
+    const xs = [];
+    for (let y = 1.3; y <= D - 1.3; y += alongX ? row : pitch) ys.push(y);
+    for (let x = 1.2; x <= W - 1.2; x += alongX ? pitch : row) xs.push(x);
+    if (flip) {
+      ys.reverse();
+      xs.reverse();
+    }
+    for (const y of ys) {
+      for (const x of xs) {
+        if (desks >= brief.ws) break;
         const insideRoom = rooms.some((item) => {
           const box = rect(item);
           return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && item.wall !== "open";

@@ -822,14 +822,16 @@ export function layoutFromPlan(brief: Brief, option: OptionId, doc: LayoutDoc, v
   const structure = doc.ents.filter((entity) => isRoom(entity) || furnitureSpec(entity)?.part);
   if (!structure.some(isRoom)) return layoutFromBrief({ ...brief, W: doc.W, D: doc.D }, option, variation);
   const optionBrief = briefForOption({ ...brief, W: doc.W, D: doc.D }, option);
-  const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief, option);
+  const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief, option, variation);
   const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
+  const notes = [source, `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
+  packLeftovers(furnished.entities, optionBrief, option, floor, notes);
   return {
     W: doc.W,
     D: doc.D,
     ents: furnished.entities,
     fin: option === "A" ? "essential" : option === "C" ? "premium" : "signature",
-    notes: [source, `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`],
+    notes,
   };
 }
 
