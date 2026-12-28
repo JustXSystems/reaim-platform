@@ -160,6 +160,7 @@ export type LayoutLimits = {
   exitWidth: number;
   exitCount: number;
   travel: number;
+  cabinTravel: number;
   roomMin: number;
   roomArea: number;
   toiletArea: number;

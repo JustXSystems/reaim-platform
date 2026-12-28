@@ -69,6 +69,10 @@ function stricter(parent: ComplianceRule, child: ComplianceRule, scope: Scope) {
   if (!parent.limit || !child.limit || parent.limit.op !== child.limit.op) return child;
   const a = limitValue(parent.limit, scope);
   const b = limitValue(child.limit, scope);
+  if (a === b && typeof parent.params?.width === "number" && typeof child.params?.width === "number") {
+    const size = (rule: ComplianceRule) => Number(rule.params?.width ?? 0) * Number(rule.params?.depth ?? 1);
+    return size(child) > size(parent) ? child : parent;
+  }
   if (parent.limit.op === ">=") return b > a ? child : parent;
   if (parent.limit.op === "<=") return b < a ? child : parent;
   return child;

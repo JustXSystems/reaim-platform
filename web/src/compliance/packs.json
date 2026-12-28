@@ -4,7 +4,9 @@
       "id": "in",
       "name": "India · NBC 2016",
       "version": "2016.1",
-      "jurisdiction": { "country": "IN" },
+      "jurisdiction": {
+        "country": "IN"
+      },
       "effectiveFrom": "2016-01-01",
       "status": "published",
       "rules": [
@@ -14,9 +16,16 @@
           "summary": "Every business floor needs at least two exits.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "6.5.1" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "6.5.1"
+          },
           "measure": "egress.exitCount",
-          "limit": { "op": ">=", "value": 2, "unit": "exits" },
+          "limit": {
+            "op": ">=",
+            "value": 2,
+            "unit": "exits"
+          },
           "suggestion": "Add another exit to this floor."
         },
         {
@@ -25,12 +34,30 @@
           "summary": "The walking route from the most remote point to an exit is limited, with a 50% allowance in fully sprinklered buildings.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.2(a), Table 5" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.2(a), Table 5"
+          },
           "measure": "egress.travelDistance",
           "limit": {
             "op": "<=",
-            "table": { "by": "construction", "values": { "1": 30, "2": 30, "3": 30, "4": 30 } },
-            "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }],
+            "table": {
+              "by": "construction",
+              "values": {
+                "1": 30,
+                "2": 30,
+                "3": 30,
+                "4": 30
+              }
+            },
+            "modifiers": [
+              {
+                "when": {
+                  "sprinklered": true
+                },
+                "multiply": 1.5
+              }
+            ],
             "unit": "m"
           },
           "suggestion": "Add an exit closer to the remote area or shorten the route."
@@ -41,9 +68,16 @@
           "summary": "A corridor that offers only one direction of escape is limited in length.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.2(c)" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.2(c)"
+          },
           "measure": "egress.deadEnd",
-          "limit": { "op": "<=", "value": 15, "unit": "m" },
+          "limit": {
+            "op": "<=",
+            "value": 15,
+            "unit": "m"
+          },
           "suggestion": "Connect the corridor to a second escape direction."
         },
         {
@@ -52,9 +86,16 @@
           "summary": "Each exit doorway needs a minimum clear width.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.4.1(b)" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.4.1(b)"
+          },
           "measure": "egress.exitWidth",
-          "limit": { "op": ">=", "value": 1, "unit": "m" },
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "m"
+          },
           "suggestion": "Widen the narrow exit doorway."
         },
         {
@@ -63,9 +104,16 @@
           "summary": "Exit doors open in the direction of escape and are not sliding doors.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.2.9" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.2.9"
+          },
           "measure": "egress.exitSwing",
-          "limit": { "op": "<=", "value": 0, "unit": "doors" },
+          "limit": {
+            "op": "<=",
+            "value": 0,
+            "unit": "doors"
+          },
           "suggestion": "Change the exit door to swing outward in the direction of escape."
         },
         {
@@ -74,10 +122,23 @@
           "summary": "The combined clear width of the exits must carry the floor's occupant load.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.3, Tables 3 and 4" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.3, Tables 3 and 4"
+          },
           "measure": "egress.exitCapacity",
-          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.0065 }, "unit": "m" },
-          "params": { "areaPerPerson": 10, "stairFactor": 0.01 },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.0065
+            },
+            "unit": "m"
+          },
+          "params": {
+            "areaPerPerson": 10,
+            "stairFactor": 0.01
+          },
           "suggestion": "Widen the exits or add another exit."
         },
         {
@@ -86,9 +147,20 @@
           "summary": "The main escape route must be wide enough for the occupants and for wheelchair users.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 3", "clause": "B-5.2.2; Part 4, 4.4.1(b)" },
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.2.2; Part 4, 4.4.1(b)"
+          },
           "measure": "egress.corridorWidth",
-          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.0065, "min": 1.5 }, "unit": "m" },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.0065,
+              "min": 1.5
+            },
+            "unit": "m"
+          },
           "suggestion": "Clear furniture from the escape route or widen the corridor."
         },
         {
@@ -97,10 +169,474 @@
           "summary": "Every occupied space must have a clear route to an exit.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "NBC 2016 Part 4", "clause": "4.2.3, 4.2.8" },
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.2.3, 4.2.8"
+          },
           "measure": "egress.blocked",
-          "limit": { "op": "<=", "value": 0, "unit": "spaces" },
+          "limit": {
+            "op": "<=",
+            "value": 0,
+            "unit": "spaces"
+          },
           "suggestion": "Move the blocking furniture or turn the room door toward the open floor."
+        },
+        {
+          "topic": "fire.compartment.area",
+          "title": "Fire compartmentation",
+          "summary": "Large floors are divided into fire compartments, with at least two on floors of 750 m² or more.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.5.2"
+          },
+          "measure": "fire.compartment",
+          "limit": {
+            "op": "<=",
+            "value": 750,
+            "modifiers": [
+              {
+                "when": {
+                  "sprinklered": true
+                },
+                "set": 3000
+              }
+            ],
+            "unit": "m²"
+          },
+          "params": {
+            "twoFrom": 750
+          }
+        },
+        {
+          "topic": "fire.exit.height",
+          "title": "Exit ceiling height",
+          "summary": "Exits and escape routes need a minimum clear ceiling height.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.2.11"
+          },
+          "measure": "space.ceiling",
+          "requires": [
+            "ceilingHeight"
+          ],
+          "limit": {
+            "op": ">=",
+            "value": 2.4,
+            "unit": "m"
+          },
+          "suggestion": "Raise the ceiling along the escape routes."
+        },
+        {
+          "topic": "fire.exit.door.height",
+          "title": "Exit door height",
+          "summary": "Exit doorways are at least 2.0 m high.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.4.1(b)"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "fire.signage",
+          "title": "Exit signs and emergency lighting",
+          "summary": "Exits and escape routes have illuminated exit signs and emergency lighting.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4, 5"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "fire.protection",
+          "title": "Fire detection and suppression",
+          "summary": "Detectors, alarms, extinguishers, hose reels, and sprinklers follow the occupancy and building height.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "5, Table 7"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "fire.finishes",
+          "title": "Interior finish materials",
+          "summary": "Interior finishes and partitions meet the required fire performance.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "3.4"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "access.route.width",
+          "title": "Accessible route width",
+          "summary": "The main circulation route is wide enough for wheelchair users.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.2.2"
+          },
+          "measure": "access.routeWidth",
+          "limit": {
+            "op": ">=",
+            "value": 1.5,
+            "unit": "m"
+          },
+          "suggestion": "Clear furniture from the route to this door."
+        },
+        {
+          "topic": "access.door.width",
+          "title": "Room door width",
+          "summary": "Room doors provide a minimum clear opening.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.3.2.1"
+          },
+          "measure": "access.doorWidth",
+          "limit": {
+            "op": ">=",
+            "value": 0.9,
+            "unit": "m"
+          },
+          "suggestion": "Widen the narrow room door."
+        },
+        {
+          "topic": "access.door.swing",
+          "title": "Room door swing",
+          "summary": "Room doors should not open outward into frequently used corridors, except accessible toilet doors.",
+          "category": "access",
+          "severity": "recommended",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.2.9"
+          },
+          "measure": "access.doorSwing",
+          "limit": {
+            "op": "<=",
+            "value": 0,
+            "unit": "doors"
+          },
+          "suggestion": "Turn the door to swing into the room."
+        },
+        {
+          "topic": "access.turning.space",
+          "title": "Wheelchair turning space",
+          "summary": "A wheelchair turning circle is available near each room door.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.2.2"
+          },
+          "measure": "access.turning",
+          "limit": {
+            "op": ">=",
+            "value": 1.5,
+            "unit": "m"
+          },
+          "suggestion": "Clear a 1.5 m circle outside the door."
+        },
+        {
+          "topic": "access.aisle.width",
+          "title": "Clear passage to workstations",
+          "summary": "Passages between workstations keep a minimum clear width.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.12"
+          },
+          "measure": "access.aisleWidth",
+          "limit": {
+            "op": ">=",
+            "value": 0.75,
+            "unit": "m"
+          },
+          "suggestion": "Widen the aisle leading to these workstations."
+        },
+        {
+          "topic": "access.toilet.size",
+          "title": "Accessible toilet",
+          "summary": "At least one unisex accessible toilet of the required size is provided.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-9.1, B-9.2.2.2"
+          },
+          "measure": "access.toiletSize",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "toilets"
+          },
+          "params": {
+            "width": 2.2,
+            "depth": 2.3
+          },
+          "suggestion": "Add an accessible toilet of the required size."
+        },
+        {
+          "topic": "access.door.manoeuvre",
+          "title": "Door manoeuvring space",
+          "summary": "Doors have 600 mm of clear space beside the latch on the pull side and 300 mm on the push side.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "B-5.3.4"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "access.signage",
+          "title": "Accessible signage and controls",
+          "summary": "Signage, switches, and controls are placed within reach and use accessible formats.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "Annex B"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "space.cabin.area",
+          "title": "Minimum cabin area",
+          "summary": "Each cabin or focus room has a minimum floor area.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.12"
+          },
+          "measure": "space.cabinArea",
+          "limit": {
+            "op": ">=",
+            "value": 3,
+            "unit": "m²"
+          },
+          "suggestion": "Enlarge the small cabin."
+        },
+        {
+          "topic": "space.cabin.width",
+          "title": "Minimum cabin width",
+          "summary": "Each cabin or focus room has a minimum width.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.12"
+          },
+          "measure": "space.cabinWidth",
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "m"
+          },
+          "suggestion": "Widen the narrow cabin."
+        },
+        {
+          "topic": "space.cabin.exit",
+          "title": "Distance from a cabin to an exit",
+          "summary": "The route from a cabin door to an exit is limited.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.12"
+          },
+          "measure": "space.cabinExit",
+          "limit": {
+            "op": "<=",
+            "value": 18.5,
+            "unit": "m"
+          },
+          "suggestion": "Move the cabin closer to an exit or add an exit nearby."
+        },
+        {
+          "topic": "space.ceiling.height",
+          "title": "Room ceiling height",
+          "summary": "Habitable rooms need 2.75 m of clear height, or 2.4 m when air-conditioned.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.2.1"
+          },
+          "measure": "space.ceiling",
+          "requires": [
+            "ceilingHeight"
+          ],
+          "limit": {
+            "op": ">=",
+            "value": 2.75,
+            "modifiers": [
+              {
+                "when": {
+                  "airConditioned": true
+                },
+                "set": 2.4
+              }
+            ],
+            "unit": "m"
+          },
+          "suggestion": "Raise the ceiling or confirm that the floor is air-conditioned."
+        },
+        {
+          "topic": "space.pantry.area",
+          "title": "Pantry size",
+          "summary": "A kitchen or pantry should have at least 5 m² and a width of 1.8 m.",
+          "category": "space",
+          "severity": "recommended",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.3.2"
+          },
+          "measure": "space.pantryArea",
+          "limit": {
+            "op": ">=",
+            "value": 5,
+            "unit": "m²"
+          },
+          "params": {
+            "width": 1.8
+          },
+          "suggestion": "Enlarge the pantry."
+        },
+        {
+          "topic": "space.toilet.area",
+          "title": "Minimum toilet area",
+          "summary": "Each water closet room has a minimum floor area.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.4.2"
+          },
+          "measure": "space.toiletArea",
+          "limit": {
+            "op": ">=",
+            "value": 1.1,
+            "unit": "m²"
+          },
+          "suggestion": "Enlarge the toilet room."
+        },
+        {
+          "topic": "sanitation.wc.count",
+          "title": "Water closets",
+          "summary": "One water closet is provided per 25 men and per 15 women.",
+          "category": "sanitation",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 9 Section 2",
+            "clause": "4.2.5.1, Table 1"
+          },
+          "measure": "sanitation.closets",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.0533,
+              "ceil": true
+            },
+            "unit": "closets"
+          },
+          "params": {
+            "perMale": 25,
+            "perFemale": 15,
+            "areaPerCloset": 3.2
+          },
+          "suggestion": "Enlarge the washroom, or mark toilets as shared in the building core."
+        },
+        {
+          "topic": "sanitation.fixtures",
+          "title": "Wash basins, urinals, and drinking water",
+          "summary": "Other sanitary fixtures follow the occupant load.",
+          "category": "sanitation",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 9 Section 2",
+            "clause": "4.2.5.1, Table 1"
+          },
+          "measure": "sanitation.fixtures",
+          "appliesWhen": {
+            "sharedToilets": false
+          },
+          "params": {
+            "perBasin": 25,
+            "perWater": 100
+          }
+        },
+        {
+          "topic": "services.ventilation",
+          "title": "Ventilation and daylight",
+          "summary": "Workspaces receive adequate fresh air and lighting.",
+          "category": "services",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 8",
+            "clause": "Section 1"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "services.hvac",
+          "title": "Air-conditioning and mechanical ventilation",
+          "summary": "HVAC design, ducts, and fire dampers are coordinated with the layout.",
+          "category": "services",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 8",
+            "clause": "Section 3"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "services.electrical",
+          "title": "Electrical installation",
+          "summary": "Power, lighting, and emergency circuits are designed for the layout.",
+          "category": "services",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 8",
+            "clause": "Section 2"
+          },
+          "measure": "manual"
+        },
+        {
+          "topic": "services.plumbing",
+          "title": "Water supply and drainage",
+          "summary": "Pantry and toilet plumbing connects to the building services.",
+          "category": "services",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 9",
+            "clause": "Sections 1 and 2"
+          },
+          "measure": "manual"
         }
       ]
     },
@@ -108,8 +644,42 @@
       "id": "in-ka",
       "name": "Karnataka",
       "version": "2017.1",
-      "jurisdiction": { "country": "IN", "state": "KA" },
-      "aliases": ["karnataka", "bengaluru", "bangalore", "mysuru", "mysore", "mangaluru", "mangalore", "hubballi", "hubli", "dharwad", "belagavi", "belgaum", "kalaburagi", "gulbarga", "davanagere", "ballari", "bellary", "shivamogga", "shimoga", "tumakuru", "tumkur", "udupi", "manipal", "hassan", "vijayapura", "bijapur", "raichur", "bidar", "chikkamagaluru", "mandya"],
+      "jurisdiction": {
+        "country": "IN",
+        "state": "KA"
+      },
+      "aliases": [
+        "karnataka",
+        "bengaluru",
+        "bangalore",
+        "mysuru",
+        "mysore",
+        "mangaluru",
+        "mangalore",
+        "hubballi",
+        "hubli",
+        "dharwad",
+        "belagavi",
+        "belgaum",
+        "kalaburagi",
+        "gulbarga",
+        "davanagere",
+        "ballari",
+        "bellary",
+        "shivamogga",
+        "shimoga",
+        "tumakuru",
+        "tumkur",
+        "udupi",
+        "manipal",
+        "hassan",
+        "vijayapura",
+        "bijapur",
+        "raichur",
+        "bidar",
+        "chikkamagaluru",
+        "mandya"
+      ],
       "extends": "in",
       "effectiveFrom": "2017-10-28",
       "status": "published",
@@ -120,9 +690,24 @@
           "summary": "The walking route to an exit is limited, with a 50% allowance in fully sprinklered buildings.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.3(1)" },
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.2.4.3(1)"
+          },
           "measure": "egress.travelDistance",
-          "limit": { "op": "<=", "value": 30, "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }], "unit": "m" },
+          "limit": {
+            "op": "<=",
+            "value": 30,
+            "modifiers": [
+              {
+                "when": {
+                  "sprinklered": true
+                },
+                "multiply": 1.5
+              }
+            ],
+            "unit": "m"
+          },
           "suggestion": "Add an exit closer to the remote area or shorten the route."
         },
         {
@@ -131,9 +716,24 @@
           "summary": "A dead-end corridor is limited to half the permitted travel distance.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.3(2)" },
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.2.4.3(2)"
+          },
           "measure": "egress.deadEnd",
-          "limit": { "op": "<=", "value": 15, "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }], "unit": "m" },
+          "limit": {
+            "op": "<=",
+            "value": 15,
+            "modifiers": [
+              {
+                "when": {
+                  "sprinklered": true
+                },
+                "multiply": 1.5
+              }
+            ],
+            "unit": "m"
+          },
           "suggestion": "Connect the corridor to a second escape direction."
         },
         {
@@ -142,9 +742,16 @@
           "summary": "Each exit doorway needs a minimum clear width.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.6(2)" },
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.2.6(2)"
+          },
           "measure": "egress.exitWidth",
-          "limit": { "op": ">=", "value": 1, "unit": "m" },
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "m"
+          },
           "suggestion": "Widen the narrow exit doorway."
         },
         {
@@ -153,10 +760,23 @@
           "summary": "Each 0.5 m of exit doorway width carries 75 occupants in a business building.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.4, Table 5.4" },
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.2.4.4, Table 5.4"
+          },
           "measure": "egress.exitCapacity",
-          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.00667 }, "unit": "m" },
-          "params": { "areaPerPerson": 10, "stairFactor": 0.01 },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.00667
+            },
+            "unit": "m"
+          },
+          "params": {
+            "areaPerPerson": 10,
+            "stairFactor": 0.01
+          },
           "suggestion": "Widen the exits or add another exit."
         },
         {
@@ -165,10 +785,143 @@
           "summary": "Corridors and passageways in business buildings have a minimum width.",
           "category": "fire",
           "severity": "mandatory",
-          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.5(d), 6.4.8" },
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.2.4.5(d), 6.4.8"
+          },
           "measure": "egress.corridorWidth",
-          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.00667, "min": 1.5 }, "unit": "m" },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.00667,
+              "min": 1.5
+            },
+            "unit": "m"
+          },
           "suggestion": "Clear furniture from the escape route or widen the corridor."
+        },
+        {
+          "topic": "space.ceiling.height",
+          "title": "Room ceiling height",
+          "summary": "Habitable rooms need 2.75 m of clear height, or 2.4 m when air-conditioned.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "5.1.2.1"
+          },
+          "measure": "space.ceiling",
+          "requires": [
+            "ceilingHeight"
+          ],
+          "limit": {
+            "op": ">=",
+            "value": 2.75,
+            "modifiers": [
+              {
+                "when": {
+                  "airConditioned": true
+                },
+                "set": 2.4
+              }
+            ],
+            "unit": "m"
+          },
+          "suggestion": "Raise the ceiling or confirm that the floor is air-conditioned."
+        },
+        {
+          "topic": "access.route.width",
+          "title": "Accessible route width",
+          "summary": "Corridors on accessible routes are at least 1.5 m wide.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "9.4.2"
+          },
+          "measure": "access.routeWidth",
+          "limit": {
+            "op": ">=",
+            "value": 1.5,
+            "unit": "m"
+          },
+          "suggestion": "Clear furniture from the route to this door."
+        },
+        {
+          "topic": "access.door.width",
+          "title": "Room door width",
+          "summary": "Doors on accessible routes provide a minimum clear opening.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "9.4.1(3)"
+          },
+          "measure": "access.doorWidth",
+          "limit": {
+            "op": ">=",
+            "value": 0.9,
+            "unit": "m"
+          },
+          "suggestion": "Widen the narrow room door."
+        },
+        {
+          "topic": "access.toilet.size",
+          "title": "Accessible toilet",
+          "summary": "An accessible toilet of at least 1.5 × 1.75 m with an outward-swinging door is provided.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "9.7"
+          },
+          "measure": "access.toiletSize",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "toilets"
+          },
+          "params": {
+            "width": 1.5,
+            "depth": 1.75
+          },
+          "suggestion": "Add an accessible toilet of the required size."
+        },
+        {
+          "topic": "sanitation.wc.count",
+          "title": "Water closets",
+          "summary": "Sanitary fixtures follow the occupant load for office buildings.",
+          "category": "sanitation",
+          "severity": "mandatory",
+          "source": {
+            "code": "Karnataka Model Building Bye-Laws 2017",
+            "clause": "Table 5.8"
+          },
+          "measure": "sanitation.closets",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.0533,
+              "ceil": true
+            },
+            "unit": "closets"
+          },
+          "params": {
+            "perMale": 25,
+            "perFemale": 15,
+            "areaPerCloset": 3.2
+          },
+          "suggestion": "Enlarge the washroom, or mark toilets as shared in the building core."
         }
       ]
     }

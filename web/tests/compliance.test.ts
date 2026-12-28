@@ -145,7 +145,7 @@ describe("egress checks", () => {
   });
 
   test("an open floor with two exits passes", () => {
-    const report = evaluateCompliance(floor(20, 12, [room("e1", 3, 2, 4, 4)]), context({ exits: exits(20, 12) }));
+    const report = evaluateCompliance(floor(20, 12, [room("e1", 3, 2, 4, 4)]), context({ exits: exits(20, 12), sharedToilets: true }));
     assert.equal(report.counts.fail, 0, JSON.stringify(report.results.filter((r) => r.status === "fail")));
     assert.equal(report.occupants, 24);
   });
@@ -263,10 +263,11 @@ describe("compliant generation", () => {
       ...floor(24, 16, [{ id: "e1", k: "meeting", x: 3, y: 2, r: 0, w: 6, d: 4, wall: "glass", door: "s" }]),
       notes: ["Converted from plan.png."],
     };
-    const doc = compliantPlan(deriveBrief(24, 16), "B", plan, 0, context());
+    const building = context({ sharedToilets: true });
+    const doc = compliantPlan(deriveBrief(24, 16), "B", plan, 0, building);
     assert.equal(doc.ents.find((entity) => entity.id === "e1")?.door, "s");
     assert.ok((doc.exits?.length ?? 0) >= 2);
-    assert.equal(evaluateCompliance(doc, context()).counts.fail, 0);
+    assert.equal(evaluateCompliance(doc, building).counts.fail, 0);
   });
 
   test("new studios are generated with compliance checks", () => {
@@ -321,5 +322,45 @@ describe("compliance records and exports", () => {
     assert.match(planDxf(doc, { report, exits }), /COMPLIANCE/);
     const book = await boqWorkbook("Office", "B", metrics(doc, createStudioState().look, {}, 1).Q, report).text();
     assert.match(book, /name="Compliance"/);
+  });
+});
+
+describe("interior rules", () => {
+  const exits: ExitPoint[] = [placeExit(0, 6, 24, 12, "x1"), placeExit(24, 6, 24, 12, "x2")];
+  const check = (doc: LayoutDoc, patch: Partial<BuildingContext> = {}) => {
+    const report = evaluateCompliance(doc, context({ exits, ...patch }));
+    return (topic: string) => report.results.find((result) => result.topic === topic)!;
+  };
+  const room = (id: string, k: Entity["k"], x: number, w: number, d: number, extra: Partial<Entity> = {}): Entity => ({ id, k, x, y: d / 2, r: 0, w, d, wall: "solid", door: "s", ...extra });
+
+  test("doors, cabins, and toilets are measured", () => {
+    const doc = floor(24, 12, [room("e1", "cabin", 3, 1.5, 1.5, { dw: 0.8, ds: "out" }), room("e2", "wc", 8, 1.6, 1.8, { name: "Accessible WC" })]);
+    const result = check(doc);
+    assert.equal(result("access.door.width").status, "fail");
+    assert.equal(result("access.door.swing").status, "warning");
+    assert.equal(result("space.cabin.area").status, "fail");
+    assert.equal(result("access.toilet.size").status, "fail");
+    assert.equal(result("sanitation.wc.count").status, "fail");
+    assert.equal(check(doc, { sharedToilets: true })("sanitation.wc.count").status, "not_applicable");
+  });
+
+  test("ceiling height needs input and depends on air-conditioning", () => {
+    const doc = floor(24, 12);
+    assert.equal(check(doc)("space.ceiling.height").status, "needs_input");
+    assert.equal(check(doc, { ceilingHeight: 2.5 })("space.ceiling.height").status, "pass");
+    assert.equal(check(doc, { ceilingHeight: 2.5, airConditioned: false })("space.ceiling.height").status, "fail");
+  });
+
+  test("compartmentation and services are flagged for review", () => {
+    assert.equal(check(floor(24, 12))("fire.compartment.area").status, "pass");
+    const large = evaluateCompliance(floor(60, 40), context()).results.find((result) => result.topic === "fire.compartment.area")!;
+    assert.equal(large.status, "manual_review");
+    assert.equal(check(floor(24, 12))("services.electrical").status, "manual_review");
+  });
+
+  test("generated layouts include an accessible toilet", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const toilet = doc.ents.find((entity) => entity.name === "Accessible WC");
+    assert.equal(toilet?.ds, "out");
   });
 });

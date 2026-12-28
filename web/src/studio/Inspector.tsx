@@ -1,7 +1,7 @@
 "use client";
 
 import { furnitureSpec, isRoom, ROOMS } from "./catalog";
-import type { DoorSide, Entity, WallKind } from "./types";
+import type { DoorSide, DoorSwing, Entity, WallKind } from "./types";
 
 export function Inspector({
   entity,
@@ -75,6 +75,33 @@ export function Inspector({
               <option value="w">Door left</option>
             </select>
           </label>
+          {entity.wall !== "open" ? (
+            <>
+              <label>
+                Door width, m
+                <input
+                  aria-label="Door width in metres"
+                  type="number"
+                  min={0.5}
+                  max={4}
+                  step={0.05}
+                  value={entity.dw ?? 0.9}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (value >= 0.5 && value <= 4) onChange({ dw: value });
+                  }}
+                />
+              </label>
+              <label>
+                Swing
+                <select aria-label="Door swing" value={entity.ds ?? "in"} onChange={(event) => onChange({ ds: event.target.value as DoorSwing })}>
+                  <option value="in">Inward</option>
+                  <option value="out">Outward</option>
+                  <option value="slide">Sliding</option>
+                </select>
+              </label>
+            </>
+          ) : null}
         </>
       ) : (
         <>

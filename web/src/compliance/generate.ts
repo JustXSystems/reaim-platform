@@ -9,7 +9,7 @@ import { repairLayout } from "./repair";
 import type { BuildingContext, ComplianceReport } from "./types";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
-const ROUTES = new Set(["egress.corridor.width", "egress.reachability", "access.route.width"]);
+const ROUTES = new Set(["egress.corridor.width", "egress.reachability", "access.route.width", "access.turning.space", "access.aisle.width"]);
 
 function penalty(report: ComplianceReport) {
   return failures(report).reduce((sum, result) => sum + 10 + Math.min(5, result.entityIds.length), 0) + report.counts.warning;

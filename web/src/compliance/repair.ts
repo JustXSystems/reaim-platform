@@ -98,7 +98,7 @@ function carve(doc: LayoutDoc, facts: Facts, from: [number, number], width: numb
 
 /** Adds an assumed exit near the farthest point when travel distance is too long. */
 function addAssumedExit(doc: LayoutDoc, report: ComplianceReport, limits: LayoutLimits) {
-  const travel = report.results.find((result) => result.topic === "egress.travel.distance" && result.status === "fail");
+  const travel = report.results.find((result) => (result.topic === "egress.travel.distance" || result.topic === "space.cabin.exit") && result.status === "fail" && result.geometry.some((mark) => mark.kind === "path"));
   const route = travel?.geometry.find((mark) => mark.kind === "path");
   if (!route || route.kind !== "path" || !doc.exits?.length || doc.exits.length >= 12) return false;
   const [fx, fy] = route.points[0];
@@ -159,15 +159,16 @@ export function repairLayout(source: LayoutDoc, report: ComplianceReport, contex
   const facts = buildFacts(doc, context, 10, limits.exitWidth);
   for (const exit of facts.exits) cleared += clearZone(doc, exitApproach(exit, doc.W, doc.D, limits.corridor));
 
-  const corridor = failed.get("egress.corridor.width");
+  const corridor = failed.get("egress.corridor.width") ?? failed.get("access.route.width");
   const blocked = failed.get("egress.reachability");
-  const affected = new Set([...(corridor?.entityIds ?? []), ...(blocked?.entityIds ?? [])]);
+  const turning = failed.get("access.turning.space");
+  const affected = new Set([...(corridor?.entityIds ?? []), ...(blocked?.entityIds ?? []), ...(turning?.entityIds ?? [])]);
   for (const room of rooms()) {
     if (!affected.has(room.id)) continue;
     cleared += clearZone(doc, doorLane(room, limits.corridor + 0.1));
   }
 
-  if (corridor || blocked || turned) {
+  if (corridor || blocked || turning || turned || failed.has("access.aisle.width")) {
     const next = buildFacts(doc, context, 10, limits.exitWidth);
     for (const door of next.doors) {
       if (!affected.has(door.room.id)) continue;
@@ -182,11 +183,11 @@ export function repairLayout(source: LayoutDoc, report: ComplianceReport, contex
       const only = { ...next, exits: next.exits.slice(0, 1) };
       cleared += carve(doc, only, [x, y], limits.corridor);
     }
-    for (const id of blocked?.entityIds ?? []) {
+    for (const id of [...(blocked?.entityIds ?? []), ...(failed.get("access.aisle.width")?.entityIds ?? []).slice(0, 6)]) {
       const entity = doc.ents.find((item) => item.id === id);
       if (!entity || isRoom(entity)) continue;
       const cell = nearestFree(next.grid, cellAt(next.grid, entity.x, entity.y), 1.5);
-      if (cell >= 0 && next.toExit[cell] >= INF) cleared += carve(doc, next, centre(next.grid, cell), limits.aisle);
+      if (cell >= 0) cleared += carve(doc, next, centre(next.grid, cell), limits.aisle);
     }
   }
   if (added) {
