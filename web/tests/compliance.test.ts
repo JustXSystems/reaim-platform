@@ -9,7 +9,7 @@ import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
 import { sheetSvg } from "../src/studio/sheet";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
 import { applyGuideline, canApply } from "../src/compliance/apply";
-import { compliantLayout, compliantOptions, compliantPlan, repairCompliant } from "../src/compliance/generate";
+import { applyAndRebuild, compliantLayout, compliantOptions, compliantPlan, fixEachGuideline, repairCompliant } from "../src/compliance/generate";
 import { groupResults, summaryText, valueText } from "../src/compliance/present";
 import { repairLayout } from "../src/compliance/repair";
 import { hit, rect } from "../src/studio/geometry";
@@ -438,5 +438,26 @@ describe("apply a guideline", () => {
     assert.ok(applied.changes.length);
     const gap = applied.doc.ents.find((entity) => entity.id === "e2")!.y - applied.doc.ents.find((entity) => entity.id === "e2")!.d! / 2 - (applied.doc.ents.find((entity) => entity.id === "e1")!.y + applied.doc.ents.find((entity) => entity.id === "e1")!.d! / 2);
     assert.ok(gap >= 1.45, String(gap));
+  });
+
+  test("applying a guideline rebuilds the layout", () => {
+    const building = context({ exits: [placeExit(15, 18, 30, 18, "x1")] });
+    const brief = deriveBrief(30, 18);
+    const doc = compliantLayout(brief, "B", 1, context());
+    const rebuilt = applyAndRebuild(doc, building, "egress.exit.count", brief, "B", 2);
+    assert.ok(rebuilt.changes.some((change) => change.includes("Rebuilt")));
+    assert.ok(rebuilt.context.exits.length >= 2);
+    assert.equal(evaluateCompliance(rebuilt.doc, rebuilt.context).counts.fail, 0);
+  });
+
+  test("fix each guideline rebuilds a floor with one exit", () => {
+    const building = context({ exits: [placeExit(15, 18, 30, 18, "x1")] });
+    const brief = deriveBrief(30, 18);
+    const doc = compliantLayout(brief, "B", 1, context());
+    const before = evaluateCompliance(doc, building).counts.fail;
+    assert.ok(before > 0);
+    const fixed = fixEachGuideline(doc, building, brief, "B", 3);
+    assert.ok(fixed.changed);
+    assert.equal(evaluateCompliance(fixed.doc, fixed.context).counts.fail, 0);
   });
 });

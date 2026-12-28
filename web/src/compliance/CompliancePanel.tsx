@@ -111,7 +111,7 @@ function RuleCard({
           {hasHighlight(result) ? <p className="studio-muted">Highlighted on the 2D plan.</p> : null}
           {onApply && canApply(result) ? (
             <button type="button" onClick={() => onApply(result.topic)}>
-              Apply this guideline
+              Apply and rebuild
             </button>
           ) : null}
         </div>
@@ -136,6 +136,7 @@ export function CompliancePanel({
   onRepair,
   onGenerate,
   onApply,
+  onFixEach,
 }: {
   report: ComplianceReport;
   context: BuildingContext;
@@ -152,6 +153,7 @@ export function CompliancePanel({
   onRepair: () => void;
   onGenerate: () => void;
   onApply?: (topic: string) => void;
+  onFixEach?: () => void;
 }) {
   const [filter, setFilter] = useState<Status | null>(null);
   const { passed, checked } = checkedCount(report);
@@ -205,6 +207,11 @@ export function CompliancePanel({
         </small>
         {report.counts.fail ? (
           <div className="compliance-actions">
+            {onFixEach ? (
+              <button type="button" onClick={onFixEach}>
+                Fix each guideline
+              </button>
+            ) : null}
             <button type="button" onClick={onRepair}>
               Repair this layout
             </button>

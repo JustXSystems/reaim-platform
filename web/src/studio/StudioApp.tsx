@@ -48,8 +48,7 @@ import { constraintsFor } from "@/compliance/constraints";
 import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/compliance/context";
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
-import { applyGuideline } from "@/compliance/apply";
-import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, repairCompliant } from "@/compliance/generate";
+import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixEachGuideline, repairCompliant } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
@@ -283,7 +282,8 @@ export function StudioApp({
   };
 
   const applyCurrent = (topic: string) => {
-    const applied = applyGuideline(doc, building, topic);
+    generateSerial.current += 1;
+    const applied = applyAndRebuild(doc, building, topic, state.brief, state.cur, generateSerial.current);
     if (!applied.changes.length) {
       setToast("This guideline needs a drawing change or a building detail.");
       return;
@@ -291,7 +291,22 @@ export function StudioApp({
     const next = { ...state, building: applied.context, opt: { ...state.opt, [state.cur]: applied.doc } };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
-    setToast(applied.changes[0]);
+    setSelected(null);
+    setToast(applied.changes.at(-1) ?? applied.changes[0]);
+  };
+
+  const fixEachCurrent = () => {
+    generateSerial.current += 1;
+    const fixed = fixEachGuideline(doc, building, state.brief, state.cur, generateSerial.current);
+    if (!fixed.changed) {
+      setToast("No remaining guideline can be applied automatically.");
+      return;
+    }
+    const next = { ...state, building: fixed.context, opt: { ...state.opt, [state.cur]: fixed.doc } };
+    rememberStudioIds(Object.values(next.opt), next.vers);
+    commit(next);
+    setSelected(null);
+    setToast(fixed.changes.length ? `Rebuilt the layout after ${fixed.changes.length} guideline ${fixed.changes.length === 1 ? "fix" : "fixes"}.` : "Rebuilt the layout from the building guidelines.");
   };
 
   const repairCurrent = () => {
@@ -1274,6 +1289,7 @@ export function StudioApp({
               onRepair={repairCurrent}
               onGenerate={generate}
               onApply={applyCurrent}
+              onFixEach={fixEachCurrent}
             />
           ) : rightTab === "meas" ? (
             <MeasurementsPanel

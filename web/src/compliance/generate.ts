@@ -1,12 +1,36 @@
 import { furnitureSpec, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
-import { layoutFromBrief, layoutFromPlan } from "@/studio/layout";
+import { hasPlanGeometry, layoutFromBrief, layoutFromPlan } from "@/studio/layout";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
+import { applyGuideline, canApply } from "./apply";
 import { constraintsFor } from "./constraints";
 import { assumedExits, defaultContext } from "./context";
 import { evaluateCompliance, failures } from "./evaluate";
 import { repairLayout } from "./repair";
 import type { BuildingContext, ComplianceReport } from "./types";
+
+const FIX_ORDER = [
+  "egress.exit.count",
+  "egress.exit.width",
+  "egress.exit.capacity",
+  "egress.exit.swing",
+  "egress.travel.distance",
+  "egress.deadend.length",
+  "space.cabin.exit",
+  "egress.corridor.width",
+  "egress.reachability",
+  "access.route.width",
+  "access.door.width",
+  "access.door.swing",
+  "access.turning.space",
+  "access.aisle.width",
+  "sanitation.wc.count",
+  "space.toilet.area",
+  "access.toilet.size",
+  "space.cabin.area",
+  "space.cabin.width",
+  "space.pantry.area",
+];
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
 const ROUTES = new Set(["egress.corridor.width", "egress.reachability", "access.route.width", "access.turning.space", "access.aisle.width"]);
@@ -84,4 +108,53 @@ export function compliantOptions(brief: Brief, variation = 0, context: BuildingC
 export function compliantOptionsFromPlan(brief: Brief, doc: LayoutDoc, variation = 0, context: BuildingContext = defaultContext()) {
   rememberIds(doc.ents.map((entity) => entity.id));
   return Object.fromEntries(OPTIONS.map((option) => [option, compliantPlan(brief, option, doc, variation, context)])) as Record<OptionId, LayoutDoc>;
+}
+
+function optionBrief(brief: Brief, doc: LayoutDoc): Brief {
+  return { ...brief, W: doc.W, D: doc.D };
+}
+
+/** Redraws the current option from the architect program and the building rules. */
+export function rebuildCompliant(brief: Brief, option: OptionId, doc: LayoutDoc, variation: number, context: BuildingContext) {
+  rememberIds(doc.ents.map((entity) => entity.id));
+  const next = optionBrief(brief, doc);
+  return hasPlanGeometry(doc) ? compliantPlan(next, option, doc, variation, context) : compliantLayout(next, option, variation, context);
+}
+
+function keepBetter(current: LayoutDoc, candidate: LayoutDoc, context: BuildingContext) {
+  return penalty(evaluateCompliance(candidate, context)) <= penalty(evaluateCompliance(current, context)) ? candidate : current;
+}
+
+/** Applies one guideline, then rebuilds the layout around that fix. */
+export function applyAndRebuild(doc: LayoutDoc, context: BuildingContext, topic: string, brief: Brief, option: OptionId, variation: number) {
+  const applied = applyGuideline(doc, context, topic);
+  if (!applied.changes.length) return { ...applied, rebuilt: false };
+  const rebuilt = rebuildCompliant(brief, option, applied.doc, variation, applied.context);
+  return { doc: keepBetter(applied.doc, rebuilt, applied.context), context: applied.context, changes: [...applied.changes, "Rebuilt the layout around this guideline."], rebuilt: true };
+}
+
+/** Walks each failing guideline, applies it, and rebuilds the layout. */
+export function fixEachGuideline(doc: LayoutDoc, context: BuildingContext, brief: Brief, option: OptionId, variation: number) {
+  let current = doc;
+  let next = context;
+  const changes: string[] = [];
+  for (let round = 0; round < 2; round += 1) {
+    const report = evaluateCompliance(current, next);
+    const topics = FIX_ORDER.filter((topic) => {
+      const result = report.results.find((item) => item.topic === topic);
+      return result ? canApply(result) : false;
+    });
+    if (!topics.length) break;
+    for (const topic of topics) {
+      const step = applyAndRebuild(current, next, topic, brief, option, variation + changes.length);
+      if (!step.changes.length) continue;
+      current = step.doc;
+      next = step.context;
+      changes.push(step.changes[0]);
+    }
+  }
+  const rebuilt = rebuildCompliant(brief, option, current, variation, next);
+  current = keepBetter(current, rebuilt, next);
+  if (!changes.length && current === doc) return { doc, context, changes, changed: false };
+  return { doc: current, context: next, changes, changed: true };
 }
