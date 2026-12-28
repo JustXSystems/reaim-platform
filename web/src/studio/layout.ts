@@ -231,6 +231,12 @@ export function analyzeFloor(W: number, D: number): Floor {
   return { W, D, area, topology };
 }
 
+function nbcNote() {
+  if (!limits) return "";
+  const toilet = limits.accessibleToilet ? `, accessible toilet ${limits.accessibleToilet.w.toFixed(2)} × ${limits.accessibleToilet.d.toFixed(2)} m` : "";
+  return `Planned with ${limits.exitCount} exits, ${limits.travel.toFixed(1)} m travel, ${limits.deadEnd.toFixed(1)} m dead-end, ${limits.corridor.toFixed(1)} m escape corridors, ${limits.door.toFixed(2)} m doors, ${limits.aisle.toFixed(2)} m aisles, cabins of at least ${limits.roomArea.toFixed(1)} m², and a pantry of at least ${limits.pantryArea.toFixed(1)} m²${toilet}.`;
+}
+
 function topologyNote(floor: Floor) {
   const names: Record<Topology, string> = {
     compact: "compact mixed plan",
@@ -456,8 +462,9 @@ function placeRun(
         const access = room.name === ACCESSIBLE_WC && toilet
           ? (depth >= Math.max(toilet.w, toilet.d) ? Math.min(toilet.w, toilet.d) : Math.max(toilet.w, toilet.d)) + 0.05
           : 0;
-        const need = access || (room.k === "wc" && room.name !== ACCESSIBLE_WC ? Math.min(span * (reserving() ? 0.6 : 0.45), bound.toiletArea / Math.max(depth, 0.1) + 0.02) : 0);
-        const min = round2(Math.max(room.min, floorMin, need));
+        const need = access || (room.k === "wc" && room.name !== ACCESSIBLE_WC ? Math.min(span * (reserving() ? 0.6 : 0.45), Math.max(bound.toiletMin, bound.toiletArea) / Math.max(depth, 0.1) + 0.02) : 0);
+        const pantry = room.k === "pantry" ? Math.max(bound.pantryWidth, bound.pantryArea / Math.max(depth, 0.1)) : 0;
+        const min = round2(Math.max(room.min, floorMin, need, pantry));
         const target = Math.max(room.target, min);
         const cap = reserving() ? round2(Math.max(target * 1.6, 7)) : undefined;
         const max = room.max ? Math.max(room.max, target) : cap;
@@ -568,7 +575,7 @@ function amenityRooms(W: number): BandRoom[] {
   const lounge = round2(Math.min(12, program.loungeWidth * plan.arrivalBias));
   const rooms: BandRoom[] = [bandRoom("reception", "Reception", reception)];
   if (W >= alloc("amenities", "lounge_from_width")) rooms.push(bandRoom("lounge", "Lounge", lounge));
-  rooms.push(bandRoom("pantry", "Pantry", program.pantryWidth));
+  rooms.push(bandRoom("pantry", "Pantry", Math.max(program.pantryWidth, limits?.pantryWidth ?? 0)));
   if (plan.arrivalBias >= 1.12 && rooms.length === 3) return orderByAdjacency([rooms[1], rooms[0], rooms[2]]);
   return orderByAdjacency(rooms);
 }
@@ -820,7 +827,7 @@ function layoutFacing(brief: Brief, option: OptionId, floor: Floor, notes: strin
   const travel = limits!.travel;
   const spacing = Math.max(14, travel * 0.7);
   if (W > 28) {
-    const through = D > travel * 1.1;
+    const through = D > travel * 1.1 || D > limits!.deadEnd;
     const spines = Math.min(through ? 4 : 5, Math.max(1, Math.ceil(W / spacing) - (through ? 0 : 1)));
     for (let i = 0; i < spines; i += 1) {
       const x = round2(((i + 0.5) / spines) * W);
@@ -973,7 +980,7 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
       ...cabinRooms(),
       ...supportRooms(floor),
       ...meetingBand(),
-      { k: "pantry", name: "Pantry", min: roomWidth("pantry").min, target: round2(Math.min(5.4, Math.max(roomWidth("pantry").min + 0.4, floor.D * 0.14))), wall: "solid" },
+      { k: "pantry", name: "Pantry", min: Math.max(roomWidth("pantry").min, limits?.pantryWidth ?? 0), target: round2(Math.min(5.4, Math.max(roomWidth("pantry").min + 0.4, floor.D * 0.14, limits?.pantryWidth ?? 0))), wall: "solid" },
     ],
     floor.D - amenity,
   );
@@ -1118,7 +1125,7 @@ function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: stri
   else notes.push("The compact floor kept collaboration open because the plate cannot hold extra enclosed rooms.");
   const amenities: BandRoom[] = [{ k: "reception", name: "Reception", min: 3.4, target: Math.max(3.4, floor.W * 0.4 * plan.arrivalBias), wall: "open" }];
   if (floor.W >= 12 || plan.option === "C") amenities.push({ k: "lounge", name: "Lounge", min: 3, target: Math.max(3, floor.W * (plan.option === "C" ? 0.3 : 0.26) * plan.arrivalBias), wall: "open" });
-  amenities.push({ k: "pantry", name: "Pantry", min: 2.8, target: Math.max(2.8, floor.W * 0.32), wall: "solid" });
+  amenities.push({ k: "pantry", name: "Pantry", min: Math.max(2.8, limits?.pantryWidth ?? 0), target: Math.max(2.8, floor.W * 0.32, limits?.pantryWidth ?? 0), wall: "solid" });
   if (reserving() && !top.length && limits!.toiletArea) amenities.unshift(bandRoom("wc", "Washroom"), ...accessibleRoom());
   placeBand(entities, plan.arrivalBias >= 1.12 && amenities.length === 3 ? [amenities[1], amenities[0], amenities[2]] : amenities, 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   const topUsed = top.length ? room : 0;
@@ -1377,7 +1384,7 @@ function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc
   program = architectProgram(brief, floor, option, limits);
   plan.aisle = program.aisle;
   plan.benches = program.benches;
-  const notes: string[] = [`Architect scheme: ${plan.architect} · ${plan.scheme}.`, plan.intent, ...conceptNotes(brief, floor, option, limits), topologyNote(floor)];
+  const notes: string[] = [`Architect scheme: ${plan.architect} · ${plan.scheme}.`, plan.intent, ...conceptNotes(brief, floor, option, limits), topologyNote(floor), nbcNote()].filter(Boolean);
   const entities =
     floor.topology === "compact"
       ? layoutCompact(brief, option, floor, notes)
@@ -1444,7 +1451,7 @@ function drawPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation: num
   const optionBrief = briefForOption({ ...brief, W: doc.W, D: doc.D });
   const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief, option, variation);
   const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
-  const notes = [source, `Architect scheme: ${plan.architect} · ${plan.scheme}.`, plan.intent, ...conceptNotes({ ...brief, W: doc.W, D: doc.D }, floor, option, limits), `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
+  const notes = [source, `Architect scheme: ${plan.architect} · ${plan.scheme}.`, plan.intent, ...conceptNotes({ ...brief, W: doc.W, D: doc.D }, floor, option, limits), nbcNote(), `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`].filter(Boolean);
   if (limits?.reserve) {
     if (!limits.exits.length) for (const exit of doc.exits ?? []) assumeExit(exit.x, exit.y);
     const exits = limits.exits.length ? limits.exits : assumed;

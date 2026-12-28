@@ -164,6 +164,10 @@ export type LayoutLimits = {
   roomMin: number;
   roomArea: number;
   toiletArea: number;
+  toiletMin: number;
+  pantryArea: number;
+  pantryWidth: number;
+  deadEnd: number;
   accessibleToilet: { w: number; d: number } | null;
   exits: Array<{ x: number; y: number; width: number }>;
   core: Rect[];

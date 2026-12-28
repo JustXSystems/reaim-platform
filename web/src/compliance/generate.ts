@@ -33,7 +33,6 @@ const FIX_ORDER = [
 ];
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
-const ROUTES = new Set(["egress.corridor.width", "egress.reachability", "access.route.width", "access.turning.space", "access.aisle.width"]);
 
 function penalty(report: ComplianceReport) {
   return failures(report).reduce((sum, result) => sum + 10 + Math.min(5, result.entityIds.length), 0) + report.counts.warning;
@@ -64,10 +63,16 @@ function annotate(doc: LayoutDoc, report: ComplianceReport): LayoutDoc {
 
 function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false) {
   let chosen = settle(build(limits), context, limits, keepDoors);
-  if (failures(chosen.report).some((result) => ROUTES.has(result.topic))) {
-    const roomier = { ...limits, corridor: limits.corridor + 0.3, aisle: limits.aisle + 0.2 };
-    const retry = settle(build(roomier), context, limits, keepDoors);
-    if (penalty(retry.report) < penalty(chosen.report)) chosen = retry;
+  if (failures(chosen.report).length) {
+    const tries: LayoutLimits[] = [
+      { ...limits, corridor: limits.corridor + 0.3, aisle: limits.aisle + 0.2 },
+      { ...limits, exitCount: Math.min(8, limits.exitCount + 1), corridor: limits.corridor + 0.2, travel: Math.max(18, limits.travel - 2), deadEnd: Math.max(12, limits.deadEnd - 1) },
+    ];
+    for (const next of tries) {
+      const retry = settle(build(next), context, limits, keepDoors);
+      if (penalty(retry.report) < penalty(chosen.report)) chosen = retry;
+      if (!failures(chosen.report).length) break;
+    }
   }
   return annotate(chosen.doc, chosen.report);
 }

@@ -26,9 +26,9 @@ Results update after every edit. Compare shows the results for options A, B, and
 - `resolve.ts` chains the packs for a jurisdiction and merges rules that share a topic.
 - `facts.ts` measures the layout once: occupants, exits, doors, and walking distances on a grid.
 - `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
-- `constraints.ts` converts the resolved rules into limits for the layout generator.
-- `web/src/studio/layout.ts` reserves exits, core areas, and escape corridors before placing rooms and furniture.
-- `generate.ts` and `repair.ts` generate a layout, check it, repair failures, and keep the best result.
+- `constraints.ts` converts every measurable rule into limits for the layout generator.
+- `web/src/studio/layout.ts` plans like a civil architect: exits, travel, dead-end corridors, escape width, accessibility, sanitation, cabin size, and pantry size are set before rooms are drawn.
+- `generate.ts` checks the drawn layout, tightens those limits if a guideline fails, and redraws. `repair.ts` clears blocked routes in place.
 
 ## Jurisdictions
 

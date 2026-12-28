@@ -212,6 +212,10 @@ describe("compliance constraints", () => {
     const limits = constraintsFor(30, 18, 40, context());
     assert.equal(limits.corridor, 1.5);
     assert.equal(limits.exitWidth, 1.2);
+    assert.equal(limits.deadEnd, 15);
+    assert.equal(limits.pantryArea, 5);
+    assert.equal(limits.pantryWidth, 1.8);
+    assert.equal(limits.toiletMin, 1.1);
     assert.equal(waterClosets(54), 4);
     assert.ok(limits.toiletArea > 0);
     assert.equal(constraintsFor(30, 18, 40, context({ sharedToilets: true })).toiletArea, 0);
@@ -248,6 +252,7 @@ describe("compliant generation", () => {
         assert.equal(report.counts.fail, 0, JSON.stringify(report.results.filter((result) => result.status === "fail").map((result) => result.topic)));
         assert.ok((doc.exits?.length ?? 0) >= 2);
         assert.match(doc.notes.at(-1)!, /^Checked against/);
+        assert.ok(doc.notes.some((note) => note.startsWith("Planned with") && note.includes("travel") && note.includes("dead-end")));
       }
     });
   }

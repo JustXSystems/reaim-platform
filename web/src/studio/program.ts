@@ -141,7 +141,7 @@ function withLimits(program: ArchitectProgram, limits: LayoutLimits): ArchitectP
     ...program,
     meetings: program.meetings.map((meeting) => ({ ...meeting, min: room(meeting.min), target: room(meeting.target), max: room(meeting.max) })),
     cabinTarget: room(program.cabinTarget),
-    pantryWidth: room(program.pantryWidth),
+    pantryWidth: Math.max(room(program.pantryWidth), limits.pantryWidth),
     wc: limits.toiletArea > 0 || program.wc,
     aisle: Math.max(program.aisle, limits.aisle),
   };
