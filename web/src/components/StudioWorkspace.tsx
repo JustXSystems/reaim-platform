@@ -28,7 +28,7 @@ export function StudioWorkspace({
         <div className="border-b border-white/10 bg-slate px-6 py-3">
           <p className="text-sm font-medium">{project.name}</p>
           <p className="text-sm text-platinum/60">
-            {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} seats · {project.finish_level}
+            {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} people · {project.density_sqft || "—"} sq ft/person · {project.finish_level}
           </p>
           {floor?.clamped ? (
             <p className="mt-1 text-xs text-platinum/50">
@@ -46,6 +46,7 @@ export function StudioWorkspace({
                 city: project.city,
                 area_sqft: project.area_sqft,
                 seats: project.seats,
+                density_sqft: project.density_sqft,
                 finish_level: project.finish_level,
               }
             : undefined

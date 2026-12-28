@@ -19,6 +19,8 @@ export type Brief = {
   cab: number;
   booth: number;
   budget: number;
+  /** Target density in square feet per person. */
+  density: number;
 };
 
 export type Look = {
@@ -231,4 +233,5 @@ export type ProjectBriefInput = {
   area_sqft: number;
   seats: number;
   finish_level: string;
+  density_sqft?: number;
 };

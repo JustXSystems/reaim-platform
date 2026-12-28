@@ -2,7 +2,8 @@ import { defaultContext, sanitizeContext } from "@/compliance/context";
 import { sanitizeReport } from "@/compliance/export";
 import { compliantOptions } from "@/compliance/generate";
 import { jurisdictionForCity } from "@/compliance/resolve";
-import { defaultLook, deriveBrief, topo } from "@/knowledge/rules";
+import { defaultLook, densitySqftOf, deriveBrief, topo } from "@/knowledge/rules";
+import { studioFloorFromArea } from "@/lib/api";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
 import type {
@@ -21,10 +22,31 @@ import type {
   VersionRecord,
   WallKind,
 } from "./types";
-import { studioFloorFromArea } from "@/lib/api";
 
 export function defaultBrief(): Brief {
   return deriveBrief(topo("default_width"), topo("default_depth"));
+}
+
+export function completeBrief(brief: Partial<Brief> & Pick<Brief, "W" | "D">, finish: FinishId = "signature"): Brief {
+  const base = deriveBrief(brief.W, brief.D, finish);
+  return {
+    ...base,
+    ...brief,
+    W: brief.W,
+    D: brief.D,
+    ws: clamp(Math.round(Number(brief.ws) || base.ws), ...LIMITS.ws),
+    meet: clamp(Math.round(Number(brief.meet ?? base.meet)), ...LIMITS.meet),
+    cab: clamp(Math.round(Number(brief.cab ?? base.cab)), ...LIMITS.cab),
+    booth: clamp(Math.round(Number(brief.booth ?? base.booth)), ...LIMITS.booth),
+    budget: clamp(Number(brief.budget) || base.budget, ...LIMITS.budget),
+    density: clamp(Math.round(Number(brief.density) || base.density), ...LIMITS.density),
+  };
+}
+
+/** Keeps the client headcount and density when the floor size changes. */
+export function planBrief(W: number, D: number, current: Brief, finish: FinishId = "signature"): Brief {
+  const derived = deriveBrief(W, D, finish);
+  return completeBrief({ ...derived, ws: current.ws, density: current.density || derived.density }, finish);
 }
 
 export function projectFloor(areaSqft: number) {
@@ -33,7 +55,16 @@ export function projectFloor(areaSqft: number) {
 
 export function briefFromProject(project: ProjectBriefInput): Brief {
   const floor = projectFloor(project.area_sqft);
-  return deriveBrief(floor.width, floor.depth, finishFromProject(project.finish_level));
+  const finish = finishFromProject(project.finish_level);
+  const base = deriveBrief(floor.width, floor.depth, finish);
+  const ws = project.seats > 0 ? clamp(project.seats, ...LIMITS.ws) : base.ws;
+  const density =
+    project.density_sqft && project.density_sqft > 0
+      ? clamp(project.density_sqft, ...LIMITS.density)
+      : project.seats > 0 && project.area_sqft > 0
+        ? clamp(Math.round(project.area_sqft / project.seats), ...LIMITS.density)
+        : densitySqftOf("B");
+  return completeBrief({ ...base, ws, density }, finish);
 }
 
 export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false, cityChanged = false): StudioState {
@@ -43,7 +74,15 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
   next.meta = { ...next.meta, proj: project.name.slice(0, 40) };
   next.building = sanitizeContext(next.building, project.city);
   if (cityChanged && project.city) next.building.jurisdiction = jurisdictionForCity(project.city);
-  next.brief = next.under ? deriveBrief(next.brief.W, next.brief.D, finish) : deriveBrief(floor.width, floor.depth, finish);
+  const captured = briefFromProject(project);
+  next.brief = completeBrief(
+    {
+      ...captured,
+      W: next.under ? next.brief.W : floor.width,
+      D: next.under ? next.brief.D : floor.depth,
+    },
+    finish,
+  );
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
   }
@@ -57,7 +96,7 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
 export function createStudioState(project?: ProjectBriefInput, saved?: Partial<StudioState> | null): StudioState {
   if (saved?.opt?.B?.ents) {
     const state = {
-      brief: saved.brief ?? defaultBrief(),
+      brief: saved.brief?.W && saved.brief?.D ? completeBrief(saved.brief as Brief) : defaultBrief(),
       look: saved.look ?? defaultLook(),
       rates: saved.rates ?? {},
       opt: {
@@ -235,15 +274,16 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
     if (/^\w{1,20}$/.test(key) && Number.isFinite(Number(value))) rates[key] = Math.max(0, Number(value));
   }
   return {
-    brief: {
+    brief: completeBrief({
       W: clamp(Math.round((Number(briefIn.W) || 30) * 100) / 100, ...FLOOR_LIMITS.W),
       D: clamp(Math.round((Number(briefIn.D) || 18) * 100) / 100, ...FLOOR_LIMITS.D),
-      ws: clamp(Number(briefIn.ws) || 60, ...LIMITS.ws),
-      meet: clamp(Number(briefIn.meet) || 0, ...LIMITS.meet),
-      cab: clamp(Number(briefIn.cab) || 0, ...LIMITS.cab),
-      booth: clamp(Number(briefIn.booth) || 0, ...LIMITS.booth),
-      budget: clamp(Number(briefIn.budget) || 16_000_000, ...LIMITS.budget),
-    },
+      ws: Number(briefIn.ws) || 60,
+      meet: Number(briefIn.meet) || 0,
+      cab: Number(briefIn.cab) || 0,
+      booth: Number(briefIn.booth) || 0,
+      budget: Number(briefIn.budget) || 16_000_000,
+      density: Number(briefIn.density) || 0,
+    }),
     look: {
       floor: lookIn.floor && lookIn.floor in FLOORS ? lookIn.floor : "oak",
       acc: lookIn.acc && lookIn.acc in ACCENTS ? lookIn.acc : "sage",

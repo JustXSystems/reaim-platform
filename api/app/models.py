@@ -16,6 +16,7 @@ class Project(Base):
     city: Mapped[str] = mapped_column(String, nullable=False, default="Bengaluru")
     area_sqft: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     seats: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    density_sqft: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     finish_level: Mapped[str] = mapped_column(String, nullable=False, default="standard")
     status: Mapped[str] = mapped_column(String, nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

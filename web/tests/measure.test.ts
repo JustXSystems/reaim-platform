@@ -6,7 +6,7 @@ import { measurePlan } from "../src/studio/measurePlan";
 import type { Brief, Look } from "../src/studio/types";
 
 const look: Look = { floor: "oak", acc: "sage", light: "neutral" };
-const brief: Brief = { W: 30, D: 18, ws: 48, meet: 3, cab: 3, booth: 2, budget: 16_000_000 };
+const brief: Brief = { W: 30, D: 18, ws: 48, meet: 3, cab: 3, booth: 2, budget: 16_000_000, density: 140 };
 
 describe("measurements panel", () => {
   test("lists floor size, room dimensions and walk totals", () => {

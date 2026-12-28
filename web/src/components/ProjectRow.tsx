@@ -27,10 +27,11 @@ export function ProjectRow({ project }: { project: Project }) {
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? ""),
         area_sqft: Number(form.get("area_sqft") ?? 0),
-        seats: project.seats,
+        seats: Number(form.get("seats") ?? project.seats),
+        density_sqft: Number(form.get("density_sqft") ?? project.density_sqft ?? 0),
         finish_level: String(form.get("finish_level") ?? "standard"),
       };
-      const payload = { ...input, seats: briefFromProject(input).ws };
+      const payload = { ...input, seats: input.seats || briefFromProject(input).ws };
       const updated = await updateProject(project.id, payload);
       const studio = await getStudioDocument(project.id);
       if (studio?.document) {
@@ -39,7 +40,7 @@ export function ProjectRow({ project }: { project: Project }) {
           under: (studio.underlay as Underlay | null) ?? null,
         });
         const briefChanged =
-          payload.area_sqft !== project.area_sqft || payload.seats !== project.seats || payload.finish_level !== project.finish_level;
+          payload.area_sqft !== project.area_sqft || payload.seats !== project.seats || payload.density_sqft !== project.density_sqft || payload.finish_level !== project.finish_level;
         await saveRemoteStudio(project.id, applyProjectRecord(current, updated, briefChanged, updated.city !== project.city));
       }
       setEditing(false);
@@ -88,8 +89,16 @@ export function ProjectRow({ project }: { project: Project }) {
               </select>
             </label>
             <label className="grid gap-1 text-sm text-platinum/70">
-              Area (sq ft)
+              Carpet area (sq ft)
               <input name="area_sqft" type="number" min={0} defaultValue={project.area_sqft} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            </label>
+            <label className="grid gap-1 text-sm text-platinum/70">
+              Headcount
+              <input name="seats" type="number" min={0} defaultValue={project.seats} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+            </label>
+            <label className="grid gap-1 text-sm text-platinum/70">
+              Density (sq ft per person)
+              <input name="density_sqft" type="number" min={0} defaultValue={project.density_sqft || ""} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
             </label>
           </div>
           {error ? <p className="text-sm text-red-300">{error}</p> : null}
@@ -111,7 +120,7 @@ export function ProjectRow({ project }: { project: Project }) {
       <div>
         <p className="font-medium">{project.name}</p>
         <p className="text-sm text-platinum/60">
-          {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} seats · {project.finish_level}
+          {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} people · {project.density_sqft || "—"} sq ft/person · {project.finish_level}
         </p>
         {error ? <p className="mt-1 text-sm text-red-300">{error}</p> : null}
       </div>

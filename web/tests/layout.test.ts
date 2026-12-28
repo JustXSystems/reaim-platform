@@ -34,7 +34,7 @@ const FLOORS: FloorCase[] = [
 ];
 
 function brief(W: number, D: number, ws = 40): Brief {
-  return { W, D, ws, meet: 3, cab: 3, booth: 2, budget: 16_000_000 };
+  return { W, D, ws, meet: 3, cab: 3, booth: 2, budget: 16_000_000, density: 140 };
 }
 
 function fail(floor: string, rule: string, detail?: string): never {

@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { activateKnowledge } from "@/knowledge/catalogSync";
 import { loadKnowledge } from "@/knowledge/load";
 import { createProject } from "@/lib/api";
-import { briefFromProject } from "@/studio/document";
 
 export function CreateProjectForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [area, setArea] = useState(4200);
+  const [seats, setSeats] = useState(40);
+  const [density, setDensity] = useState(105);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -20,14 +22,14 @@ export function CreateProjectForm() {
     setError(null);
     try {
       activateKnowledge(await loadKnowledge());
-      const input = {
+      const project = await createProject({
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? "Bengaluru"),
         area_sqft: Number(form.get("area_sqft") ?? 0),
-        seats: 0,
+        seats: Number(form.get("seats") ?? 0),
+        density_sqft: Number(form.get("density_sqft") ?? 0),
         finish_level: String(form.get("finish_level") ?? "standard"),
-      };
-      const project = await createProject({ ...input, seats: briefFromProject(input).ws });
+      });
       formElement.reset();
       router.push(`/studio/${project.id}`);
     } catch (err) {
@@ -58,11 +60,51 @@ export function CreateProjectForm() {
           </select>
         </label>
         <label className="grid gap-1 text-sm text-platinum/70">
-          Area (sq ft)
-          <input name="area_sqft" type="number" min={0} defaultValue={4200} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
+          Carpet area (sq ft)
+          <input
+            name="area_sqft"
+            type="number"
+            min={0}
+            value={area}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              setArea(next);
+              if (next > 0 && seats > 0) setDensity(Math.round(next / seats));
+            }}
+            className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum"
+          />
+        </label>
+        <label className="grid gap-1 text-sm text-platinum/70">
+          Headcount
+          <input
+            name="seats"
+            type="number"
+            min={1}
+            value={seats}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              setSeats(next);
+              if (area > 0 && next > 0) setDensity(Math.round(area / next));
+            }}
+            className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum"
+          />
+        </label>
+        <label className="grid gap-1 text-sm text-platinum/70 sm:col-span-2">
+          Density (sq ft per person)
+          <input
+            name="density_sqft"
+            type="number"
+            min={20}
+            max={250}
+            value={density}
+            onChange={(event) => setDensity(Number(event.target.value))}
+            className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum"
+          />
         </label>
       </div>
-      <p className="text-xs text-platinum/55">Seats, rooms, and budget are derived from the planning knowledge base.</p>
+      <p className="text-xs text-platinum/55">
+        35–50 sq ft per person suits denser workplace clients. About 100 sq ft per person suits more spacious collaboration. Upload the warm-shell CAD or blueprint after the studio opens.
+      </p>
       {error ? <p className="text-sm text-red-300">{error}</p> : null}
       <button
         type="submit"

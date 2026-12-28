@@ -2,14 +2,17 @@ import type { AccentId, Entity, FinishId, FloorId, FurnitureKind, LightId, RoomK
 
 export type Part = [string, string, number, number, number, number, number, number, number?];
 
+export const SQFT_PER_M2 = 10.76391041671;
+
 export const LIMITS = {
   W: [6, 200] as const,
   D: [5, 200] as const,
-  ws: [4, 300] as const,
+  ws: [4, 800] as const,
   meet: [0, 8] as const,
   cab: [0, 8] as const,
   booth: [0, 6] as const,
   budget: [1_000_000, 500_000_000] as const,
+  density: [20, 250] as const,
 };
 
 export const FLOOR_LIMITS = {

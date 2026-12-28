@@ -12,6 +12,7 @@ def test_create_and_list_projects() -> None:
                 "city": "Bengaluru",
                 "area_sqft": 1800,
                 "seats": 18,
+                "density_sqft": 100,
                 "finish_level": "compact",
             },
         )
@@ -27,6 +28,7 @@ def test_create_and_list_projects() -> None:
         fetched = client.get(f"/projects/{body['id']}")
         assert fetched.status_code == 200
         assert fetched.json()["seats"] == 18
+        assert fetched.json()["density_sqft"] == 100
 
 
 def test_update_and_delete_project() -> None:

@@ -1,4 +1,4 @@
-import { clamp, FINISHES, LIMITS } from "@/studio/catalog";
+import { clamp, FINISHES, LIMITS, SQFT_PER_M2 } from "@/studio/catalog";
 import type { Brief, FinishId, FurnitureKind, Look, OptionId, Rect, RoomKind, WallKind } from "@/studio/types";
 import { kbBool, kbEntries, kbHas, kbList, kbNum, kbStr } from "./runtime";
 
@@ -20,6 +20,18 @@ export const stratBool = (option: OptionId, key: string) => kbBool("design_map",
 
 export function densityOf(option: OptionId) {
   return alloc("density", STRATEGY[option]);
+}
+
+export function densitySqftOf(option: OptionId = "B") {
+  return clamp(Math.round(densityOf(option) * SQFT_PER_M2), ...LIMITS.density);
+}
+
+export function densityM2(sqft: number) {
+  return Math.max(0.5, sqft / SQFT_PER_M2);
+}
+
+export function carpetSqft(W: number, D: number) {
+  return Math.max(0, Math.round(W * D * SQFT_PER_M2));
 }
 
 export function aisleOf(option: OptionId) {
@@ -163,5 +175,5 @@ export function deriveBrief(W: number, D: number, finish: FinishId = "signature"
     : 0;
   const cab = triggered("cabin", ws, area) ? clamp(unitsFor("cabin", ws), ...LIMITS.cab) : 0;
   const booth = clamp(unitsFor("booth", ws), ...LIMITS.booth);
-  return { W, D, ws, meet, cab, booth, budget: budgetFor(area, finish) };
+  return { W, D, ws, meet, cab, booth, budget: budgetFor(area, finish), density: densitySqftOf("B") };
 }

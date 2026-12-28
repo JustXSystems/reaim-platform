@@ -23,6 +23,8 @@ _compliance_seeded = False
 def seed_if_empty() -> None:
     global _knowledge_seeded, _compliance_seeded
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS density_sqft INTEGER NOT NULL DEFAULT 0"))
     db = SessionLocal()
     try:
         if not _knowledge_seeded or db.scalar(select(KnowledgeDomain.key).limit(1)) is None:
@@ -38,6 +40,7 @@ def seed_if_empty() -> None:
                     city="Bengaluru",
                     area_sqft=4200,
                     seats=40,
+                    density_sqft=105,
                     finish_level="standard",
                     status="draft",
                 )

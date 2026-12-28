@@ -13,6 +13,7 @@ class ProjectCreate(BaseModel):
     city: str = Field(default="Bengaluru", max_length=80)
     area_sqft: int = Field(default=0, ge=0)
     seats: int = Field(default=0, ge=0)
+    density_sqft: int = Field(default=0, ge=0)
     finish_level: FinishLevel = "standard"
 
 
@@ -21,6 +22,7 @@ class ProjectUpdate(BaseModel):
     city: str | None = Field(default=None, max_length=80)
     area_sqft: int | None = Field(default=None, ge=0)
     seats: int | None = Field(default=None, ge=0)
+    density_sqft: int | None = Field(default=None, ge=0)
     finish_level: FinishLevel | None = None
     status: ProjectStatus | None = None
 
@@ -31,6 +33,7 @@ class ProjectOut(BaseModel):
     city: str
     area_sqft: int
     seats: int
+    density_sqft: int
     finish_level: str
     status: str
     created_at: datetime

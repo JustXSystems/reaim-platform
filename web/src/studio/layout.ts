@@ -78,7 +78,7 @@ let plan: Strategy = {
   campusShare: 0,
 };
 
-let program: ArchitectProgram = architectProgram({ W: 30, D: 18, ws: 60, meet: 3, cab: 3, booth: 3, budget: 16_000_000 }, { W: 30, D: 18, area: 540 }, "B");
+let program: ArchitectProgram = architectProgram({ W: 30, D: 18, ws: 60, meet: 3, cab: 3, booth: 3, budget: 16_000_000, density: 140 }, { W: 30, D: 18, area: 540 }, "B");
 
 let limits: LayoutLimits | undefined;
 let fixed: Rect[] = [];

@@ -7,6 +7,7 @@ export type Project = {
   city: string;
   area_sqft: number;
   seats: number;
+  density_sqft: number;
   finish_level: string;
   status: string;
   created_at: string;
@@ -64,6 +65,7 @@ export function createProject(payload: {
   city: string;
   area_sqft: number;
   seats: number;
+  density_sqft: number;
   finish_level: string;
 }) {
   return request<Project>("/projects", {
@@ -83,6 +85,7 @@ export function updateProject(
     city: string;
     area_sqft: number;
     seats: number;
+    density_sqft: number;
     finish_level: string;
     status: string;
   }>,
@@ -154,6 +157,7 @@ export function studioQuery(project: Project) {
     city: project.city,
     area_sqft: String(project.area_sqft),
     seats: String(project.seats),
+    density_sqft: String(project.density_sqft ?? 0),
     finish_level: project.finish_level,
     api: apiBase,
   }).toString();
