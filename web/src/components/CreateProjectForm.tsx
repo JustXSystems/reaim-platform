@@ -2,7 +2,10 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { activateKnowledge } from "@/knowledge/catalogSync";
+import { loadKnowledge } from "@/knowledge/load";
 import { createProject } from "@/lib/api";
+import { briefFromProject } from "@/studio/document";
 
 export function CreateProjectForm() {
   const router = useRouter();
@@ -16,13 +19,15 @@ export function CreateProjectForm() {
     setPending(true);
     setError(null);
     try {
-      const project = await createProject({
+      activateKnowledge(await loadKnowledge());
+      const input = {
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? "Bengaluru"),
         area_sqft: Number(form.get("area_sqft") ?? 0),
-        seats: Number(form.get("seats") ?? 0),
+        seats: 0,
         finish_level: String(form.get("finish_level") ?? "standard"),
-      });
+      };
+      const project = await createProject({ ...input, seats: briefFromProject(input).ws });
       formElement.reset();
       router.push(`/studio/${project.id}`);
     } catch (err) {
@@ -56,11 +61,8 @@ export function CreateProjectForm() {
           Area (sq ft)
           <input name="area_sqft" type="number" min={0} defaultValue={4200} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
         </label>
-        <label className="grid gap-1 text-sm text-platinum/70">
-          Seats
-          <input name="seats" type="number" min={0} defaultValue={40} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
-        </label>
       </div>
+      <p className="text-xs text-platinum/55">Seats, rooms, and budget are derived from the planning knowledge base.</p>
       {error ? <p className="text-sm text-red-300">{error}</p> : null}
       <button
         type="submit"

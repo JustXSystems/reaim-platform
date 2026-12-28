@@ -1,18 +1,22 @@
 import { AppHeader } from "@/components/AppHeader";
+import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { studioFloorFromArea, type Project } from "@/lib/api";
 import { StudioApp } from "@/studio/StudioApp";
 import type { StudioState, Underlay } from "@/studio/types";
 
 export function StudioWorkspace({
   project,
+  knowledge,
   initialDocument,
   initialUnderlay,
 }: {
   project?: Project;
+  knowledge?: KnowledgeSnapshot | null;
   initialDocument?: Partial<StudioState> | null;
   initialUnderlay?: Underlay | null;
 }) {
-  const floor = project ? studioFloorFromArea(project.area_sqft) : null;
+  const aspect = knowledge?.values.design_map?.topology?.default_aspect;
+  const floor = project ? studioFloorFromArea(project.area_sqft, typeof aspect === "number" ? aspect : undefined) : null;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden max-[640px]:h-auto max-[640px]:min-h-dvh max-[640px]:overflow-auto">
@@ -42,6 +46,7 @@ export function StudioWorkspace({
               }
             : undefined
         }
+        knowledge={knowledge ?? null}
         initialDocument={initialDocument}
         initialUnderlay={initialUnderlay}
       />

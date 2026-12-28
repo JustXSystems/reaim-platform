@@ -1,3 +1,5 @@
+import type { KnowledgeBase, KnowledgeChange, KnowledgeRevision } from "@/knowledge/types";
+
 export type Project = {
   id: string;
   name: string;
@@ -33,6 +35,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(`Cannot reach the API at ${apiBase}. Start the API on port 8000.`);
   }
   if (!response.ok) {
+    if (path.startsWith("/knowledge")) {
+      const detail = await response
+        .json()
+        .then((body: { detail?: unknown }) => (typeof body.detail === "string" ? body.detail : null))
+        .catch(() => null);
+      if (detail) throw new Error(detail);
+    }
     throw new Error(`${path} failed with ${response.status}`);
   }
   if (response.status === 204) {
@@ -112,6 +121,26 @@ export async function getStudioDocument(id: string) {
   return (await response.json()) as StudioDocumentResponse;
 }
 
+export function getKnowledge() {
+  return request<KnowledgeBase>("/knowledge");
+}
+
+export function updateKnowledge(changes: KnowledgeChange[], note: string) {
+  return request<KnowledgeBase>("/knowledge", { method: "PATCH", body: JSON.stringify({ changes, note }) });
+}
+
+export function resetKnowledge(scope: { domain?: string; entry?: string } = {}) {
+  return request<KnowledgeBase>("/knowledge/reset", { method: "POST", body: JSON.stringify(scope) });
+}
+
+export function listKnowledgeRevisions() {
+  return request<KnowledgeRevision[]>("/knowledge/revisions");
+}
+
+export function revertKnowledgeRevision(id: number) {
+  return request<KnowledgeBase>(`/knowledge/revisions/${id}/revert`, { method: "POST" });
+}
+
 export function studioQuery(project: Project) {
   return new URLSearchParams({
     projectId: project.id,
@@ -124,9 +153,9 @@ export function studioQuery(project: Project) {
   }).toString();
 }
 
-export function studioFloorFromArea(areaSqft: number) {
+export function studioFloorFromArea(areaSqft: number, aspect = 30 / 18) {
   const squareMetres = Math.max(0.01, areaSqft) * 0.09290304;
-  const ratio = 30 / 18;
+  const ratio = Math.abs(aspect - 30 / 18) < 0.001 ? 30 / 18 : aspect;
   const rawWidth = Math.sqrt(squareMetres * ratio);
   const rawDepth = squareMetres / rawWidth;
   const width = Math.min(200, Math.max(6, Math.round(rawWidth * 100) / 100));

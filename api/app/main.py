@@ -7,15 +7,24 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db import Base, SessionLocal, engine, get_db
-from app.models import Project, StudioDocument
+from app.knowledge import router as knowledge_router
+from app.knowledge import seed_knowledge
+from app.models import KnowledgeDomain, Project, StudioDocument
 from app.schemas import HealthOut, ProjectCreate, ProjectOut, ProjectUpdate, StudioDocumentIn, StudioDocumentOut
 from app.settings import settings
 
 
+_knowledge_seeded = False
+
+
 def seed_if_empty() -> None:
+    global _knowledge_seeded
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        if not _knowledge_seeded or db.scalar(select(KnowledgeDomain.key).limit(1)) is None:
+            seed_knowledge(db)
+            _knowledge_seeded = True
         if db.scalar(select(Project.id).limit(1)) is None:
             db.add(
                 Project(
@@ -46,6 +55,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(knowledge_router)
 
 
 @app.get("/health", response_model=HealthOut)

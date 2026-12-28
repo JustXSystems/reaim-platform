@@ -371,3 +371,34 @@
     font-size: 16px;
   }
 }
+
+.studio-knowledge {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--in);
+}
+
+.studio-knowledge a {
+  color: #e8a44e;
+  font-size: 12px;
+}
+
+.studio-knowledge a:hover {
+  text-decoration: underline;
+}
+
+.studio-zonebar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.studio-zonebar i {
+  display: block;
+  height: 100%;
+}

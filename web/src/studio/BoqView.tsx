@@ -1,5 +1,6 @@
 "use client";
 
+import { gstLabel } from "./analysis";
 import { formatInr } from "./catalog";
 import type { BoqResult } from "./types";
 
@@ -23,7 +24,7 @@ export function BoqView({
       ["Item", "Quantity", "Rate", "Amount"].join("\t"),
       ...quantity.rows.map((row) => [row.name, `${row.q.toFixed(1)} ${row.unit}`, String(row.rate), String(Math.round(row.q * row.rate))].join("\t")),
       ["Subtotal", "", "", String(Math.round(quantity.sub))].join("\t"),
-      ["GST 18%", "", "", String(Math.round(quantity.gst))].join("\t"),
+      [gstLabel(), "", "", String(Math.round(quantity.gst))].join("\t"),
       ["Total", "", "", String(Math.round(quantity.total))].join("\t"),
     ];
     await navigator.clipboard.writeText(lines.join("\n"));
@@ -76,7 +77,7 @@ export function BoqView({
             <td className="n">{formatInr(quantity.sub)}</td>
           </tr>
           <tr>
-            <td colSpan={3}>GST 18%</td>
+            <td colSpan={3}>{gstLabel()}</td>
             <td className="n">{formatInr(quantity.gst)}</td>
           </tr>
           <tr>

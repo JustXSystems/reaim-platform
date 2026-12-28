@@ -16,6 +16,7 @@ Layout Studio and commercial fit-out platform for **ReAIM AI**, built by **JustX
 | Product | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
 | Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | Phase 1 scope | [`docs/PHASE1.md`](docs/PHASE1.md) |
+| Knowledge base | [`docs/KNOWLEDGE.md`](docs/KNOWLEDGE.md) |
 
 ## Local development
 
@@ -36,6 +37,7 @@ npm run dev --prefix web -- --port 3005
 
 - Dashboard: http://localhost:3005
 - Layout Studio: http://localhost:3005/studio
+- Knowledge base: http://localhost:3005/knowledge
 - API health: http://127.0.0.1:8000/health
 
 Commercial floor-plan samples for upload testing live in [`web/public/samples`](web/public/samples). The pack includes architect scans, CAD images, PDF sheets, and DXF drawings, with suggested sizes in `catalog.json`.

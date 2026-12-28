@@ -1,3 +1,6 @@
+import { alloc, aisleOf, circ, densityOf, facilityNum, facilityOn, isCompact, roomWidth, STRATEGY, stratBool, stratNum, seatRange, triggered } from "@/knowledge/rules";
+import { kbNums, kbStr } from "@/knowledge/runtime";
+import { clamp } from "./catalog";
 import type { Brief, OptionId } from "./types";
 
 export type FloorMeasure = {
@@ -37,102 +40,138 @@ export type ArchitectProgram = {
 };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
-
-function densityFor(option: OptionId) {
-  if (option === "A") return 9;
-  if (option === "C") return 18;
-  return 13;
-}
+const mix = (key: string) => alloc("meeting_mix", key);
+const amenity = (key: string) => alloc("amenities", key);
+const priv = (key: string) => alloc("private_rooms", key);
 
 function compactFloor(floor: FloorMeasure) {
-  return Math.min(floor.W, floor.D) < 11.5 || floor.area < 160;
+  return isCompact(floor.W, floor.D);
 }
 
 function seatsFor(brief: Brief, floor: FloorMeasure, option: OptionId, density: number) {
-  const capacity = Math.max(4, Math.floor(floor.area / density));
-  const briefSeats = Math.max(4, Math.round(brief.ws));
+  const [min, max] = seatRange();
+  const capacity = Math.max(min, Math.floor(floor.area / density));
+  const briefSeats = Math.max(min, Math.round(brief.ws));
   if (compactFloor(floor)) {
-    if (option === "A") return Math.min(300, capacity);
-    if (option === "C") return Math.min(300, Math.max(4, Math.min(briefSeats, Math.round(capacity * 0.82), capacity)));
-    return Math.min(300, Math.max(4, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
+    if (option === "A") return Math.min(max, capacity);
+    if (option === "C") return Math.min(max, Math.max(min, Math.min(briefSeats, Math.round(capacity * 0.82), capacity)));
+    return Math.min(max, Math.max(min, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
   }
-  return Math.min(300, Math.max(4, capacity));
+  return Math.min(max, Math.max(min, capacity));
 }
 
 function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: number): MeetingSpec[] {
   const rooms: MeetingSpec[] = [];
-  const briefMeet = Math.max(0, brief.meet);
-  const ratio = option === "A" ? 18 : option === "C" ? 12 : 15;
+  const meetingOn = facilityOn("meeting");
+  const boardOn = facilityOn("board");
+  const briefMeet = meetingOn ? Math.max(0, brief.meet) : 0;
+  const key = STRATEGY[option];
+  const ratio = mix(`${key}_ratio`);
+  const room = roomWidth("meeting");
+  const board = roomWidth("board");
+  const tolerance = mix("width_tolerance");
   if (compactFloor(floor)) {
-    if (floor.W >= 10 && floor.D >= 8.6 && (briefMeet > 0 || seats >= 8)) {
+    if ((meetingOn || boardOn) && floor.W >= 10 && floor.D >= 8.6 && (briefMeet > 0 || seats >= 8)) {
+      const asBoard = boardOn && option === "C" && floor.W >= 12 && floor.D >= 9.4;
+      if (!asBoard && !meetingOn) return rooms;
+      const target = option === "C" ? mix("medium_width") : mix("huddle_width");
       rooms.push({
-        k: option === "C" && floor.W >= 12 && floor.D >= 9.4 ? "board" : "meeting",
-        name: option === "C" && floor.W >= 12 && floor.D >= 9.4 ? "Boardroom" : "Meeting 1",
+        k: asBoard ? "board" : "meeting",
+        name: asBoard ? "Boardroom" : "Meeting 1",
         seats: option === "A" ? 4 : 6,
-        min: 3.4,
-        target: option === "C" ? 4.8 : 4.2,
-        max: option === "C" ? 5.6 : 5,
+        min: Math.min(target, round2(room.min - 0.2)),
+        target,
+        max: round2(target + 0.8),
       });
     }
     return rooms;
   }
-  const cap = Math.min(7, Math.max(3, Math.round(floor.W / 8) + 2));
-  const needed = Math.min(cap, Math.max(briefMeet, Math.ceil(seats / ratio), floor.area >= 180 ? 1 : 0));
-  const wantBoard = option === "C" || seats >= 36 || floor.area >= 420;
-  if (wantBoard && floor.area >= 160) {
+  const maxRooms = facilityNum("meeting", "max_count");
+  const cap = Math.min(maxRooms, Math.max(3, Math.round(floor.W / 8) + 2));
+  const fromArea = facilityNum("meeting", "min_area");
+  const fromSeats = facilityNum("meeting", "min_seats");
+  const floorMin = (fromArea > 0 && floor.area >= fromArea) || (fromSeats > 0 && seats >= fromSeats) ? 1 : 0;
+  const needed = meetingOn ? Math.min(cap, Math.max(briefMeet, Math.ceil(seats / ratio), floorMin, facilityNum("meeting", "min_count"))) : 0;
+  const wantBoard = boardOn && (stratBool(option, "board_always") || triggered("board", seats, floor.area));
+  if (wantBoard) {
+    const premium = option === "C";
+    const target = premium ? mix("premium_board_width") : board.target;
     rooms.push({
       k: "board",
       name: "Boardroom",
-      seats: option === "C" ? 12 : 10,
-      min: option === "C" ? 5.4 : 5,
-      target: option === "C" ? 7.2 : 6.4,
-      max: option === "C" ? 8.4 : 7.4,
+      seats: mix(premium ? "premium_board_seats" : "board_seats"),
+      min: Math.min(target, premium ? round2(board.min + 0.4) : board.min),
+      target,
+      max: premium ? round2(target + 1.2) : (board.max ?? round2(target + 1)),
     });
   }
-  if (option === "C" && seats >= 20) {
-    rooms.push({ k: "meeting", name: "Client meeting", seats: 6, min: 3.8, target: 5.2, max: 6 });
+  if (meetingOn && option === "C" && seats >= mix("client_meeting_from")) {
+    const target = round2(mix("medium_width") + 0.4);
+    rooms.push({ k: "meeting", name: "Client meeting", seats: 6, min: Math.min(target, round2(room.min + 0.2)), target, max: round2(target + 0.8) });
   }
-  const mix = option === "A" ? [4, 6, 4, 8, 4, 6] : option === "C" ? [8, 6, 8, 4, 6, 8] : [8, 4, 6, 8, 6, 4];
+  const sequence = kbNums("allocation", "meeting_mix", key);
   let meetings = 0;
   while (rooms.length < needed && meetings < 8) {
     meetings += 1;
-    const seatsN = mix[(meetings - 1) % mix.length];
+    const seatsN = sequence[(meetings - 1) % sequence.length];
+    const large = seatsN >= 8;
+    const target = large ? round2(mix("large_width") + (option === "C" ? 0.4 : 0)) : seatsN >= 6 ? mix("medium_width") : mix("huddle_width");
+    const min = large ? round2(room.min + 0.6) : option === "C" ? round2(room.min + 0.2) : room.min;
     rooms.push({
       k: "meeting",
       name: seatsN <= 4 ? `Huddle ${meetings}` : `Meeting ${meetings}`,
       seats: seatsN,
-      min: seatsN >= 8 ? 4.2 : option === "C" ? 3.8 : 3.6,
-      target: seatsN >= 8 ? (option === "C" ? 5.8 : 5.4) : seatsN >= 6 ? 4.8 : 4.2,
-      max: seatsN >= 8 ? 6.4 : seatsN >= 6 ? 5.4 : 4.8,
+      min: Math.min(min, target),
+      target,
+      max: large ? round2(mix("large_width") + tolerance + 0.4) : round2(target + tolerance),
     });
   }
   return rooms;
 }
 
 export function architectProgram(brief: Brief, floor: FloorMeasure, option: OptionId): ArchitectProgram {
-  const density = densityFor(option);
+  const density = densityOf(option);
   const seats = seatsFor(brief, floor, option, density);
   const name = option === "A" ? "Optimized" : option === "C" ? "Premium" : "Balanced";
-  const cabins = compactFloor(floor)
-    ? option === "A" || floor.W < 10.2 || floor.D < 9
-      ? 0
-      : Math.min(1, brief.cab)
-    : option === "A"
-      ? Math.max(0, Math.min(brief.cab, floor.area < 280 ? Math.max(0, brief.cab - 1) : brief.cab))
-      : option === "C"
-        ? Math.min(8, Math.max(brief.cab, seats >= 40 ? brief.cab + 1 : brief.cab))
-        : brief.cab;
-  const focus = compactFloor(floor)
-    ? option === "C" && floor.W >= 12 && floor.D >= 9.2
-      ? 1
-      : 0
-    : option === "A"
-      ? seats >= 18 && floor.area >= 160
+  const compact = compactFloor(floor);
+  const key = STRATEGY[option];
+  const premium = option === "C";
+  const cabinMax = Math.min(8, facilityNum("cabin", "max_count"));
+  const briefCab = facilityOn("cabin") ? brief.cab : 0;
+  const cabins = !facilityOn("cabin")
+    ? 0
+    : compact
+      ? option === "A" || floor.W < 10.2 || floor.D < 9
+        ? 0
+        : Math.min(1, briefCab)
+      : Math.min(
+          cabinMax,
+          option === "A"
+            ? Math.max(0, Math.min(briefCab, floor.area < priv("cabin_optimized_cut_below") ? Math.max(0, briefCab - 1) : briefCab))
+            : premium
+              ? Math.max(briefCab, seats >= priv("cabin_premium_extra_from") ? briefCab + 1 : briefCab)
+              : briefCab,
+        );
+  const focusPer = facilityNum("focus", "seats_per_unit") || 16;
+  const focus = !facilityOn("focus")
+    ? 0
+    : compact
+      ? premium && floor.W >= 12 && floor.D >= 9.2
         ? 1
         : 0
-      : option === "C"
-        ? Math.min(6, Math.max(2, Math.ceil(seats / 10)))
-        : Math.min(4, Math.max(floor.area >= 180 ? 1 : 0, Math.ceil(seats / 16)));
+      : option === "A"
+        ? seats >= priv("focus_optimized_from")
+          ? 1
+          : 0
+        : premium
+          ? Math.min(priv("focus_premium_max"), Math.max(2, Math.ceil(seats / priv("focus_premium_ratio"))))
+          : Math.min(
+              facilityNum("focus", "max_count"),
+              Math.max(triggered("focus", seats, floor.area) ? Math.max(1, facilityNum("focus", "min_count")) : 0, Math.ceil(seats / focusPer)),
+            );
+  const boothMax = facilityNum("booth", "max_count");
+  const loungeMin = option === "A" ? roomWidth("lounge").min : round2(roomWidth("lounge").min + 0.6);
+  const training = !compact && facilityOn("training") && stratBool(option, "training") && (triggered("training", seats, floor.area) || (premium && floor.area >= priv("training_premium_from")));
   return {
     option,
     name,
@@ -140,30 +179,35 @@ export function architectProgram(brief: Brief, floor: FloorMeasure, option: Opti
     seats,
     meetings: meetingMix(brief, floor, option, seats),
     cabins,
-    cabinTarget: option === "A" ? 3.2 : option === "C" ? 4.4 : 3.8,
+    cabinTarget: Math.max(roomWidth("cabin").min, priv(`cabin_${key}`)),
     focus,
-    booths: option === "C" ? Math.min(6, brief.booth + 1) : option === "A" ? Math.max(0, brief.booth - 1) : brief.booth,
-    pantryWidth: round2(Math.min(option === "C" ? 9.2 : 8.2, Math.max(3.4, 3.2 + seats * (option === "C" ? 0.08 : 0.06)))),
-    receptionWidth: round2(Math.min(option === "C" ? 11 : 9.4, Math.max(option === "C" ? 6.2 : 4.4, floor.W * (option === "C" ? 0.34 : 0.26)))),
-    loungeWidth: round2(Math.min(option === "C" ? 11 : 9, Math.max(option === "A" ? 3.4 : 4, floor.W * (option === "C" ? 0.32 : option === "A" ? 0.18 : 0.24)))),
-    wc: !compactFloor(floor) && (seats >= 10 || floor.area >= 160),
-    store: !compactFloor(floor) && (seats >= 16 || floor.area >= 220),
-    it: !compactFloor(floor) && (seats >= 28 || floor.area >= 400),
-    training: !compactFloor(floor) && ((option !== "A" && floor.area >= 720) || (option === "C" && floor.area >= 560)),
-    aisle: option === "A" ? 1.2 : option === "C" ? 1.7 : 1.45,
-    benches: option === "A" && floor.area >= 140,
+    booths: facilityOn("booth") ? clamp(brief.booth + stratNum(option, "booth_delta"), 0, boothMax) : 0,
+    pantryWidth: round2(
+      Math.min(
+        amenity(premium ? "pantry_premium_max" : "pantry_max"),
+        Math.max(round2(amenity("pantry_base") + 0.2), amenity("pantry_base") + seats * amenity(premium ? "pantry_premium_per_seat" : "pantry_per_seat")),
+      ),
+    ),
+    receptionWidth: round2(
+      Math.min(
+        amenity(premium ? "reception_premium_max" : "reception_max"),
+        Math.max(amenity(premium ? "reception_premium_min" : "reception_min"), floor.W * amenity(premium ? "reception_premium_share" : "reception_share")),
+      ),
+    ),
+    loungeWidth: round2(Math.min(amenity(premium ? "lounge_premium_max" : "lounge_max"), Math.max(loungeMin, floor.W * amenity(`lounge_${key}_share`)))),
+    wc: !compact && triggered("wc", seats, floor.area),
+    store: !compact && triggered("storeroom", seats, floor.area),
+    it: !compact && triggered("it", seats, floor.area),
+    training,
+    aisle: aisleOf(option),
+    benches: stratBool(option, "benches") && floor.area >= stratNum(option, "benches_from"),
   };
 }
 
 export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId) {
   const program = architectProgram(brief, floor, option);
   const size = `${floor.W.toFixed(2).replace(/\.00$/, "")} × ${floor.D.toFixed(2).replace(/\.00$/, "")} m`;
-  const intent =
-    option === "A"
-      ? "Optimized keeps density high with bench neighbourhoods, compact arrival, and fewer enclosed cabins."
-      : option === "C"
-        ? "Premium lowers density for a hospitality arrival, larger lounge, boardroom, and wider aisles."
-        : "Balanced follows the brief with assigned desks, mixed meetings, and focus rooms beside the work floor.";
+  const intent = kbStr("design_map", STRATEGY[option], "intent");
   return [
     `${program.name} concept for a ${size} floor.`,
     intent,
@@ -171,6 +215,6 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
     compactFloor(floor)
       ? "Zoning: compact arrival at the entry, open collaboration in the remaining plate, and enclosed rooms only where the depth can hold them."
       : "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
-    `Circulation: a ${Math.max(program.aisle, floor.W >= 14 ? 1.5 : program.aisle).toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
+    `Circulation: a ${Math.max(program.aisle, floor.W >= circ("primary_from_width") ? circ("primary_aisle") : program.aisle).toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
   ];
 }

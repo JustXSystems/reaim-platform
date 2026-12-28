@@ -1,3 +1,5 @@
+import { adjacencyRules, affinity, band, circ, facilityKit, facilityOn, stratBool, stratNum } from "@/knowledge/rules";
+import { kbBool, kbChanged, kbNum } from "@/knowledge/runtime";
 import { clone, FURNITURE, isRoom, ROOMS } from "./catalog";
 import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
@@ -25,6 +27,7 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   const used = new Set<string>();
   const flip = architectFor(option, variation).reverseBand;
   const assign = (room: Room, kind: RoomKind, name: string) => {
+    if (kind !== "other" && !facilityOn(kind)) return;
     room.k = kind;
     room.name = name;
     room.wall = ROOMS[kind].wall;
@@ -37,8 +40,22 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   const unused = () => rooms.filter((room) => !used.has(room.id));
   const bySide = (left: Room, right: Room) => (flip ? right.x - left.x : left.x - right.x);
   const canMeet = (room: Room) => room.w >= 3.4 && room.d >= 3.1 && area(room) >= 10;
-  const arrivalOf = () => unused().filter((room) => room.y > D * 0.5);
-  const quietOf = () => unused().filter((room) => room.y < D * 0.45);
+  const arrivalLine = band("arrival_line");
+  const quietLine = band("quiet_line");
+  const arrivalOf = () => unused().filter((room) => room.y > D * arrivalLine);
+  const quietOf = () => unused().filter((room) => room.y < D * quietLine);
+  const rules = kbBool("adjacency", "policy", "apply") ? adjacencyRules() : [];
+  const strength = kbNum("adjacency", "policy", "strength");
+  const pull = (room: Room, kind: RoomKind) =>
+    strength *
+    rooms.reduce((sum, other) => {
+      if (!used.has(other.id) || other.id === room.id) return sum;
+      const weight = affinity(rules, kind, other.k);
+      if (!weight) return sum;
+      const gap = Math.hypot(other.x - room.x, other.y - room.y);
+      return sum + weight * Math.max(0, 1 - gap / 16);
+    }, 0);
+  const near = (kind: RoomKind) => (left: Room, right: Room) => pull(right, kind) - pull(left, kind) || bySide(left, right);
 
   const program = architectProgram(brief, { W, D, area: W * D }, option);
   let meetings = 0;
@@ -49,7 +66,7 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
   const focusNeed = program.focus;
   const wantsBoard = program.meetings.some((item) => item.k === "board");
 
-  const receptionPool = (arrivalOf().length ? arrivalOf() : unused().filter((room) => room.y >= D * 0.42)).sort(
+  const receptionPool = (arrivalOf().length ? arrivalOf() : unused().filter((room) => room.y >= D * (arrivalLine - 0.08))).sort(
     (left, right) => Math.abs(left.x - W / 2) - Math.abs(right.x - W / 2) || right.y - left.y,
   );
   if (receptionPool[0]) assign(receptionPool[0], "reception", "Reception");
@@ -61,25 +78,25 @@ function nameRooms(rooms: Room[], W: number, D: number, brief: Brief, option: Op
     assign(room, board ? "board" : "meeting", board ? "Boardroom" : spec?.name || `Meeting ${meetings}`);
   };
 
-  const meetingPool = [...arrivalOf(), ...unused().filter((room) => room.y >= D * 0.45 && room.y <= D * 0.5)]
+  const meetingPool = [...arrivalOf(), ...unused().filter((room) => room.y >= D * quietLine && room.y <= D * arrivalLine)]
     .filter(canMeet)
-    .sort((left, right) => (option === "C" ? area(right) - area(left) : bySide(left, right)));
+    .sort((left, right) => (option === "C" ? area(right) - area(left) : near("meeting")(left, right)));
   if (meetingPool[0] && meetings < meetNeed) assignMeeting(meetingPool[0]);
 
-  const social = arrivalOf().sort(bySide);
+  const social = arrivalOf().sort(near("pantry"));
   if (social[0] && area(social[0]) >= 10) assign(social[0], "pantry", "Pantry");
-  const leftoverSocial = arrivalOf().sort(bySide);
+  const leftoverSocial = arrivalOf().sort(near("lounge"));
   if (leftoverSocial[0] && area(leftoverSocial[0]) >= 10) assign(leftoverSocial[0], "lounge", "Lounge");
 
   const leftoverMeetings = arrivalOf()
     .filter(canMeet)
-    .sort((left, right) => (option === "C" ? area(right) - area(left) : bySide(left, right)));
+    .sort((left, right) => (option === "C" ? area(right) - area(left) : near("meeting")(left, right)));
   for (const room of leftoverMeetings) {
     if (meetings >= meetNeed) break;
     assignMeeting(room);
   }
 
-  for (const room of quietOf().sort(bySide)) {
+  for (const room of quietOf().sort(near("cabin"))) {
     if (meetings < meetNeed && canMeet(room) && cabins >= Math.min(1, cabinNeed)) {
       assignMeeting(room);
     } else if (cabins < cabinNeed && room.w >= 2.2 && area(room) >= 7) {
@@ -139,11 +156,11 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
 
   const tryPlace = (kind: FurnitureKind, x: number, y: number, rotation: number, room: Room) => {
     const box = itemBox(kind, x, y, rotation);
-    if (!inside(box, padded(rect(room), 0.12), 0.02)) return false;
+    if (!inside(box, padded(rect(room), circ("imported_room_offset")), 0.02)) return false;
     if (occupied.some((other) => hit(box, other, 0.08))) return false;
     if (room.wall !== "open") {
       const door = doorAt(room);
-      if (Math.hypot(x - door.x, y - door.y) < 0.85) return false;
+      if (Math.hypot(x - door.x, y - door.y) < circ("imported_door")) return false;
     }
     if (furniture.some((entity) => (entity.k === "psolid" || entity.k === "pglass") && hit(box, rect(entity), 0.06))) return false;
     if (rooms.some((item) => item.id !== room.id && item.wall !== "open" && hit(box, rect(item), 0.04))) return false;
@@ -170,13 +187,31 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       ? { x: room.x + room.w / 2 - 0.45, y: room.y + room.d / 2 - 0.45 }
       : { x: room.x - room.w / 2 + 0.45, y: room.y - room.d / 2 + 0.45 };
 
-  let desks = next.filter((entity) => entity.k === "desk").length + next.filter((entity) => entity.k === "bench").length * 4;
+  const deskSeats = FURNITURE.desk.seats || 1;
+  const benchSeats = FURNITURE.bench.seats || 4;
+  let desks = next.filter((entity) => entity.k === "desk").length * deskSeats + next.filter((entity) => entity.k === "bench").length * benchSeats;
   let booths = next.filter((entity) => entity.k === "booth").length;
+  const deskRow = Math.max(FURNITURE.desk.d, stratNum(option, "imported_row") + (FURNITURE.desk.d - 1.5)) + (scheme.cluster - 5) * 0.04;
+  const deskPitch = stratNum(option, "imported_pitch") + (FURNITURE.desk.w - 1.4) + (scheme.gap - 1.3) * 0.08;
+  const benches = stratBool(option, "benches");
+  const benchW = FURNITURE.bench.w - 5.6;
+  const benchD = (FURNITURE.bench.d - 1.5) * 2;
 
   for (const room of rooms) {
     const short = Math.min(room.w, room.d);
     const long = Math.max(room.w, room.d);
-    if (room.k === "meeting" || room.k === "board") {
+    if (room.k !== "other" && kbChanged("facilities", room.k, "kit")) {
+      const box = rect(room);
+      facilityKit(room.k).forEach((kind, index) => {
+        if (index === 0 && placeCenter(room, kind)) return;
+        const spec = FURNITURE[kind];
+        for (let y = box.y + spec.d / 2 + 0.2; y <= box.y + box.d - spec.d / 2 - 0.2; y += 0.3) {
+          for (let x = box.x + spec.w / 2 + 0.2; x <= box.x + box.w - spec.w / 2 - 0.2; x += 0.3) {
+            if (tryPlace(kind, x, y, 0, room)) return;
+          }
+        }
+      });
+    } else if (room.k === "meeting" || room.k === "board") {
       const table = room.k === "board" || (long >= 4.6 && short >= 3.4) ? "meet8" : short >= 2.6 ? "meet4" : "huddle";
       if (!placeCenter(room, table) && !placeCenter(room, "meet4")) placeCenter(room, "huddle");
       const wall = backWall(room);
@@ -195,9 +230,9 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
         tryPlace("plant", plant.x, plant.y, 0, room);
       }
     } else if (room.k === "pantry") {
-      tryPlace("counter", room.x, room.y + room.d / 2 - 0.5, 0, room);
-      if (room.w >= 3.6) tryPlace("fridge", rect(room).x + 0.5, room.y + room.d / 2 - 0.5, 0, room);
-      if (room.w >= 4.2) tryPlace("water", rect(room).x + room.w - 0.4, room.y + room.d / 2 - 0.45, 0, room);
+      tryPlace("counter", room.x, room.y + room.d / 2 - 0.5, 2, room);
+      if (room.w >= 3.6) tryPlace("fridge", rect(room).x + 0.5, room.y + room.d / 2 - 0.5, 2, room);
+      if (room.w >= 4.2) tryPlace("water", rect(room).x + room.w - 0.4, room.y + room.d / 2 - 0.45, 2, room);
       if (room.w >= 5.6 && room.d >= 4) tryPlace("island", room.x, room.y, 0, room);
       if (area(room) >= 22) tryPlace("dining", room.x, room.y - 0.2, 0, room);
       else {
@@ -236,8 +271,8 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       const right = rect(room).x + room.w - 1.1;
       const top = rect(room).y + 1.2;
       const bottom = rect(room).y + room.d - 1.2;
-      const row = (option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1) + (scheme.cluster - 5) * 0.04;
-      const pitch = (option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5) + (scheme.gap - 1.3) * 0.08;
+      const row = deskRow;
+      const pitch = deskPitch;
       const ys = [];
       const xs = [];
       for (let y = top + (scheme.mirror ? 0.15 : 0); y <= bottom; y += row) ys.push(y);
@@ -246,19 +281,19 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
         ys.reverse();
         xs.reverse();
       }
-      if (option === "A") {
+      if (benches) {
         const benchY = [];
         const benchX = [];
-        for (let y = top; y <= bottom; y += 3.3) benchY.push(y);
-        for (let x = left + 1.6; x <= right - 1.6; x += 5.8) benchX.push(x);
+        for (let y = top; y <= bottom; y += 3.3 + benchD) benchY.push(y);
+        for (let x = left + 1.6; x <= right - 1.6; x += 5.8 + benchW) benchX.push(x);
         if (flip) {
           benchY.reverse();
           benchX.reverse();
         }
         for (const y of benchY) {
           for (const x of benchX) {
-            if (desks + 4 > furnishedBrief.ws) break;
-            if (tryPlace("bench", x, y, 0, room)) desks += 4;
+            if (desks + benchSeats > furnishedBrief.ws) break;
+            if (tryPlace("bench", x, y, 0, room)) desks += benchSeats;
           }
         }
       }
@@ -266,7 +301,7 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
         for (const x of xs) {
           if (desks >= furnishedBrief.ws) break;
           const rotation = Math.round((y - top) / row) % 2 === 0 ? 2 : 0;
-          if (tryPlace("desk", x, y, rotation, room)) desks += 1;
+          if (tryPlace("desk", x, y, rotation, room)) desks += deskSeats;
         }
       }
       if (option !== "A") tryPlace(option === "C" ? "huddle" : "high", room.x, room.y + room.d / 2 - 1.3, 0, room);
@@ -288,8 +323,8 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       name: "Open workspace",
       wall: "open",
     };
-    const row = (option === "C" ? 2.5 : option === "A" ? 1.9 : 2.1) + (scheme.cluster - 5) * 0.04;
-    const pitch = (option === "C" ? 1.7 : option === "A" ? 1.35 : 1.5) + (scheme.gap - 1.3) * 0.08;
+    const row = deskRow;
+    const pitch = deskPitch;
     const alongX = scheme.campusSplit === "cross" ? D >= W : W >= D;
     const ys = [];
     const xs = [];
@@ -299,24 +334,24 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       ys.reverse();
       xs.reverse();
     }
-    if (option === "A") {
+    if (benches) {
       const benchY = [];
       const benchX = [];
-      for (let y = 2.2; y <= D - 2.2; y += 3.3) benchY.push(y);
-      for (let x = 3.2; x <= W - 3.2; x += 6.0) benchX.push(x);
+      for (let y = 2.2; y <= D - 2.2; y += 3.3 + benchD) benchY.push(y);
+      for (let x = 3.2; x <= W - 3.2; x += 6.0 + benchW) benchX.push(x);
       if (flip) {
         benchY.reverse();
         benchX.reverse();
       }
       for (const y of benchY) {
         for (const x of benchX) {
-          if (desks + 4 > furnishedBrief.ws) break;
+          if (desks + benchSeats > furnishedBrief.ws) break;
           const insideRoom = rooms.some((item) => {
             const box = rect(item);
             return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.d && item.wall !== "open";
           });
           if (insideRoom) continue;
-          if (tryPlace("bench", x, y, alongX ? 0 : 1, openFloor)) desks += 4;
+          if (tryPlace("bench", x, y, alongX ? 0 : 1, openFloor)) desks += benchSeats;
         }
       }
     }
@@ -329,7 +364,7 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
         });
         if (insideRoom) continue;
         const rotation = alongX ? (Math.round((y - 1.3) / row) % 2 === 0 ? 2 : 0) : Math.round((x - 1.2) / row) % 2 === 0 ? 1 : 3;
-        if (tryPlace("desk", x, y, rotation, openFloor)) desks += 1;
+        if (tryPlace("desk", x, y, rotation, openFloor)) desks += deskSeats;
       }
     }
   }

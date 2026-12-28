@@ -1,3 +1,4 @@
+import { gstRate } from "./analysis";
 import { furnitureSpec, isRoom } from "./catalog";
 import { rect, turn } from "./geometry";
 import type { BoqResult, LayoutDoc } from "./types";
@@ -107,7 +108,7 @@ export function boqWorkbook(project: string, option: string, quantity: BoqResult
   }
   const last = row - 1;
   add(text(`B${row}`, "Subtotal", 1) + formula(`F${row}`, `SUM(F5:F${last})`, quantity.sub, 4));
-  add(text(`B${row}`, "GST") + number(`E${row}`, 0.18, 5) + formula(`F${row}`, `F${row - 1}*E${row}`, quantity.gst, 3));
+  add(text(`B${row}`, "GST") + number(`E${row}`, gstRate(), 5) + formula(`F${row}`, `F${row - 1}*E${row}`, quantity.gst, 3));
   add(text(`B${row}`, "Total", 1) + formula(`F${row}`, `F${row - 2}+F${row - 1}`, quantity.total, 4));
 
   return zip({

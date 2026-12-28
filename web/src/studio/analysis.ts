@@ -1,3 +1,4 @@
+import { kbNum } from "@/knowledge/runtime";
 import { clamp, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom } from "./catalog";
 import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
 import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
@@ -193,6 +194,14 @@ export function wallLengths(doc: LayoutDoc) {
   return lengths;
 }
 
+export function gstRate() {
+  return kbNum("cost", "budget", "gst");
+}
+
+export function gstLabel() {
+  return `GST ${Math.round(gstRate() * 1000) / 10}%`;
+}
+
 export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<string, number>): BoqResult {
   const area = doc.W * doc.D;
   const walls = wallLengths(doc);
@@ -217,21 +226,22 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
   const floor = look.floor;
   const rows = [
     row("Interior works", `floor_${floor}`, `${FLOORS[floor]} flooring`, "m²", area, FLOOR_RATES[floor]),
-    row("Interior works", "ceil", "Ceiling system", "m²", area, 1350),
-    row("Interior works", "paint", "Wall paint and finishes", "m²", 2 * (doc.W + doc.D) * 2.7 + walls.solid * 5.4, 380),
-    row("Interior works", "glass", "Glazed partitions", "m²", walls.glass * 2.7, 5800),
-    row("Interior works", "solid", "Solid partitions", "m²", walls.solid * 2.7, 1650),
-    row("Interior works", "door", "Doors with hardware", "nos", doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open").length, 28500),
-    row("Services", "light", "Lighting", "m²", area, 1250),
-    row("Services", "hvac", "Air conditioning", "m²", area, 4200, 1),
-    row("Services", "elec", "Power and data points", "seats", workstations, 11500, 1),
-    row("Services", "fire", "Fire detection and sprinklers", "m²", area, 950, 1),
+    row("Interior works", "ceil", "Ceiling system", "m²", area, kbNum("cost", "rates", "ceil")),
+    row("Interior works", "paint", "Wall paint and finishes", "m²", 2 * (doc.W + doc.D) * 2.7 + walls.solid * 5.4, kbNum("cost", "rates", "paint")),
+    row("Interior works", "glass", "Glazed partitions", "m²", walls.glass * 2.7, kbNum("cost", "rates", "glass")),
+    row("Interior works", "solid", "Solid partitions", "m²", walls.solid * 2.7, kbNum("cost", "rates", "solid")),
+    row("Interior works", "door", "Doors with hardware", "nos", doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open").length, kbNum("cost", "rates", "door")),
+    row("Services", "light", "Lighting", "m²", area, kbNum("cost", "rates", "light")),
+    row("Services", "hvac", "Air conditioning", "m²", area, kbNum("cost", "rates", "hvac"), 1),
+    row("Services", "elec", "Power and data points", "seats", workstations, kbNum("cost", "rates", "elec"), 1),
+    row("Services", "fire", "Fire detection and sprinklers", "m²", area, kbNum("cost", "rates", "fire"), 1),
     ...(Object.keys(FURNITURE) as Array<keyof typeof FURNITURE>)
       .filter((kind) => FURNITURE[kind].rate && count(kind))
       .map((kind) => row("Furniture", kind, FURNITURE[kind].n, "nos", count(kind), FURNITURE[kind].rate!)),
   ].filter((item) => item.q > 0);
   const sub = rows.reduce((sum, item) => sum + item.q * item.rate, 0);
-  return { rows, sub, gst: sub * 0.18, total: sub * 1.18 };
+  const gst = sub * kbNum("cost", "budget", "gst");
+  return { rows, sub, gst, total: sub + gst };
 }
 
 export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number): Metrics {
@@ -255,12 +265,13 @@ export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number
   const per = workstations ? area / workstations : 0;
   const near = (value: number, min: number, max: number, scale: number) =>
     clamp(1 - (value < min ? min - value : value > max ? value - max : 0) / scale, 0, 1);
+  const score = (key: string) => kbNum("cost", "scoring", key);
   const parts: [string, number][] = [
-    ["Space per person", workstations ? near(per, 10, 13, 6) : 0],
-    ["Meeting seats", near(meetingSeats / (workstations || 1), 0.5, 9, 0.5)],
-    ["Walk to exit", walking.cut.length || !workstations ? 0 : near(walking.max, 0, 12, 24)],
-    ["Budget fit", near(quantity.total / budget, 0, 1, 0.35)],
-    ["No clashes", clamp(1 - found.length * 0.25, 0, 1)],
+    ["Space per person", workstations ? near(per, score("space_min"), Math.max(score("space_min"), score("space_max")), 6) : 0],
+    ["Meeting seats", near(meetingSeats / (workstations || 1), score("meeting_seats"), 9, 0.5)],
+    ["Walk to exit", walking.cut.length || !workstations ? 0 : near(walking.max, 0, score("walk_target"), 24)],
+    ["Budget fit", near(quantity.total / budget, 0, 1, score("budget_tolerance"))],
+    ["No clashes", clamp(1 - found.length * score("clash_penalty"), 0, 1)],
   ];
   return {
     A: area,

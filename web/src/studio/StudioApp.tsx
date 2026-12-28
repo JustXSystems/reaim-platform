@@ -2,11 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { updateProject } from "@/lib/api";
+import { activateKnowledge } from "@/knowledge/catalogSync";
+import { evaluateLayout } from "@/knowledge/evaluate";
+import { deriveBrief } from "@/knowledge/rules";
+import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import {
   ACCENTS,
   clamp,
   clone,
+  finishFromProject,
   FINISHES,
   FLOOR_LIMITS,
   FLOORS,
@@ -57,6 +63,7 @@ import { planVerifyReport, type VerifyReport } from "./verifyPlan";
 import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
+import { architectProgram } from "./program";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
 function convertToast(traced: { entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
@@ -81,13 +88,18 @@ const viewLabel: Record<ViewId, string> = {
 
 export function StudioApp({
   project,
+  knowledge = null,
   initialDocument,
   initialUnderlay,
 }: {
   project?: ProjectBriefInput;
+  knowledge?: KnowledgeSnapshot | null;
   initialDocument?: Partial<StudioState> | null;
   initialUnderlay?: Underlay | null;
 }) {
+  activateKnowledge(knowledge);
+  const planFinish = project ? finishFromProject(project.finish_level) : "signature";
+  const planBrief = (W: number, D: number) => deriveBrief(W, D, planFinish);
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
   const [view, setView] = useState<ViewId>("sheet");
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
@@ -124,6 +136,9 @@ export function StudioApp({
   const doc = currentDoc(state);
   const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
+  const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
+  const plannedBrief = planBrief(state.brief.W, state.brief.D);
+  const planned = { brief: plannedBrief, program: architectProgram(plannedBrief, { W: plannedBrief.W, D: plannedBrief.D, area: plannedBrief.W * plannedBrief.D }, state.cur) };
   const allStats = useMemo(
     () =>
       Object.fromEntries(
@@ -231,7 +246,7 @@ export function StudioApp({
       setToast(blocked);
       return;
     }
-    const brief = { ...state.brief, W: width, D: depth };
+    const brief = planBrief(width, depth);
     generateSerial.current += 1;
     const variation = generateSerial.current;
     const keepPlan = hasPlanGeometry(doc) && Math.abs(doc.W - width) < 0.001 && Math.abs(doc.D - depth) < 0.001;
@@ -284,11 +299,7 @@ export function StudioApp({
       setToast("Reading the walls and rooms");
       try {
         const traced = await convertUnderlay(underlay);
-        const brief = {
-          ...state.brief,
-          W: clamp(underlay.W, ...FLOOR_LIMITS.W),
-          D: clamp(underlay.D, ...FLOOR_LIMITS.D),
-        };
+        const brief = planBrief(clamp(underlay.W, ...FLOOR_LIMITS.W), clamp(underlay.D, ...FLOOR_LIMITS.D));
         const planDoc = {
           W: underlay.W,
           D: underlay.D,
@@ -325,11 +336,7 @@ export function StudioApp({
     try {
       const traced = await convertUnderlay(state.under);
       const next = clone(state);
-      next.brief = {
-        ...next.brief,
-        W: clamp(state.under.W, ...FLOOR_LIMITS.W),
-        D: clamp(state.under.D, ...FLOOR_LIMITS.D),
-      };
+      next.brief = planBrief(clamp(state.under.W, ...FLOOR_LIMITS.W), clamp(state.under.D, ...FLOOR_LIMITS.D));
       const planDoc = {
         W: state.under.W,
         D: state.under.D,
@@ -358,8 +365,9 @@ export function StudioApp({
       setToast("Convert the drawing first, or add rooms from the Library.");
       return;
     }
-    const furnished = layoutFromPlan({ ...state.brief, W: doc.W, D: doc.D }, state.cur, doc, generateSerial.current);
+    const furnished = layoutFromPlan(planBrief(doc.W, doc.D), state.cur, doc, generateSerial.current);
     const next = clone(state);
+    next.brief = planBrief(doc.W, doc.D);
     next.opt[next.cur] = furnished;
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
@@ -390,7 +398,8 @@ export function StudioApp({
 
   const updateBrief = (key: keyof Brief, value: number) => {
     setState((current) => {
-      const next = { ...current, brief: { ...current.brief, [key]: clampBriefValue(key, value) } };
+      const sized = { ...current.brief, [key]: clampBriefValue(key, value) };
+      const next = { ...current, brief: planBrief(sized.W, sized.D) };
       persist(next);
       return next;
     });
@@ -399,7 +408,10 @@ export function StudioApp({
   const applyCopilot = (text: string) => {
     const change = parseCopilot(text);
     const next = clone(state);
-    let geometry = false;
+    if (typeof change.W === "number" && typeof change.D === "number") {
+      next.brief = planBrief(clampBriefValue("W", change.W), clampBriefValue("D", change.D));
+    }
+    let geometry = next.brief.W !== state.brief.W || next.brief.D !== state.brief.D;
     (Object.keys(LIMITS) as Array<keyof typeof LIMITS>).forEach((key) => {
       const value = change[key];
       if (typeof value === "number" && Number.isFinite(value)) {
@@ -875,22 +887,39 @@ export function StudioApp({
                   [
                     ["W", "Width, m", FLOOR_LIMITS.W],
                     ["D", "Depth, m", FLOOR_LIMITS.D],
-                    ["ws", "Workstations", LIMITS.ws],
-                    ["meet", "Meeting rooms", LIMITS.meet],
-                    ["cab", "Cabins", LIMITS.cab],
-                    ["booth", "Phone booths", LIMITS.booth],
                   ] as const
                 ).map(([key, label, range]) => (
                   <label key={key}>
                     {label}
-                    <input type="number" min={range[0]} max={range[1]} step={key === "W" || key === "D" ? 0.01 : 1} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
+                    <input type="number" min={range[0]} max={range[1]} step={0.01} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
                   </label>
                 ))}
               </div>
-              <label>
-                Budget, ₹ lakh
-                <input type="number" min={10} max={5000} value={state.brief.budget / 1e5} onChange={(event) => updateBrief("budget", Number(event.target.value) * 1e5)} />
-              </label>
+              <section className="studio-knowledge" aria-label="Planning program">
+                <div className="studio-metric">
+                  <strong>Planning program · {planned.program.name}</strong>
+                  <Link href="/knowledge">Knowledge</Link>
+                </div>
+                <p className="studio-muted">
+                  {knowledge ? `Derived from knowledge base revision ${knowledge.revision}.` : "Knowledge base offline; using built-in defaults."}
+                </p>
+                {(
+                  [
+                    ["Workstations", `${planned.program.seats} at ${planned.program.density} m²`],
+                    ["Meeting rooms", planned.program.meetings.length],
+                    ["Cabins", planned.program.cabins],
+                    ["Focus rooms", planned.program.focus],
+                    ["Phone booths", planned.program.booths],
+                    ["Aisle", `${planned.program.aisle.toFixed(2)} m`],
+                    ["Budget", formatInr(planned.brief.budget)],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="studio-metric">
+                    <span>{label}</span>
+                    <strong>{value}</strong>
+                  </div>
+                ))}
+              </section>
               <label>
                 Flooring
                 <select value={state.look.floor} onChange={(event) => commit({ ...state, look: { ...state.look, floor: event.target.value as typeof state.look.floor } })}>
@@ -943,7 +972,7 @@ export function StudioApp({
               </button>
               <p className="studio-muted">
                 Each Generate click draws three new architect schemes. Current floor: {schemeFromNotes(doc.notes) || "awaiting the first scheme"}.
-                A Optimized uses bench neighbourhoods, B Balanced keeps the brief, and C Premium opens a hospitality arrival.
+                A Optimized uses bench neighbourhoods, B Balanced mixes assigned desks and meetings, and C Premium opens a hospitality arrival.
               </p>
             </>
           ) : null}
@@ -1130,6 +1159,7 @@ export function StudioApp({
               option={state.cur}
               budget={state.brief.budget}
               stats={stats}
+              intelligence={intelligence}
               notes={doc.notes}
               onClash={(id) => {
                 setSelected(id);

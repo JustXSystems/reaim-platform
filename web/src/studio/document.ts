@@ -1,3 +1,4 @@
+import { defaultLook, deriveBrief, topo } from "@/knowledge/rules";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
 import { generateOptions } from "./layout";
@@ -20,29 +21,24 @@ import type {
 import { studioFloorFromArea } from "@/lib/api";
 
 export function defaultBrief(): Brief {
-  return { W: 30, D: 18, ws: 60, meet: 3, cab: 3, booth: 3, budget: 16_000_000 };
+  return deriveBrief(topo("default_width"), topo("default_depth"));
+}
+
+export function projectFloor(areaSqft: number) {
+  return studioFloorFromArea(areaSqft, topo("default_aspect"));
 }
 
 export function briefFromProject(project: ProjectBriefInput): Brief {
-  const floor = studioFloorFromArea(project.area_sqft);
-  return {
-    ...defaultBrief(),
-    W: floor.width,
-    D: floor.depth,
-    ws: clamp(Math.round(project.seats || 40), ...LIMITS.ws),
-  };
+  const floor = projectFloor(project.area_sqft);
+  return deriveBrief(floor.width, floor.depth, finishFromProject(project.finish_level));
 }
 
 export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false): StudioState {
   const next = clone(state);
-  const floor = studioFloorFromArea(project.area_sqft);
+  const floor = projectFloor(project.area_sqft);
   const finish = finishFromProject(project.finish_level);
-  const seats = clamp(Math.round(project.seats || next.brief.ws), ...LIMITS.ws);
   next.meta = { ...next.meta, proj: project.name.slice(0, 40) };
-  next.brief = { ...next.brief, ws: seats };
-  if (!next.under) {
-    next.brief = { ...next.brief, W: floor.width, D: floor.depth };
-  }
+  next.brief = next.under ? deriveBrief(next.brief.W, next.brief.D, finish) : deriveBrief(floor.width, floor.depth, finish);
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
   }
@@ -57,7 +53,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
   if (saved?.opt?.B?.ents) {
     const state = {
       brief: saved.brief ?? defaultBrief(),
-      look: saved.look ?? { floor: "oak", acc: "sage", light: "neutral" },
+      look: saved.look ?? defaultLook(),
       rates: saved.rates ?? {},
       opt: {
         A: sanitizeDoc(saved.opt.A ?? saved.opt.B),
@@ -86,7 +82,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
   rememberIds(Object.values(opt).flatMap((doc) => doc.ents.map((entity) => entity.id)));
   return {
     brief,
-    look: { floor: "oak", acc: "sage", light: "neutral" },
+    look: defaultLook(),
     rates: {},
     opt,
     cur: "B",
@@ -97,7 +93,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
     chat: [
       {
         w: 0,
-        t: `I drew three layouts for ${brief.ws} workstations on a ${brief.W} × ${brief.D} m floor. Tell me what to change, or drag anything on the plan.`,
+        t: `I drew three layouts for a ${brief.W} × ${brief.D} m floor from the planning knowledge base. Tell me what to change, or drag anything on the plan.`,
       },
     ],
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },

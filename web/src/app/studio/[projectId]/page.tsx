@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StudioWorkspace } from "@/components/StudioWorkspace";
+import { loadKnowledge } from "@/knowledge/load";
 import { getProject, getStudioDocument } from "@/lib/api";
 import type { StudioState, Underlay } from "@/studio/types";
 
@@ -46,9 +47,12 @@ export default async function ProjectStudioPage({
     );
   }
 
+  const knowledge = await loadKnowledge();
+
   return (
     <StudioWorkspace
       project={project}
+      knowledge={knowledge}
       initialDocument={(studio?.document as Partial<StudioState> | undefined) ?? null}
       initialUnderlay={(studio?.underlay as Underlay | null | undefined) ?? null}
     />

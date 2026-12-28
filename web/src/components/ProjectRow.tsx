@@ -4,7 +4,9 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteProject, getStudioDocument, updateProject, type Project } from "@/lib/api";
-import { applyProjectRecord, createStudioState } from "@/studio/document";
+import { activateKnowledge } from "@/knowledge/catalogSync";
+import { loadKnowledge } from "@/knowledge/load";
+import { applyProjectRecord, briefFromProject, createStudioState } from "@/studio/document";
 import { saveRemoteStudio } from "@/studio/persist";
 import type { StudioState, Underlay } from "@/studio/types";
 
@@ -20,13 +22,15 @@ export function ProjectRow({ project }: { project: Project }) {
     setPending(true);
     setError(null);
     try {
-      const payload = {
+      activateKnowledge(await loadKnowledge());
+      const input = {
         name: String(form.get("name") ?? ""),
         city: String(form.get("city") ?? ""),
         area_sqft: Number(form.get("area_sqft") ?? 0),
-        seats: Number(form.get("seats") ?? 0),
+        seats: project.seats,
         finish_level: String(form.get("finish_level") ?? "standard"),
       };
+      const payload = { ...input, seats: briefFromProject(input).ws };
       const updated = await updateProject(project.id, payload);
       const studio = await getStudioDocument(project.id);
       if (studio?.document) {
@@ -86,10 +90,6 @@ export function ProjectRow({ project }: { project: Project }) {
             <label className="grid gap-1 text-sm text-platinum/70">
               Area (sq ft)
               <input name="area_sqft" type="number" min={0} defaultValue={project.area_sqft} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
-            </label>
-            <label className="grid gap-1 text-sm text-platinum/70">
-              Seats
-              <input name="seats" type="number" min={0} defaultValue={project.seats} className="rounded-md border border-white/10 bg-midnight px-3 py-2 text-platinum" />
             </label>
           </div>
           {error ? <p className="text-sm text-red-300">{error}</p> : null}
