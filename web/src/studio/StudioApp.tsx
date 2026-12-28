@@ -49,7 +49,8 @@ import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/complia
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
 import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, repairCompliant } from "@/compliance/generate";
-import type { BuildingContext } from "@/compliance/types";
+import { activatePacks } from "@/compliance/resolve";
+import type { BuildingContext, RulePack } from "@/compliance/types";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
 import { swapFurniture } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
@@ -96,15 +97,18 @@ const viewLabel: Record<ViewId, string> = {
 export function StudioApp({
   project,
   knowledge = null,
+  compliancePacks = null,
   initialDocument,
   initialUnderlay,
 }: {
   project?: ProjectBriefInput;
   knowledge?: KnowledgeSnapshot | null;
+  compliancePacks?: RulePack[] | null;
   initialDocument?: Partial<StudioState> | null;
   initialUnderlay?: Underlay | null;
 }) {
   activateKnowledge(knowledge);
+  activatePacks(compliancePacks);
   const planFinish = project ? finishFromProject(project.finish_level) : "signature";
   const planBrief = (W: number, D: number) => deriveBrief(W, D, planFinish);
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
@@ -1233,6 +1237,7 @@ export function StudioApp({
               floor={doc}
               focused={focusedRule}
               placing={placingExit}
+              offline={!compliancePacks}
               entityLabel={(id) => {
                 const entity = doc.ents.find((item) => item.id === id);
                 return entity ? entityName(entity) : id;

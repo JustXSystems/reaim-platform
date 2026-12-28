@@ -1,7 +1,7 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -90,3 +90,49 @@ class KnowledgeRevision(Base):
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     changes: Mapped[list] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CompliancePack(Base):
+    __tablename__ = "compliance_packs"
+    __table_args__ = (
+        UniqueConstraint("key", "version"),
+        CheckConstraint("status IN ('draft', 'published', 'retired')", name="compliance_packs_status_check"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    jurisdiction: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    aliases: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    extends: Mapped[str | None] = mapped_column(String, nullable=True)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="draft")
+    reviewed_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    checksum: Mapped[str] = mapped_column(String, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ComplianceRule(Base):
+    __tablename__ = "compliance_rules"
+    __table_args__ = (UniqueConstraint("pack_id", "topic"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pack_id: Mapped[int] = mapped_column(ForeignKey("compliance_packs.id", ondelete="CASCADE"), nullable=False, index=True)
+    topic: Mapped[str] = mapped_column(String, nullable=False)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, nullable=False)
+    source_code: Mapped[str] = mapped_column(String, nullable=False)
+    source_clause: Mapped[str] = mapped_column(String, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    measure: Mapped[str] = mapped_column(String, nullable=False)
+    applies_when: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    requires: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    limit: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    params: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    merge: Mapped[str | None] = mapped_column(String, nullable=True)
+    suggestion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

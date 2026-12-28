@@ -17,6 +17,8 @@ import { layoutFromBrief } from "../src/studio/layout";
 import { architectProgram } from "../src/studio/program";
 import { MEASURE_IDS } from "../src/compliance/measures";
 import type { Entity, LayoutDoc } from "../src/studio/types";
+import { readFileSync } from "node:fs";
+import { activatePacks, activePacks, usablePacks } from "../src/compliance/resolve";
 import { BUNDLED_PACKS, jurisdictionForCity, limitValue, packChain, resolveRules, validatePacks, type Scope } from "../src/compliance/resolve";
 import type { BuildingContext, ExitPoint, RulePack } from "../src/compliance/types";
 
@@ -31,6 +33,21 @@ function scope(patch: Partial<BuildingContext> = {}, area = 600, occupants = 60)
 describe("compliance rule packs", () => {
   test("bundled packs are valid", () => {
     assert.deepEqual(validatePacks(BUNDLED_PACKS), []);
+  });
+
+  test("web and API share the same packs", () => {
+    const api = JSON.parse(readFileSync(new URL("../../api/app/compliance_packs.json", import.meta.url), "utf8"));
+    assert.deepEqual(api.packs, BUNDLED_PACKS);
+  });
+
+  test("invalid remote packs fall back to the bundled packs", () => {
+    assert.equal(usablePacks([]), null);
+    assert.equal(usablePacks([{ ...BUNDLED_PACKS[1], extends: "missing" }]), null);
+    const remote = BUNDLED_PACKS.slice(0, 2);
+    activatePacks(remote);
+    assert.equal(activePacks(), remote);
+    activatePacks(null);
+    assert.equal(activePacks(), BUNDLED_PACKS);
   });
 
   test("a state pack extends the national pack", () => {

@@ -6,25 +6,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.compliance import router as compliance_router
+from app.compliance import seed_compliance
 from app.db import Base, SessionLocal, engine, get_db
 from app.knowledge import router as knowledge_router
 from app.knowledge import seed_knowledge
-from app.models import KnowledgeDomain, Project, StudioDocument
+from app.models import CompliancePack, KnowledgeDomain, Project, StudioDocument
 from app.schemas import HealthOut, ProjectCreate, ProjectOut, ProjectUpdate, StudioDocumentIn, StudioDocumentOut
 from app.settings import settings
 
 
 _knowledge_seeded = False
+_compliance_seeded = False
 
 
 def seed_if_empty() -> None:
-    global _knowledge_seeded
+    global _knowledge_seeded, _compliance_seeded
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         if not _knowledge_seeded or db.scalar(select(KnowledgeDomain.key).limit(1)) is None:
             seed_knowledge(db)
             _knowledge_seeded = True
+        if not _compliance_seeded or db.scalar(select(CompliancePack.id).limit(1)) is None:
+            seed_compliance(db)
+            _compliance_seeded = True
         if db.scalar(select(Project.id).limit(1)) is None:
             db.add(
                 Project(
@@ -56,6 +62,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(knowledge_router)
+app.include_router(compliance_router)
 
 
 @app.get("/health", response_model=HealthOut)

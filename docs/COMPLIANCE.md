@@ -2,6 +2,34 @@
 
 Layout Studio plans and checks every layout against building guidelines. Open **Compliance** in the right panel of the studio to see which guidelines are followed.
 
+## Using the Compliance panel
+
+1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, and ceiling height.
+2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid.
+3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan.
+4. Use **Repair this layout** or **Regenerate** when a guideline is not followed.
+
+Results update after every edit. Compare shows the results for options A, B, and C, saved versions keep their report, and exports include a compliance summary. **Export → Compliance report CSV** downloads every result.
+
+| Status | Meaning |
+| --- | --- |
+| Followed | The measured value meets the limit |
+| Not followed | A mandatory guideline is not met |
+| Advisory | A recommended guideline is not met |
+| Needs input | A building detail is missing |
+| Manual review | The engine cannot measure this guideline |
+| Not applicable | The guideline does not apply to this floor |
+
+## How the engine works
+
+- `web/src/compliance/packs.json` holds the rules as data. Each rule names a topic, a source clause, a measure, and a limit.
+- `resolve.ts` chains the packs for a jurisdiction and merges rules that share a topic.
+- `facts.ts` measures the layout once: occupants, exits, doors, and walking distances on a grid.
+- `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
+- `constraints.ts` converts the resolved rules into limits for the layout generator.
+- `web/src/studio/layout.ts` reserves exits, core areas, and escape corridors before placing rooms and furniture.
+- `generate.ts` and `repair.ts` generate a layout, check it, repair failures, and keep the best result.
+
 ## Jurisdictions
 
 Rule packs are layered from country to state to city. Each pack extends its parent, and the stricter limit wins unless a rule is marked `override`.
@@ -21,7 +49,7 @@ A project's city selects its pack. Cities without their own pack use their state
 3. Set `version`, `effectiveFrom` (`YYYY-MM-DD`), and `status: "published"`.
 4. Add only the rules the city changes or introduces. Reuse an existing `topic` to tighten a parent rule, or choose a new `topic` for a new guideline.
 5. Give every rule a `source.code` and `source.clause`, and a `measure` from `web/src/compliance/measures`. Use `manual` for guidelines the engine cannot measure.
-6. Run `npm test` in `web`. The compliance tests validate every bundled pack.
+6. Copy the file to `api/app/compliance_packs.json` and run `npm test` in `web`. The compliance tests validate every bundled pack and check that both files match.
 
 ```json
 {
@@ -47,3 +75,17 @@ A project's city selects its pack. Cities without their own pack use their state
   ]
 }
 ```
+
+## Storage and API
+
+Tables `compliance_packs` and `compliance_rules` are created and seeded when the API starts. A published pack version cannot be changed or deleted. To revise rules, add the pack again with a new `version` and `effectiveFrom`. The newest published version in effect is used.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /compliance/rules` | Every published pack in effect |
+| `GET /compliance/rules?jurisdiction=in-ka-bengaluru` | The chain of packs for a jurisdiction id or city name |
+| `GET /compliance/rules?on=2030-01-01` | The packs in effect on a given date |
+
+The studio falls back to the bundled packs when the API is unavailable.
+
+These checks support early planning. A licensed architect must confirm the final design with the local authority.

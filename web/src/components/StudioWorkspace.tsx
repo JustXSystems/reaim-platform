@@ -1,4 +1,5 @@
 import { AppHeader } from "@/components/AppHeader";
+import type { RulePack } from "@/compliance/types";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { studioFloorFromArea, type Project } from "@/lib/api";
 import { StudioApp } from "@/studio/StudioApp";
@@ -7,11 +8,13 @@ import type { StudioState, Underlay } from "@/studio/types";
 export function StudioWorkspace({
   project,
   knowledge,
+  compliancePacks,
   initialDocument,
   initialUnderlay,
 }: {
   project?: Project;
   knowledge?: KnowledgeSnapshot | null;
+  compliancePacks?: RulePack[] | null;
   initialDocument?: Partial<StudioState> | null;
   initialUnderlay?: Underlay | null;
 }) {
@@ -48,6 +51,7 @@ export function StudioWorkspace({
             : undefined
         }
         knowledge={knowledge ?? null}
+        compliancePacks={compliancePacks ?? null}
         initialDocument={initialDocument}
         initialUnderlay={initialUnderlay}
       />

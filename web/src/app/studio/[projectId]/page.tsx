@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StudioWorkspace } from "@/components/StudioWorkspace";
+import { loadCompliancePacks } from "@/compliance/load";
 import { loadKnowledge } from "@/knowledge/load";
 import { getProject, getStudioDocument } from "@/lib/api";
 import type { StudioState, Underlay } from "@/studio/types";
@@ -47,12 +48,13 @@ export default async function ProjectStudioPage({
     );
   }
 
-  const knowledge = await loadKnowledge();
+  const [knowledge, compliancePacks] = await Promise.all([loadKnowledge(), loadCompliancePacks()]);
 
   return (
     <StudioWorkspace
       project={project}
       knowledge={knowledge}
+      compliancePacks={compliancePacks}
       initialDocument={(studio?.document as Partial<StudioState> | undefined) ?? null}
       initialUnderlay={(studio?.underlay as Underlay | null | undefined) ?? null}
     />

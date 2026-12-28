@@ -1,3 +1,4 @@
+import type { RulePack } from "@/compliance/types";
 import type { KnowledgeBase, KnowledgeChange, KnowledgeRevision } from "@/knowledge/types";
 
 export type Project = {
@@ -119,6 +120,11 @@ export async function getStudioDocument(id: string) {
     throw new Error(`/projects/${id}/studio failed with ${response.status}`);
   }
   return (await response.json()) as StudioDocumentResponse;
+}
+
+export function getComplianceRules(jurisdiction?: string) {
+  const query = jurisdiction ? `?jurisdiction=${encodeURIComponent(jurisdiction)}` : "";
+  return request<{ jurisdiction: string | null; on: string; packs: RulePack[] }>(`/compliance/rules${query}`);
 }
 
 export function getKnowledge() {

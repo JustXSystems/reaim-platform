@@ -119,6 +119,7 @@ export function CompliancePanel({
   floor,
   focused,
   placing,
+  offline = false,
   entityLabel,
   onContext,
   onFocus,
@@ -133,6 +134,7 @@ export function CompliancePanel({
   floor: { W: number; D: number };
   focused: string | null;
   placing: boolean;
+  offline?: boolean;
   entityLabel: (id: string) => string;
   onContext: (next: BuildingContext) => void;
   onFocus: (topic: string | null) => void;
@@ -187,7 +189,10 @@ export function CompliancePanel({
             </button>
           ))}
         </div>
-        <small className="studio-muted">{report.packs.map((pack) => `${pack.name} ${pack.version}`).join(" → ")}</small>
+        <small className="studio-muted">
+          {report.packs.map((pack) => `${pack.name} ${pack.version}`).join(" → ")}
+          {offline ? " · Rule service offline; using built-in rules." : ""}
+        </small>
         {report.counts.fail ? (
           <div className="compliance-actions">
             <button type="button" onClick={onRepair}>

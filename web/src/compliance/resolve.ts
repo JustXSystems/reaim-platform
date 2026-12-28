@@ -10,8 +10,18 @@ export function activePacks() {
   return active;
 }
 
+export function usablePacks(packs: RulePack[] | null | undefined): RulePack[] | null {
+  if (!Array.isArray(packs) || !packs.length) return null;
+  try {
+    return validatePacks(packs).length || !packs.some((pack) => pack.id === "in") ? null : packs;
+  } catch {
+    return null;
+  }
+}
+
 export function activatePacks(packs: RulePack[] | null | undefined) {
-  active = packs?.length && !validatePacks(packs).length ? packs : BUNDLED_PACKS;
+  if (packs && packs === active) return;
+  active = usablePacks(packs) ?? BUNDLED_PACKS;
 }
 
 export type Scope = {

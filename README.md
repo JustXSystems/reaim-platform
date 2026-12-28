@@ -17,6 +17,7 @@ Layout Studio and commercial fit-out platform for **ReAIM AI**, built by **JustX
 | Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | Phase 1 scope | [`docs/PHASE1.md`](docs/PHASE1.md) |
 | Knowledge base | [`docs/KNOWLEDGE.md`](docs/KNOWLEDGE.md) |
+| Building compliance | [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md) |
 
 ## Local development
 
