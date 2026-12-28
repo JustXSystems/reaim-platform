@@ -140,27 +140,47 @@ export async function readPdfSize(pdf: ArrayBuffer, pageNumber: number) {
   return parsePlanSize(text);
 }
 
+function isNodeRuntime() {
+  return typeof process !== "undefined" && Boolean(process.versions?.node);
+}
+
+async function withNodeTesseractEnv<T>(run: () => Promise<T>) {
+  if (!isNodeRuntime()) return run();
+  const root = globalThis as typeof globalThis & { document?: Document };
+  const documentRef = root.document;
+  try {
+    // Tesseract.js treats any document object as a browser and then rewrites
+    // the Node worker path against window.location. Linux Node rejects that URL.
+    if (documentRef) Reflect.deleteProperty(root, "document");
+    return await run();
+  } finally {
+    if (documentRef) root.document = documentRef;
+  }
+}
+
 async function readImageOcr(src: string | HTMLCanvasElement) {
   const prepared = await prepareReadingImage(src);
-  const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker("eng", 1, tesseractOptions());
-  try {
-    const reading = ocrImageSource(prepared.image);
-    const first = await recognizePage(worker, reading, "3");
-    const sparse = await recognizePage(worker, reading, "11");
-    const words = mergeWords([...first.words, ...sparse.words]).map((word) => ({
-      ...word,
-      x: word.x / prepared.scale,
-      y: word.y / prepared.scale,
-      x0: word.x0 / prepared.scale,
-      x1: word.x1 / prepared.scale,
-      y0: word.y0 / prepared.scale,
-      y1: word.y1 / prepared.scale,
-    }));
-    return { labels: mergeNearby(words).map(({ text, x, y }) => ({ text, x, y })), size: parsePlanSize(`${first.text}\n${sparse.text}`) };
-  } finally {
-    await worker.terminate();
-  }
+  return withNodeTesseractEnv(async () => {
+    const { createWorker } = await import("tesseract.js");
+    const worker = await createWorker("eng", 1, tesseractOptions());
+    try {
+      const reading = ocrImageSource(prepared.image);
+      const first = await recognizePage(worker, reading, "3");
+      const sparse = await recognizePage(worker, reading, "11");
+      const words = mergeWords([...first.words, ...sparse.words]).map((word) => ({
+        ...word,
+        x: word.x / prepared.scale,
+        y: word.y / prepared.scale,
+        x0: word.x0 / prepared.scale,
+        x1: word.x1 / prepared.scale,
+        y0: word.y0 / prepared.scale,
+        y1: word.y1 / prepared.scale,
+      }));
+      return { labels: mergeNearby(words).map(({ text, x, y }) => ({ text, x, y })), size: parsePlanSize(`${first.text}\n${sparse.text}`) };
+    } finally {
+      await worker.terminate();
+    }
+  });
 }
 
 export async function readImageLabels(src: string | HTMLCanvasElement) {
@@ -176,7 +196,7 @@ export async function readImageReading(src: string | HTMLCanvasElement) {
 }
 
 function tesseractOptions() {
-  if (typeof process !== "undefined" && process.versions?.node) return undefined;
+  if (isNodeRuntime()) return undefined;
   return {
     workerPath: "/vendor/tesseract/worker.min.js",
     corePath: "/vendor/tesseract/core",

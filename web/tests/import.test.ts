@@ -173,6 +173,7 @@ describe("title block size", () => {
   });
 
   test("compact CAD image prefills the printed 12 m width", async () => {
+    assert.equal(typeof document, "object");
     const canvas = await canvasFromImage(join(root, "public/samples/cad/cad-compact-suite.png"));
     const scaled = document.createElement("canvas");
     scaled.width = canvas.width * 2;
@@ -181,6 +182,7 @@ describe("title block size", () => {
     context.imageSmoothingEnabled = true;
     context.drawImage(canvas, 0, 0, scaled.width, scaled.height);
     const size = await readImageSize(scaled);
+    assert.equal(typeof document, "object");
     assert.equal(size.width, 12);
     assert.equal(size.depth, 8);
   });
