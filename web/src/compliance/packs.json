@@ -924,6 +924,222 @@
           "suggestion": "Enlarge the washroom, or mark toilets as shared in the building core."
         }
       ]
+    },
+    {
+      "id": "in-ka-bengaluru",
+      "name": "Bengaluru",
+      "version": "2003.1",
+      "jurisdiction": {
+        "country": "IN",
+        "state": "KA",
+        "city": "Bengaluru"
+      },
+      "aliases": [
+        "bengaluru",
+        "bangalore",
+        "bengaluru urban",
+        "bbmp"
+      ],
+      "extends": "in-ka",
+      "effectiveFrom": "2003-01-01",
+      "status": "published",
+      "rules": [
+        {
+          "topic": "egress.exit.count",
+          "title": "Number of exits",
+          "summary": "Buildings of 15 m or more need at least two exits.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "21.5"
+          },
+          "measure": "egress.exitCount",
+          "appliesWhen": {
+            "minHeight": 15
+          },
+          "limit": {
+            "op": ">=",
+            "value": 2,
+            "unit": "exits"
+          },
+          "suggestion": "Add another exit to this floor."
+        },
+        {
+          "topic": "egress.travel.distance",
+          "title": "Travel distance to an exit",
+          "summary": "Travel distance in a business occupancy is limited to 45 m.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "Table 14"
+          },
+          "measure": "egress.travelDistance",
+          "limit": {
+            "op": "<=",
+            "value": 45,
+            "unit": "m"
+          },
+          "suggestion": "Add an exit closer to the remote area or shorten the route."
+        },
+        {
+          "topic": "egress.exit.width",
+          "title": "Exit doorway width",
+          "summary": "Each exit doorway is at least 1.0 m wide.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "21.6"
+          },
+          "measure": "egress.exitWidth",
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "m"
+          },
+          "suggestion": "Widen the narrow exit doorway."
+        },
+        {
+          "topic": "egress.exit.capacity",
+          "title": "Exit capacity",
+          "summary": "Each 0.5 m of exit width carries 75 occupants, at 10 m² per person.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "Tables 15 and 16"
+          },
+          "measure": "egress.exitCapacity",
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.00667
+            },
+            "unit": "m"
+          },
+          "params": {
+            "areaPerPerson": 10,
+            "stairFactor": 0.01
+          },
+          "suggestion": "Widen the exits or add another exit."
+        },
+        {
+          "topic": "egress.corridor.width",
+          "title": "Escape corridor width",
+          "summary": "Exit corridors are twice the aggregate width of the exit doorways they serve.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "21.12"
+          },
+          "measure": "egress.corridorWidth",
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.01334,
+              "min": 1.5
+            },
+            "unit": "m"
+          },
+          "suggestion": "Clear furniture from the escape route or widen the corridor."
+        },
+        {
+          "topic": "access.route.width",
+          "title": "Accessible route width",
+          "summary": "Corridors on accessible routes are at least 1.8 m wide.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "31, Schedule XI item 7"
+          },
+          "measure": "access.routeWidth",
+          "limit": {
+            "op": ">=",
+            "value": 1.8,
+            "unit": "m"
+          },
+          "suggestion": "Clear furniture from the route to this door."
+        },
+        {
+          "topic": "access.door.width",
+          "title": "Room door width",
+          "summary": "Doors provide a clear opening of at least 900 mm.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "31, Schedule XI item 4"
+          },
+          "measure": "access.doorWidth",
+          "limit": {
+            "op": ">=",
+            "value": 0.9,
+            "unit": "m"
+          },
+          "suggestion": "Widen the narrow room door."
+        },
+        {
+          "topic": "access.toilet.size",
+          "title": "Accessible toilet",
+          "summary": "An accessible toilet of at least 1.5 × 1.75 m is provided.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "31, Schedule XI item 10"
+          },
+          "measure": "access.toiletSize",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "value": 1,
+            "unit": "toilets"
+          },
+          "params": {
+            "width": 1.5,
+            "depth": 1.75
+          },
+          "suggestion": "Add an accessible toilet of the required size."
+        },
+        {
+          "topic": "space.ceiling.height",
+          "title": "Room ceiling height",
+          "summary": "Habitable rooms need 2.75 m of clear height, or 2.4 m when air-conditioned.",
+          "category": "space",
+          "severity": "mandatory",
+          "source": {
+            "code": "BBMP Building Bye-Laws 2003",
+            "clause": "20.1"
+          },
+          "measure": "space.ceiling",
+          "requires": [
+            "ceilingHeight"
+          ],
+          "limit": {
+            "op": ">=",
+            "value": 2.75,
+            "modifiers": [
+              {
+                "when": {
+                  "airConditioned": true
+                },
+                "set": 2.4
+              }
+            ],
+            "unit": "m"
+          },
+          "suggestion": "Raise the ceiling or confirm that the floor is air-conditioned."
+        }
+      ]
     }
   ]
 }

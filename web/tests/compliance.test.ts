@@ -364,3 +364,25 @@ describe("interior rules", () => {
     assert.equal(toilet?.ds, "out");
   });
 });
+
+describe("Bengaluru pack", () => {
+  test("Bengaluru extends Karnataka and keeps the stricter limit", () => {
+    assert.equal(jurisdictionForCity("Bangalore"), "in-ka-bengaluru");
+    assert.deepEqual(packChain("in-ka-bengaluru").map((pack) => pack.id), ["in", "in-ka", "in-ka-bengaluru"]);
+    const rules = resolveRules(scope({ jurisdiction: "in-ka-bengaluru" }));
+    const route = rules.rules.find((rule) => rule.topic === "access.route.width")!;
+    assert.equal(route.packId, "in-ka-bengaluru");
+    assert.equal(route.alsoCited.length, 2);
+    assert.equal(rules.rules.find((rule) => rule.topic === "egress.travel.distance")!.packId, "in");
+    assert.equal(constraintsFor(30, 18, 40, context({ jurisdiction: "in-ka-bengaluru" })).corridor, 1.8);
+  });
+
+  test("Bengaluru layouts meet the city guidelines", () => {
+    const building = context({ jurisdiction: "in-ka-bengaluru" });
+    for (const [W, D] of [[16, 28], [30, 18], [48, 32]]) {
+      const doc = compliantLayout(deriveBrief(W, D), "B", 1, building);
+      const report = evaluateCompliance(doc, building);
+      assert.equal(report.counts.fail, 0, `${W}x${D} ${report.results.filter((result) => result.status === "fail").map((result) => result.topic)}`);
+    }
+  });
+});
