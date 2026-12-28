@@ -1,150 +1,567 @@
 import * as THREE from "three";
-import { ACCENTS, furnitureSpec, isRoom } from "./catalog";
-import { doorAt, rect } from "./geometry";
+import { ACCENTS, clamp, furnitureSpec, isRoom } from "./catalog";
+import { doorAt, rect, turn } from "./geometry";
+import {
+  canvasTexture,
+  cityTextureCanvas,
+  contactShadowCanvas,
+  floorTextureCanvas,
+  screenTextureCanvas,
+  weaveTextureCanvas,
+} from "./sceneTextures";
 import type { LayoutDoc, Look } from "./types";
 
-const MATERIALS: Record<string, { color: string; roughness: number; metalness?: number; opacity?: number }> = {
-  wood: { color: "#d9b98a", roughness: 0.5 },
-  dwood: { color: "#7d5a3c", roughness: 0.45 },
-  dark: { color: "#2a3139", roughness: 0.45, metalness: 0.4 },
-  fab: { color: "#629d87", roughness: 0.95 },
-  scr: { color: "#0c1118", roughness: 0.2, metalness: 0.2 },
-  white: { color: "#f4f4f1", roughness: 0.45 },
-  seat: { color: "#3b4650", roughness: 0.85 },
-  leaf: { color: "#4f8a5f", roughness: 0.9 },
-  leaf2: { color: "#6aa673", roughness: 0.9 },
-  pot: { color: "#d8d2c6", roughness: 0.8 },
-  amb: { color: "#d9913a", roughness: 0.85 },
-  metal: { color: "#c5ced6", roughness: 0.3, metalness: 0.9 },
-  wall: { color: "#eceae5", roughness: 0.9 },
-  glass: { color: "#cfe6ee", roughness: 0.05, opacity: 0.28 },
+export type StudioSceneOptions = {
+  interior?: boolean;
+  top?: "3d" | "render";
 };
 
-function materialFor(name: string, accent: string) {
-  const spec = MATERIALS[name] ?? MATERIALS.white;
+type Shape = "b" | "c" | "s";
+type PartBag = Record<string, { shape: Shape; material: string; matrices: THREE.Matrix4[] }>;
+
+const LIGHT_COLORS = {
+  warm: "#ffd6a3",
+  neutral: "#fff1df",
+  cool: "#e2efff",
+} as const;
+
+const SUN_COLORS = {
+  warm: "#ffcf94",
+  neutral: "#ffe6c4",
+  cool: "#eef4ff",
+} as const;
+
+export function studioExposure(interior: boolean) {
+  return interior ? 0.74 : 0.62;
+}
+
+export function applyStudioRenderer(renderer: THREE.WebGLRenderer) {
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+}
+
+export function makeStudioEnvironment(renderer: THREE.WebGLRenderer) {
+  const room = new THREE.Scene();
+  const panel = (
+    color: number,
+    intensity: number,
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    side: THREE.Side = THREE.FrontSide,
+  ) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, depth),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side }),
+    );
+    mesh.position.set(x, y, z);
+    room.add(mesh);
+  };
+  panel(0xdfe6ea, 0.82, 20, 8, 20, 0, 3, 0, THREE.BackSide);
+  panel(0xffffff, 5.4, 12, 0.1, 1.4, 0, 6.8, -3);
+  panel(0xffffff, 5.4, 12, 0.1, 1.4, 0, 6.8, 3);
+  panel(0xdcefff, 2.8, 0.1, 5, 14, -9.8, 3, 0);
+  panel(0xfff4e4, 1.6, 8, 0.08, 8, 0, -0.9, 0);
+  const generator = new THREE.PMREMGenerator(renderer);
+  const texture = generator.fromScene(room, 0.03).texture;
+  generator.dispose();
+  room.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.geometry.dispose();
+    const material = node.material;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material.dispose();
+  });
+  return texture;
+}
+
+function material(
+  color: string,
+  roughness = 0.7,
+  metalness = 0,
+  extra: THREE.MeshStandardMaterialParameters = {},
+  interior = false,
+) {
   return new THREE.MeshStandardMaterial({
-    color: name === "fab" ? accent : spec.color,
-    roughness: spec.roughness,
-    metalness: spec.metalness ?? 0,
-    transparent: spec.opacity != null,
-    opacity: spec.opacity ?? 1,
-    depthWrite: spec.opacity == null,
+    color,
+    roughness,
+    metalness,
+    envMapIntensity: interior ? 0.4 : 0.34,
+    ...extra,
   });
 }
 
-function addPart(
-  scene: THREE.Scene,
-  shape: string,
-  material: THREE.Material,
-  x: number,
-  y: number,
-  base: number,
-  width: number,
-  depth: number,
-  height: number,
-  rotation: number,
-  floorW: number,
-  floorD: number,
-) {
-  if (width <= 0 || depth <= 0 || height <= 0) return;
-  const geometry =
-    shape === "c"
-      ? new THREE.CylinderGeometry(0.5, 0.5, 1, 20)
-      : shape === "s"
-        ? new THREE.SphereGeometry(0.5, 16, 12)
-        : new THREE.BoxGeometry(1, 1, 1);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x - floorW / 2, base + height / 2, y - floorD / 2);
-  mesh.rotation.y = (-rotation * Math.PI) / 2;
-  mesh.scale.set(width, height, depth);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
+function glassMaterial(interior: boolean) {
+  return new THREE.MeshPhysicalMaterial({
+    color: "#cfe6ee",
+    roughness: 0.05,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+    envMapIntensity: interior ? 0.9 : 0.78,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+    side: THREE.DoubleSide,
+  });
 }
 
-const LIGHT_COLORS = {
-  warm: { sky: 0xffe2c4, ground: 0x8a7460, sun: 0xffd6a3 },
-  neutral: { sky: 0xffffff, ground: 0x8aa0b5, sun: 0xfff1df },
-  cool: { sky: 0xe8f2ff, ground: 0x7f93a8, sun: 0xe2efff },
-} as const;
-
-export function populateStudioScene(scene: THREE.Scene, doc: LayoutDoc, look: Look, mode: "3d" | "render") {
+export function populateStudioScene(
+  scene: THREE.Scene,
+  doc: LayoutDoc,
+  look: Look,
+  mode: "3d" | "render",
+  options: StudioSceneOptions = {},
+) {
+  const top = options.top;
+  const interior = Boolean(options.interior) && !top;
+  const detailed = top ? top === "render" : mode === "render";
+  const topRender = top === "render";
   const light = LIGHT_COLORS[look.light] ?? LIGHT_COLORS.neutral;
-  scene.background = new THREE.Color(mode === "render" ? "#cfe0ea" : "#d7dee6");
-  scene.add(new THREE.HemisphereLight(light.sky, light.ground, 1.1));
-  const sun = new THREE.DirectionalLight(light.sun, 1.2);
-  sun.position.set(12, 18, 8);
-  sun.castShadow = true;
-  scene.add(sun);
-
-  const floorColor = look.floor === "oak" ? "#c8a36a" : look.floor === "carpet" ? "#6d7680" : look.floor === "tiles" ? "#d8d2c6" : "#dcd9d2";
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(doc.W, doc.D), new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.85 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
-
-  const accent = ACCENTS[look.acc];
-  const cache = new Map<string, THREE.Material>();
-  const material = (name: string) => {
-    const key = name === "fab" ? `fab-${accent}` : name;
-    if (!cache.has(key)) cache.set(key, materialFor(name, accent));
-    return cache.get(key)!;
+  const textures: THREE.Texture[] = [];
+  const keep = (texture: THREE.Texture) => {
+    textures.push(texture);
+    return texture;
   };
 
-  const wallHeight = mode === "render" ? 2.8 : 1.35;
-  for (const entity of doc.ents) {
-    if (isRoom(entity)) {
-      if (entity.wall === "open") continue;
-      const box = rect(entity);
-      const door = doorAt(entity);
-      const glass = entity.wall === "glass";
-      const sides: Array<["n" | "s" | "e" | "w", boolean, number, number, number]> = [
-        ["n", true, box.y, box.x, box.x + box.w],
-        ["s", true, box.y + box.d, box.x, box.x + box.w],
-        ["w", false, box.x, box.y, box.y + box.d],
-        ["e", false, box.x + box.w, box.y, box.y + box.d],
-      ];
-      for (const [side, horizontal, across, start, stop] of sides) {
-        if (across < 0.15 || across > (horizontal ? doc.D : doc.W) - 0.15) continue;
-        const opening = side === entity.door ? (horizontal ? door.x : door.y) : null;
-        const segments =
-          opening == null
-            ? [[start, stop]]
-            : [
-                [start, opening - 0.45],
-                [opening + 0.45, stop],
-              ];
-        for (const [from, to] of segments) {
-          if (to - from < 0.05) continue;
-          const thickness = glass ? 0.04 : 0.12;
-          const height = glass ? 2.7 : wallHeight;
-          if (horizontal) addPart(scene, "b", material(glass ? "glass" : "wall"), (from + to) / 2, across, 0, to - from, thickness, height, 0, doc.W, doc.D);
-          else addPart(scene, "b", material(glass ? "glass" : "wall"), across, (from + to) / 2, 0, thickness, to - from, height, 0, doc.W, doc.D);
-        }
-      }
-      continue;
-    }
+  scene.background = new THREE.Color(detailed ? "#cfe0ea" : "#dde4e9");
+  scene.userData.exposure = studioExposure(interior);
+  scene.userData.textures = textures;
 
-    const spec = furnitureSpec(entity);
-    for (const part of spec.p) {
-      const [x, y] = [
-        [part[2], part[3]],
-        [-part[3], part[2]],
-        [-part[2], -part[3]],
-        [part[3], -part[2]],
-      ][entity.r & 3] as [number, number];
-      const width = entity.len ? (part[5] / 2.4) * entity.len : part[5];
-      const heightScale = mode !== "render" && part[1] === "wall" ? 0.5 : 1;
-      addPart(scene, part[0], material(part[1]), entity.x + x, entity.y + y, part[4], width, part[6], part[7] * heightScale, entity.r, doc.W, doc.D);
+  const kit = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
+    sph: new THREE.SphereGeometry(0.5, 20, 14),
+  };
+  scene.userData.kit = kit;
+
+  const accent = ACCENTS[look.acc];
+  const mats: Record<string, THREE.Material> = {
+    wood: material("#d9b98a", 0.5, 0, {}, interior),
+    dwood: material("#7d5a3c", 0.45, 0, {}, interior),
+    dark: material("#2a3139", 0.42, 0.38, {}, interior),
+    fab: material(accent, 0.94, 0, {}, interior),
+    scr: material("#0c1118", 0.18, 0.22, {}, interior),
+    white: material("#f4f4f1", 0.45, 0, {}, interior),
+    seat: material("#3b4650", 0.85, 0, {}, interior),
+    leaf: material("#4f8a5f", 0.88, 0, {}, interior),
+    leaf2: material("#6aa673", 0.88, 0, {}, interior),
+    pot: material("#d8d2c6", 0.8, 0, {}, interior),
+    amb: material("#d9913a", 0.82, 0, {}, interior),
+    metal: material("#c5ced6", 0.28, 0.9, {}, interior),
+    wall: material("#eceae5", 0.88, 0, {}, interior),
+    shell: material("#e6e5e1", 0.86, 0, {}, interior),
+    glass: glassMaterial(interior),
+    lamp: new THREE.MeshBasicMaterial({ color: light }),
+    ceil: material("#f4f4f1", 0.9, 0, {}, interior),
+    paper: material("#f7f4ea", 0.9, 0, {}, interior),
+    red: material("#b4503f", 0.6, 0, {}, interior),
+    blue: material("#3d6690", 0.6, 0, {}, interior),
+    rug: material("#8f9aa6", 1, 0, {}, interior),
+    rug2: material("#cfc6b4", 1, 0, {}, interior),
+    gold: material("#c9a25c", 0.32, 0.82, {}, interior),
+  };
+
+  if (detailed) {
+    const woodMap = keep(canvasTexture(floorTextureCanvas("oak")));
+    woodMap.wrapS = woodMap.wrapT = THREE.RepeatWrapping;
+    const darkWood = keep(woodMap.clone());
+    darkWood.needsUpdate = true;
+    (mats.wood as THREE.MeshStandardMaterial).map = woodMap;
+    (mats.wood as THREE.MeshStandardMaterial).color.set("#fff1da");
+    (mats.dwood as THREE.MeshStandardMaterial).map = darkWood;
+    (mats.dwood as THREE.MeshStandardMaterial).color.set("#a98466");
+    const weave = keep(canvasTexture(weaveTextureCanvas(), false));
+    weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
+    for (const name of ["fab", "seat"] as const) {
+      const item = mats[name] as THREE.MeshStandardMaterial;
+      item.bumpMap = weave;
+      item.bumpScale = 0.006;
     }
   }
 
-  const shell = material("wall");
-  addPart(scene, "b", shell, doc.W / 2, 0, 0, doc.W, 0.16, wallHeight, 0, doc.W, doc.D);
-  addPart(scene, "b", shell, 0, doc.D / 2, 0, 0.16, doc.D, wallHeight, 0, doc.W, doc.D);
-  addPart(scene, "b", shell, doc.W, doc.D / 2, 0, 0.16, doc.D, wallHeight, 0, doc.W, doc.D);
-  addPart(scene, "b", shell, doc.W / 4 - 0.45, doc.D, 0, doc.W / 2 - 0.9, 0.16, wallHeight, 0, doc.W, doc.D);
-  addPart(scene, "b", shell, (doc.W * 3) / 4 + 0.45, doc.D, 0, doc.W / 2 - 0.9, 0.16, wallHeight, 0, doc.W, doc.D);
+  const bag: PartBag = {};
+  const dummy = new THREE.Object3D();
+  const add = (
+    shape: Shape,
+    materialName: string,
+    x: number,
+    y: number,
+    base: number,
+    width: number,
+    depth: number,
+    height: number,
+    rotation = 0,
+  ) => {
+    if (width <= 0 || depth <= 0 || height <= 0) return;
+    dummy.position.set(x - doc.W / 2, base + height / 2, y - doc.D / 2);
+    dummy.rotation.set(0, (-rotation * Math.PI) / 2, 0);
+    dummy.scale.set(width, height, depth);
+    dummy.updateMatrix();
+    const key = `${shape}:${materialName}`;
+    (bag[key] ??= { shape, material: materialName, matrices: [] }).matrices.push(dummy.matrix.clone());
+  };
+
+  const height = 2.8;
+  for (const entity of doc.ents) {
+    if (isRoom(entity)) continue;
+    const spec = furnitureSpec(entity);
+    for (const part of spec.p) {
+      const [x, y] = turn(part[2], part[3], entity.r);
+      const width = entity.len ? (part[5] / 2.4) * entity.len : part[5];
+      const heightScale = !detailed && part[1] === "wall" ? 0.5 : 1;
+      add(
+        (part[0] === "c" || part[0] === "s" ? part[0] : "b") as Shape,
+        part[1],
+        entity.x + x,
+        entity.y + y,
+        part[4],
+        width,
+        part[6],
+        part[7] * heightScale,
+        entity.r,
+      );
+    }
+  }
+
+  for (const entity of doc.ents) {
+    if (!isRoom(entity) || entity.wall === "open") continue;
+    const box = rect(entity);
+    const door = doorAt(entity);
+    const glass = entity.wall === "glass";
+    const wallHeight = glass ? 2.7 : detailed ? 2.8 : 1.3;
+    const sides: Array<["n" | "s" | "e" | "w", boolean, number, number, number]> = [
+      ["n", true, box.y, box.x, box.x + box.w],
+      ["s", true, box.y + box.d, box.x, box.x + box.w],
+      ["w", false, box.x, box.y, box.y + box.d],
+      ["e", false, box.x + box.w, box.y, box.y + box.d],
+    ];
+    for (const [side, horizontal, across, start, stop] of sides) {
+      if (across < 0.15 || across > (horizontal ? doc.D : doc.W) - 0.15) continue;
+      const opening = side === entity.door ? (horizontal ? door.x : door.y) : null;
+      const segments = opening == null ? [[start, stop]] : [[start, opening - 0.45], [opening + 0.45, stop]];
+      const wall = (name: string, from: number, to: number, base: number, partHeight: number, thickness: number) => {
+        if (horizontal) add("b", name, (from + to) / 2, across, base, to - from, thickness, partHeight);
+        else add("b", name, across, (from + to) / 2, base, thickness, to - from, partHeight);
+      };
+      for (const [from, to] of segments) {
+        if (to - from < 0.05) continue;
+        if (glass) {
+          wall("glass", from, to, 0.05, wallHeight - 0.1, 0.03);
+          wall("dark", from, to, 0, 0.06, 0.06);
+          const count = Math.max(1, Math.round((to - from) / 1.2));
+          for (let i = 0; i <= count; i += 1) {
+            const x = from + ((to - from) * i) / count;
+            wall("dark", x - 0.02, x + 0.02, 0, wallHeight, 0.05);
+          }
+        } else {
+          wall("wall", from, to, 0, wallHeight, 0.12);
+        }
+      }
+      if (glass) wall("dark", start, stop, wallHeight - 0.06, 0.06, 0.06);
+      else if (side === entity.door && detailed && opening != null) wall("wall", opening - 0.45, opening + 0.45, 2.1, wallHeight - 2.1, 0.12);
+    }
+  }
+
+  const shell = (
+    horizontal: boolean,
+    across: number,
+    start: number,
+    stop: number,
+    fullHeight: boolean,
+    gap?: [number, number],
+  ) => {
+    const wall = (name: string, from: number, to: number, base: number, partHeight: number, thickness: number) => {
+      if (horizontal) add("b", name, (from + to) / 2, across, base, to - from, thickness, partHeight);
+      else add("b", name, across, (from + to) / 2, base, thickness, to - from, partHeight);
+    };
+    const spans = gap ? [[start, gap[0]], [gap[1], stop]] : [[start, stop]];
+    if (!fullHeight) {
+      for (const [from, to] of spans) wall("shell", from, to, 0, 0.35, 0.2);
+      return;
+    }
+    for (const [from, to] of spans) {
+      wall("shell", from, to, 0, 0.55, 0.2);
+      wall("shell", from, to, 2.5, 0.3, 0.2);
+      const count = Math.max(1, Math.round((to - from) / 3));
+      for (let i = 0; i <= count; i += 1) {
+        const x = clamp(from + ((to - from) * i) / count, from + 0.15, to - 0.15);
+        wall("shell", x - 0.15, x + 0.15, 0.55, 1.95, 0.2);
+      }
+      wall("glass", from, to, 0.55, 1.95, 0.03);
+    }
+    if (gap) wall("shell", gap[0], gap[1], 2.5, 0.3, 0.2);
+  };
+
+  const exit: [number, number] = [doc.W / 2 - 0.9, doc.W / 2 + 0.9];
+  shell(true, -0.1, -0.2, doc.W + 0.2, true);
+  shell(false, -0.1, 0, doc.D, true);
+  shell(true, doc.D + 0.1, -0.2, doc.W + 0.2, interior || topRender, exit);
+  shell(false, doc.W + 0.1, 0, doc.D, interior || topRender);
+
+  if (interior) {
+    add("b", "ceil", doc.W / 2, doc.D / 2, height, doc.W + 0.4, doc.D + 0.4, 0.1);
+    for (let y = 1.6; y < doc.D; y += 2.4) {
+      for (let x = 2; x < doc.W - 1; x += 3.6) add("b", "lamp", x + 0.6, y, height - 0.03, 2.2, 0.1, 0.03);
+    }
+  }
+
+  if (detailed) addRenderDetail(doc, add, scene, mats, interior, keep);
+  else addStudioFoliage(doc, add);
+
+  const geometry = { b: kit.box, c: kit.cyl, s: kit.sph };
+  for (const group of Object.values(bag)) {
+    const mesh = new THREE.InstancedMesh(geometry[group.shape], mats[group.material] ?? mats.white, group.matrices.length);
+    group.matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = group.material !== "glass" && group.material !== "lamp";
+    mesh.receiveShadow = group.material !== "lamp" && group.material !== "glass";
+    mesh.frustumCulled = false;
+    mesh.userData.ceil = group.material === "ceil";
+    if (group.material === "glass") mesh.renderOrder = 2;
+    scene.add(mesh);
+  }
+
+  const floorMap = keep(canvasTexture(floorTextureCanvas(look.floor)));
+  floorMap.wrapS = floorMap.wrapT = THREE.RepeatWrapping;
+  const tile = look.floor === "oak" || look.floor === "tiles" ? 2.4 : 2;
+  floorMap.repeat.set(doc.W / tile, doc.D / tile);
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(doc.W, doc.D),
+    new THREE.MeshStandardMaterial({
+      map: floorMap,
+      color: "#d6d2cc",
+      roughness: look.floor === "carpet" ? 1 : look.floor === "tiles" ? 0.25 : look.floor === "terrazzo" ? 0.38 : 0.42,
+      metalness: look.floor === "tiles" || look.floor === "terrazzo" ? 0.08 : 0,
+      envMapIntensity: 0.36,
+    }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  floor.userData.kind = "floor";
+  scene.add(floor);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    material(detailed ? "#aeb8b4" : "#d3dbe1", 1, 0, {}, interior),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.06;
+  ground.receiveShadow = true;
+  ground.userData.kind = "ground";
+  scene.add(ground);
+
+  scene.add(new THREE.HemisphereLight(light, "#8d8a84", interior ? 0.42 : 0.24));
+  const sun = new THREE.DirectionalLight("#fff0d8", interior ? 3.55 : 2.45);
+  sun.position.set(-doc.W * 0.5, interior ? 11 : 24, -doc.D * 0.75);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(detailed ? 4096 : 2048, detailed ? 4096 : 2048);
+  const bound = Math.hypot(doc.W, doc.D) / 2 + 2;
+  Object.assign(sun.shadow.camera, { left: -bound, right: bound, top: bound, bottom: -bound, near: 1, far: 90 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.radius = 3;
+  scene.add(sun);
+
+  if (detailed && !interior) {
+    const fill = new THREE.DirectionalLight("#dfe9f5", 0.55);
+    fill.position.set(doc.W * 0.4, 16, doc.D * 0.55);
+    scene.add(fill);
+  }
+
+  if (topRender) {
+    sun.color.set(SUN_COLORS[look.light] ?? SUN_COLORS.neutral);
+    sun.intensity = 2.1;
+    sun.position.set(-doc.W * 0.5, 17, -doc.D * 0.62);
+    for (let x = 0; x < 3; x += 1) {
+      for (let y = 0; y < 2; y += 1) {
+        const lamp = new THREE.PointLight(light, 1.1, doc.W * 0.42, 2);
+        lamp.position.set(doc.W * (x / 3 - 1 / 3), 2.6, doc.D * (y / 2 - 0.25));
+        scene.add(lamp);
+      }
+    }
+  }
+}
+
+function addStudioFoliage(doc: LayoutDoc, add: (...args: [Shape, string, number, number, number, number, number, number, number?]) => void) {
+  for (const entity of doc.ents) {
+    if (entity.k !== "plant") continue;
+    for (let i = 0; i < 16; i += 1) {
+      const angle = i * 2.15;
+      const radius = 0.08 + (i % 4) * 0.055;
+      const [x, y] = turn(Math.cos(angle) * radius, Math.sin(angle) * radius, entity.r);
+      add("s", i % 2 ? "leaf" : "leaf2", entity.x + x, entity.y + y, 0.48 + (i % 6) * 0.09, 0.26, 0.26, 0.18, entity.r);
+    }
+  }
+}
+
+function addRenderDetail(
+  doc: LayoutDoc,
+  add: (...args: [Shape, string, number, number, number, number, number, number, number?]) => void,
+  scene: THREE.Scene,
+  mats: Record<string, THREE.Material>,
+  interior: boolean,
+  keep: (texture: THREE.Texture) => THREE.Texture,
+) {
+  const screen = keep(canvasTexture(screenTextureCanvas()));
+  const scr = mats.scr as THREE.MeshStandardMaterial;
+  scr.emissive.set("#ffffff");
+  scr.emissiveMap = screen;
+  scr.emissiveIntensity = 0.55;
+  scr.map = screen;
+
+  const shadowMap = keep(canvasTexture(contactShadowCanvas()));
+  const shadowMaterial = new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, opacity: 0.38, depthWrite: false });
+
+  doc.ents.forEach((entity, index) => {
+    if (isRoom(entity)) {
+      if (entity.k === "lounge" || entity.k === "reception") {
+        const box = rect(entity);
+        add("b", entity.k === "lounge" ? "rug" : "rug2", entity.x, entity.y, 0.002, box.w * 0.62, box.d * 0.72, 0.012);
+      }
+      return;
+    }
+    const box = rect(entity);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial.clone());
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(entity.x - doc.W / 2, 0.018, entity.y - doc.D / 2);
+    shadow.scale.set(box.w * 1.15, box.d * 1.15, 1);
+    if (!furnitureSpec(entity).part) scene.add(shadow);
+
+    const at = (shape: Shape, materialName: string, x: number, y: number, base: number, width: number, depth: number, height: number) => {
+      const [u, v] = turn(x, y, entity.r);
+      add(shape, materialName, entity.x + u, entity.y + v, base, width, depth, height, entity.r);
+    };
+    const mug = (x: number, y: number, materialName = "red", base = 0.75) => {
+      at("c", materialName, x, y, base, 0.08, 0.08, 0.1);
+      at("c", "dark", x, y, base + 0.095, 0.065, 0.065, 0.008);
+    };
+    const laptop = (x: number, y: number) => {
+      at("b", "metal", x, y, 0.752, 0.34, 0.24, 0.015);
+      at("b", "scr", x, y - 0.12, 0.765, 0.34, 0.015, 0.22);
+    };
+    const book = (x: number, y: number, base: number, materialName: string) => {
+      at("b", materialName, x, y, base, 0.22, 0.3, 0.035);
+      at("b", "paper", x, y, base + 0.035, 0.2, 0.28, 0.012);
+    };
+    const chairX = (x: number, y: number) => {
+      for (const offset of [-0.27, 0.27]) {
+        at("b", "dark", x + offset, y, 0.5, 0.04, 0.04, 0.17);
+        at("b", "dark", x + offset, y, 0.67, 0.06, 0.3, 0.035);
+      }
+      for (let arm = 0; arm < 5; arm += 1) {
+        const angle = arm * 1.2566;
+        at("c", "dark", x + Math.cos(angle) * 0.25, y + Math.sin(angle) * 0.25, 0, 0.07, 0.07, 0.06);
+      }
+    };
+    const pendant = (x: number, y: number) => {
+      at("c", "dark", x, y, 2.2, 0.012, 0.012, 0.6);
+      at("c", "gold", x, y, 2.02, 0.46, 0.46, 0.18);
+      at("c", "lamp", x, y, 2.005, 0.36, 0.36, 0.015);
+    };
+
+    if (entity.k === "desk") {
+      at("b", "dark", 0, -0.55, 0.75, 0.22, 0.14, 0.015);
+      at("b", "white", 0.3, -0.27, 0.75, 0.07, 0.11, 0.028);
+      chairX(0, 0.32);
+      mug(index % 2 ? 0.52 : -0.52, -0.3, index % 3 ? "red" : "blue");
+      if (index % 2) book(-0.48, -0.52, 0.752, index % 4 > 1 ? "blue" : "amb");
+      if (index % 3 === 0) {
+        at("c", "pot", 0.54, -0.58, 0.75, 0.13, 0.13, 0.12);
+        at("s", "leaf", 0.54, -0.58, 0.84, 0.2, 0.2, 0.22);
+      } else {
+        at("c", "dark", 0.55, -0.6, 0.75, 0.09, 0.09, 0.12);
+        at("c", "gold", 0.56, -0.6, 0.84, 0.015, 0.015, 0.13);
+      }
+    }
+    if (entity.k === "exec") {
+      laptop(-0.35, -0.1);
+      mug(0.75, 0);
+      book(0.65, -0.4, 0.76, "blue");
+      chairX(0, -0.85);
+    }
+    if (entity.k === "meet8") {
+      for (const x of [-0.9, 0, 0.9]) {
+        for (const y of [-0.32, 0.32]) {
+          at("b", "paper", x, y, 0.752, 0.21, 0.29, 0.006);
+          mug(x + 0.24, y, "white");
+        }
+      }
+      laptop(0.45, 0);
+      for (const x of [-0.7, 0.7]) pendant(x, 0);
+    }
+    if (entity.k === "meet4") {
+      laptop(0, 0.2);
+      mug(0.3, -0.15, "white");
+      pendant(0, 0);
+    }
+    if (entity.k === "recep") {
+      laptop(-0.7, 0.35);
+      at("c", "pot", 1.1, 0.35, 1.09, 0.18, 0.18, 0.2);
+      at("s", "leaf2", 1.1, 0.35, 1.25, 0.36, 0.36, 0.38);
+      for (const x of [-0.8, 0.8]) pendant(x, 0.45);
+      for (let k = 0; k < 24; k += 1) at("b", "wood", -1.35 + k * 0.117, 0.663, 0.05, 0.045, 0.02, 0.95);
+    }
+    if (entity.k === "coffee") {
+      book(-0.2, 0, 0.38, "red");
+      mug(0.25, 0.05, "white", 0.38);
+    }
+    if (entity.k === "sofa") {
+      for (const x of [-0.6, 0.6]) at("b", "amb", x, 0.2, 0.43, 0.42, 0.14, 0.32);
+    }
+    if (entity.k === "cafe") {
+      mug(0.18, 0.1, "white", 0.74);
+      mug(-0.2, -0.08, "blue", 0.74);
+      pendant(0, 0);
+    }
+    if (entity.k === "counter") {
+      for (let k = 0; k < 5; k += 1) at("c", k % 2 ? "white" : "red", -0.3 + k * 0.14, -0.15, 0.9, 0.08, 0.08, 0.11);
+      at("b", "metal", 1.1, 0, 0.9, 0.35, 0.4, 0.26);
+      at("b", "wood", 0, -0.22, 1.5, 2.8, 0.24, 0.04);
+      for (let k = 0; k < 9; k += 1) at("c", ["paper", "amb", "leaf"][k % 3], -1.2 + k * 0.3, -0.22, 1.54, 0.13, 0.13, 0.2);
+    }
+    if (entity.k === "store") {
+      for (let k = 0; k < 11; k += 1) at("b", ["red", "blue", "amb", "paper", "leaf"][k % 5], -0.6 + k * 0.075, 0, 1.13, 0.055, 0.26, 0.24 + (k % 3) * 0.04);
+    }
+    if (entity.k === "plant") {
+      for (let k = 0; k < 22; k += 1) {
+        const angle = k * 2.4;
+        const radius = 0.14 + (k % 4) * 0.07;
+        at("s", k % 2 ? "leaf" : "leaf2", Math.cos(angle) * radius, Math.sin(angle) * radius, 0.6 + (k % 7) * 0.13, 0.2, 0.2, 0.13);
+      }
+    }
+  });
+
+  add("b", "dark", doc.W / 2, 0.015, 0, doc.W, 0.03, 0.08);
+  add("b", "dark", 0.015, doc.D / 2, 0, 0.03, doc.D, 0.08);
+  for (let k = 0; k < 6; k += 1) {
+    add("b", "white", doc.W / 2, 0.03, 2.45 - k * 0.06, doc.W, 0.05, 0.012);
+    add("b", "white", 0.03, doc.D / 2, 2.45 - k * 0.06, 0.05, doc.D, 0.012);
+  }
+  for (let x = 3, k = 0; x < doc.W - 1; x += 3, k += 1) {
+    add("b", "dwood", x, 0.04, 1.15, 0.8, 0.05, 1);
+    add("b", ["paper", "rug2", "blue"][k % 3], x, 0.072, 1.21, 0.68, 0.012, 0.88);
+    add("s", ["amb", "red", "leaf"][k % 3], x, 0.08, 1.5, 0.32, 0.02, 0.32);
+  }
+  if (!interior) return;
+  for (let x = 1.8; x < doc.W - 1; x += 3.6) {
+    for (let y = 2.8; y < doc.D; y += 4.8) add("b", "dwood", x, y, 2.55, 0.08, 2, 0.22);
+  }
+  const city = keep(canvasTexture(cityTextureCanvas()));
+  const radius = Math.hypot(doc.W, doc.D) + 12;
+  const skyline = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, 26, 48, 1, true),
+    new THREE.MeshBasicMaterial({ map: city, side: THREE.BackSide }),
+  );
+  skyline.position.y = 7;
+  skyline.userData.kind = "skyline";
+  scene.add(skyline);
 }
 
 export function floorViewSize(doc: LayoutDoc) {
@@ -161,25 +578,55 @@ export function captureTopView(doc: LayoutDoc, look: Look, mode: "3d" | "render"
     pixelW = Math.max(320, Math.round(pixelH * aspect));
   }
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
+  applyStudioRenderer(renderer);
+  renderer.toneMappingExposure = studioExposure(false);
   renderer.setPixelRatio(1);
   renderer.setSize(pixelW, pixelH, false);
-  renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
-  populateStudioScene(scene, doc, look, mode);
+  scene.environment = makeStudioEnvironment(renderer);
+  populateStudioScene(scene, doc, look, mode, { top: mode });
   const camera = new THREE.OrthographicCamera(-view.w / 2, view.w / 2, view.h / 2, -view.h / 2, 1, 120);
   const cz = 0.7;
   camera.position.set(0, 60, cz);
   camera.up.set(0, 0, -1);
   camera.lookAt(0, 0, cz);
+  renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   const url = renderer.domElement.toDataURL("image/png");
-  scene.traverse((node) => {
-    if (node instanceof THREE.Mesh) {
-      node.geometry.dispose();
-      const materials = Array.isArray(node.material) ? node.material : [node.material];
-      for (const item of materials) item.dispose();
-    }
-  });
+  disposeStudioScene(scene);
   renderer.dispose();
   return url;
+}
+
+export function disposeStudioScene(scene: THREE.Scene, keepEnvironment = false) {
+  const kit = scene.userData.kit as { box: THREE.BufferGeometry; cyl: THREE.BufferGeometry; sph: THREE.BufferGeometry } | undefined;
+  const textures = (scene.userData.textures as THREE.Texture[] | undefined) ?? [];
+  const seen = new Set<THREE.Material>();
+  while (scene.children.length) {
+    const child = scene.children[0];
+    scene.remove(child);
+    child.traverse((node) => {
+      if (node instanceof THREE.InstancedMesh) node.dispose();
+      if (node instanceof THREE.DirectionalLight || node instanceof THREE.SpotLight || node instanceof THREE.PointLight) {
+        node.shadow.map?.dispose();
+      }
+      if (!(node instanceof THREE.Mesh) && !(node instanceof THREE.InstancedMesh)) return;
+      if (node.geometry && node.geometry !== kit?.box && node.geometry !== kit?.cyl && node.geometry !== kit?.sph) {
+        node.geometry.dispose();
+      }
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const item of materials) {
+        if (!item || seen.has(item)) continue;
+        seen.add(item);
+        item.dispose();
+      }
+    });
+  }
+  kit?.box.dispose();
+  kit?.cyl.dispose();
+  kit?.sph.dispose();
+  for (const texture of textures) texture.dispose();
+  if (scene.environment && !keepEnvironment) scene.environment.dispose();
+  scene.environment = null;
+  scene.userData = {};
 }
