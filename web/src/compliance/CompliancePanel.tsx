@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { canApply } from "./apply";
 import { nextExitId, OCCUPANCIES, sanitizeContext } from "./context";
 import { checkedCount, groupResults, hasHighlight, sourceText, STATUS_COLORS, STATUS_LABELS, STATUS_ORDER, valueText } from "./present";
 import { jurisdictions } from "./resolve";
@@ -63,12 +64,14 @@ function RuleCard({
   onToggle,
   onEntity,
   entityLabel,
+  onApply,
 }: {
   result: RuleResult;
   open: boolean;
   onToggle: () => void;
   onEntity: (id: string) => void;
   entityLabel: (id: string) => string;
+  onApply?: (topic: string) => void;
 }) {
   const values = valueText(result);
   return (
@@ -106,6 +109,11 @@ function RuleCard({
             </div>
           ) : null}
           {hasHighlight(result) ? <p className="studio-muted">Highlighted on the 2D plan.</p> : null}
+          {onApply && canApply(result) ? (
+            <button type="button" onClick={() => onApply(result.topic)}>
+              Apply this guideline
+            </button>
+          ) : null}
         </div>
       ) : null}
     </article>
@@ -127,6 +135,7 @@ export function CompliancePanel({
   onPlace,
   onRepair,
   onGenerate,
+  onApply,
 }: {
   report: ComplianceReport;
   context: BuildingContext;
@@ -142,6 +151,7 @@ export function CompliancePanel({
   onPlace: (placing: boolean) => void;
   onRepair: () => void;
   onGenerate: () => void;
+  onApply?: (topic: string) => void;
 }) {
   const [filter, setFilter] = useState<Status | null>(null);
   const { passed, checked } = checkedCount(report);
@@ -360,6 +370,7 @@ export function CompliancePanel({
               onToggle={() => onFocus(focused === result.topic ? null : result.topic)}
               onEntity={onEntity}
               entityLabel={entityLabel}
+              onApply={onApply}
             />
           ))}
         </section>

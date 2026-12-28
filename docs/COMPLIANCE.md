@@ -7,7 +7,7 @@ Layout Studio plans and checks every layout against building guidelines. Open **
 1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, and ceiling height.
 2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid.
 3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan.
-4. Use **Repair this layout** or **Regenerate** when a guideline is not followed.
+4. Use **Apply this guideline** to fix that rule on the current layout. Use **Repair this layout** or **Regenerate** when several guidelines need attention.
 
 Results update after every edit. Compare shows the results for options A, B, and C, saved versions keep their report, and exports include a compliance summary. **Export → Compliance report CSV** downloads every result.
 

@@ -48,6 +48,7 @@ import { constraintsFor } from "@/compliance/constraints";
 import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/compliance/context";
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
+import { applyGuideline } from "@/compliance/apply";
 import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, repairCompliant } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
@@ -279,6 +280,18 @@ export function StudioApp({
     const exit = placeExit(x, y, doc.W, doc.D, nextExitId(building.exits), Math.max(1.2, plannedLimits.exitWidth));
     updateBuilding({ ...building, exits: [...building.exits, exit] });
     setToast(`Exit ${building.exits.length + 1} placed.`);
+  };
+
+  const applyCurrent = (topic: string) => {
+    const applied = applyGuideline(doc, building, topic);
+    if (!applied.changes.length) {
+      setToast("This guideline needs a drawing change or a building detail.");
+      return;
+    }
+    const next = { ...state, building: applied.context, opt: { ...state.opt, [state.cur]: applied.doc } };
+    rememberStudioIds(Object.values(next.opt), next.vers);
+    commit(next);
+    setToast(applied.changes[0]);
   };
 
   const repairCurrent = () => {
@@ -1260,6 +1273,7 @@ export function StudioApp({
               }}
               onRepair={repairCurrent}
               onGenerate={generate}
+              onApply={applyCurrent}
             />
           ) : rightTab === "meas" ? (
             <MeasurementsPanel

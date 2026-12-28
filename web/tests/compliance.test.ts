@@ -8,6 +8,7 @@ import { metrics } from "../src/studio/analysis";
 import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
 import { sheetSvg } from "../src/studio/sheet";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
+import { applyGuideline, canApply } from "../src/compliance/apply";
 import { compliantLayout, compliantOptions, compliantPlan, repairCompliant } from "../src/compliance/generate";
 import { groupResults, summaryText, valueText } from "../src/compliance/present";
 import { repairLayout } from "../src/compliance/repair";
@@ -401,5 +402,41 @@ describe("Bengaluru pack", () => {
       const report = evaluateCompliance(doc, building);
       assert.equal(report.counts.fail, 0, `${W}x${D} ${report.results.filter((result) => result.status === "fail").map((result) => result.topic)}`);
     }
+  });
+});
+
+describe("apply a guideline", () => {
+  const room = (id: string, k: Entity["k"], x: number, y: number, w: number, d: number, extra: Partial<Entity> = {}): Entity => ({ id, k, x, y, r: 0, w, d, wall: "solid", door: "s", ...extra });
+
+  test("narrow doors and small cabins are applied on the layout", () => {
+    const building = context({ exits: [placeExit(0, 6, 20, 12, "x1"), placeExit(20, 6, 20, 12, "x2")] });
+    const doc = floor(20, 12, [room("e1", "cabin", 4, 3, 1.4, 1.4, { dw: 0.7, ds: "out" })]);
+    const doors = applyGuideline(doc, building, "access.door.width");
+    assert.equal(doors.doc.ents.find((entity) => entity.id === "e1")?.dw, 0.9);
+    const cabins = applyGuideline(doors.doc, building, "space.cabin.area");
+    const cabin = cabins.doc.ents.find((entity) => entity.id === "e1")!;
+    assert.ok((cabin.w ?? 0) * (cabin.d ?? 0) >= 3);
+    const swing = applyGuideline(cabins.doc, building, "access.door.swing");
+    assert.equal(swing.doc.ents.find((entity) => entity.id === "e1")?.ds, "in");
+    assert.equal(canApply(evaluateCompliance(swing.doc, building).results.find((result) => result.topic === "services.electrical")!), false);
+  });
+
+  test("a missing accessible toilet and a long travel route are applied", () => {
+    const building = context({ exits: [placeExit(0, 5, 80, 10, "x1")] });
+    const empty = floor(80, 10);
+    const travel = applyGuideline(empty, building, "egress.travel.distance");
+    assert.ok(travel.context.exits.length > building.exits.length);
+    const toilets = applyGuideline(floor(24, 12, [room("e1", "meeting", 6, 3, 4, 4)]), context({ exits: [placeExit(0, 6, 24, 12, "x1"), placeExit(24, 6, 24, 12, "x2")] }), "access.toilet.size");
+    assert.ok(toilets.doc.ents.some((entity) => entity.name === "Accessible WC"));
+  });
+
+  test("a narrow escape corridor is opened", () => {
+    const building = context({ exits: [placeExit(0, 4.5, 20, 9, "x1"), placeExit(20, 4.5, 20, 9, "x2")] });
+    const doc = floor(20, 9, [room("e1", "meeting", 10, 2, 20, 4), room("e2", "meeting", 10, 7, 20, 4)]);
+    assert.equal(evaluateCompliance(doc, building).results.find((result) => result.topic === "egress.corridor.width")?.status, "fail");
+    const applied = applyGuideline(doc, building, "egress.corridor.width");
+    assert.ok(applied.changes.length);
+    const gap = applied.doc.ents.find((entity) => entity.id === "e2")!.y - applied.doc.ents.find((entity) => entity.id === "e2")!.d! / 2 - (applied.doc.ents.find((entity) => entity.id === "e1")!.y + applied.doc.ents.find((entity) => entity.id === "e1")!.d! / 2);
+    assert.ok(gap >= 1.45, String(gap));
   });
 });
