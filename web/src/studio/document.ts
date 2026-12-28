@@ -1,3 +1,5 @@
+import { defaultContext, sanitizeContext } from "@/compliance/context";
+import { jurisdictionForCity } from "@/compliance/resolve";
 import { defaultLook, deriveBrief, topo } from "@/knowledge/rules";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
@@ -33,11 +35,13 @@ export function briefFromProject(project: ProjectBriefInput): Brief {
   return deriveBrief(floor.width, floor.depth, finishFromProject(project.finish_level));
 }
 
-export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false): StudioState {
+export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false, cityChanged = false): StudioState {
   const next = clone(state);
   const floor = projectFloor(project.area_sqft);
   const finish = finishFromProject(project.finish_level);
   next.meta = { ...next.meta, proj: project.name.slice(0, 40) };
+  next.building = sanitizeContext(next.building, project.city);
+  if (cityChanged && project.city) next.building.jurisdiction = jurisdictionForCity(project.city);
   next.brief = next.under ? deriveBrief(next.brief.W, next.brief.D, finish) : deriveBrief(floor.width, floor.depth, finish);
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
@@ -65,6 +69,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
       chat: saved.chat ?? [],
       meta: saved.meta ?? { proj: project?.name ?? "Corporate office", by: "" },
       under: saved.under ?? null,
+      building: sanitizeContext(saved.building, project?.city),
     } satisfies StudioState;
     rememberIds([...Object.values(state.opt), ...state.vers.map((version) => version.doc)].flatMap((doc) => doc.ents.map((entity) => entity.id)));
     if (project?.name) state.meta = { ...state.meta, proj: project.name.slice(0, 40) };
@@ -98,6 +103,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
     ],
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },
     under: null,
+    building: defaultContext(project?.city),
   };
 }
 
@@ -136,6 +142,9 @@ function cleanEntity(value: unknown, index: number): Entity | null {
     entity.door = asDoor(item.door);
     entity.wall = asWall(item.wall, room.wall);
     entity.name = String(item.name || room.n).slice(0, 30);
+    if (item.dp != null && Number.isFinite(Number(item.dp))) entity.dp = clamp(Number(item.dp), 0, 1);
+    if (item.dw != null && Number.isFinite(Number(item.dw))) entity.dw = clamp(Number(item.dw), 0.5, 4);
+    if (item.ds === "in" || item.ds === "out" || item.ds === "slide") entity.ds = item.ds;
   } else if (item.len != null && Number.isFinite(Number(item.len))) {
     entity.len = clamp(Number(item.len), 0.6, 20);
   }
@@ -244,6 +253,7 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
       by: String((parsed.meta as { by?: string } | undefined)?.by || "").slice(0, 24),
     },
     under,
+    ...(parsed.building ? { building: sanitizeContext(parsed.building) } : {}),
   };
 }
 

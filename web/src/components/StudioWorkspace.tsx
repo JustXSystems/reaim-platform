@@ -40,6 +40,7 @@ export function StudioWorkspace({
             ? {
                 id: project.id,
                 name: project.name,
+                city: project.city,
                 area_sqft: project.area_sqft,
                 seats: project.seats,
                 finish_level: project.finish_level,

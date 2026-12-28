@@ -109,7 +109,7 @@
       "name": "Karnataka",
       "version": "2017.1",
       "jurisdiction": { "country": "IN", "state": "KA" },
-      "aliases": ["karnataka", "mysuru", "mysore", "mangaluru", "mangalore", "hubballi", "hubli", "dharwad", "belagavi", "belgaum", "kalaburagi", "gulbarga", "davanagere", "ballari", "bellary", "shivamogga", "shimoga", "tumakuru", "tumkur", "udupi", "manipal", "hassan", "vijayapura", "bijapur", "raichur", "bidar", "chikkamagaluru", "mandya"],
+      "aliases": ["karnataka", "bengaluru", "bangalore", "mysuru", "mysore", "mangaluru", "mangalore", "hubballi", "hubli", "dharwad", "belagavi", "belgaum", "kalaburagi", "gulbarga", "davanagere", "ballari", "bellary", "shivamogga", "shimoga", "tumakuru", "tumkur", "udupi", "manipal", "hassan", "vijayapura", "bijapur", "raichur", "bidar", "chikkamagaluru", "mandya"],
       "extends": "in",
       "effectiveFrom": "2017-10-28",
       "status": "published",

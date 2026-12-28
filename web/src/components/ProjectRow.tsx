@@ -34,13 +34,13 @@ export function ProjectRow({ project }: { project: Project }) {
       const updated = await updateProject(project.id, payload);
       const studio = await getStudioDocument(project.id);
       if (studio?.document) {
-        const current = createStudioState(undefined, {
+        const current = createStudioState(project, {
           ...(studio.document as Partial<StudioState>),
           under: (studio.underlay as Underlay | null) ?? null,
         });
         const briefChanged =
           payload.area_sqft !== project.area_sqft || payload.seats !== project.seats || payload.finish_level !== project.finish_level;
-        await saveRemoteStudio(project.id, applyProjectRecord(current, updated, briefChanged));
+        await saveRemoteStudio(project.id, applyProjectRecord(current, updated, briefChanged, updated.city !== project.city));
       }
       setEditing(false);
       router.refresh();

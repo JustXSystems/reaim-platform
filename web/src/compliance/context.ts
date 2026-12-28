@@ -1,0 +1,192 @@
+import { clamp, isRoom } from "@/studio/catalog";
+import { rect } from "@/studio/geometry";
+import type { DoorSide, DoorSwing, Entity, LayoutDoc } from "@/studio/types";
+import { DEFAULT_JURISDICTION, jurisdictionForCity, publishedPacks } from "./resolve";
+import type { BuildingContext, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy } from "./types";
+
+export const OCCUPANCIES: Record<Occupancy, string> = {
+  "E-1": "E-1 Office",
+  "E-2": "E-2 Laboratory or research",
+  "E-3": "E-3 IT park, data centre, or call centre",
+  "E-4": "E-4 Telephone exchange",
+  "E-5": "E-5 Broadcasting",
+};
+
+export const DEFAULT_DOOR_WIDTH = 0.9;
+export const DEFAULT_EXIT_WIDTH = 1.2;
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+export function defaultContext(city?: string): BuildingContext {
+  return {
+    jurisdiction: city ? jurisdictionForCity(city) : DEFAULT_JURISDICTION,
+    occupancy: "E-1",
+    construction: "1",
+    airConditioned: true,
+    sharedToilets: false,
+    exits: [],
+    core: [],
+  };
+}
+
+function optional(value: unknown, min: number, max: number) {
+  if (value === null || value === undefined || value === "") return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? clamp(number, min, max) : undefined;
+}
+
+function pick<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
+  return options.includes(value as T) ? (value as T) : fallback;
+}
+
+export function sanitizeContext(value: unknown, city?: string): BuildingContext {
+  const base = defaultContext(city);
+  if (!value || typeof value !== "object") return base;
+  const input = value as Partial<BuildingContext>;
+  const jurisdiction = typeof input.jurisdiction === "string" && publishedPacks().has(input.jurisdiction) ? input.jurisdiction : base.jurisdiction;
+  const context: BuildingContext = {
+    jurisdiction,
+    occupancy: pick(input.occupancy, Object.keys(OCCUPANCIES) as Occupancy[], base.occupancy),
+    construction: pick<ConstructionType>(input.construction, ["1", "2", "3", "4"], base.construction),
+    airConditioned: input.airConditioned !== false,
+    sharedToilets: input.sharedToilets === true,
+    exits: (Array.isArray(input.exits) ? input.exits : []).slice(0, 12).flatMap((exit, index): ExitPoint[] => {
+      const x = optional(exit?.x, 0, 200);
+      const y = optional(exit?.y, 0, 200);
+      if (x === undefined || y === undefined) return [];
+      return [{
+        id: typeof exit.id === "string" && exit.id ? exit.id.slice(0, 24) : `x${index + 1}`,
+        x,
+        y,
+        width: optional(exit.width, 0.5, 6) ?? DEFAULT_EXIT_WIDTH,
+        kind: pick<ExitKind>(exit.kind, ["door", "stair", "horizontal"], "door"),
+        swing: pick(exit.swing, ["out", "in", "slide"] as const, "out"),
+      }];
+    }),
+    core: (Array.isArray(input.core) ? input.core : []).slice(0, 80).flatMap((area, index): CoreArea[] => {
+      const x = optional(area?.x, 0, 200);
+      const y = optional(area?.y, 0, 200);
+      const w = optional(area?.w, 0.1, 100);
+      const d = optional(area?.d, 0.1, 100);
+      if (x === undefined || y === undefined || w === undefined || d === undefined) return [];
+      return [{
+        id: typeof area.id === "string" && area.id ? area.id.slice(0, 24) : `c${index + 1}`,
+        kind: pick<CoreKind>(area.kind, ["stair", "lift", "shaft", "column", "core"], "core"),
+        x,
+        y,
+        w,
+        d,
+      }];
+    }),
+  };
+  const height = optional(input.buildingHeight, 0, 500);
+  const floor = optional(input.floorLevel, -5, 150);
+  const ceiling = optional(input.ceilingHeight, 1.5, 20);
+  if (height !== undefined) context.buildingHeight = height;
+  if (floor !== undefined) context.floorLevel = Math.round(floor);
+  if (ceiling !== undefined) context.ceilingHeight = ceiling;
+  if (typeof input.sprinklered === "boolean") context.sprinklered = input.sprinklered;
+  return context;
+}
+
+export function doorWidth(room: Entity) {
+  return room.dw ?? DEFAULT_DOOR_WIDTH;
+}
+
+export function doorSwing(room: Entity): DoorSwing {
+  return room.ds ?? "in";
+}
+
+export function sideOf(x: number, y: number, W: number, D: number): DoorSide | undefined {
+  const edges: Array<[DoorSide, number]> = [["n", y], ["s", D - y], ["w", x], ["e", W - x]];
+  const [side, gap] = edges.sort((a, b) => a[1] - b[1])[0];
+  return gap <= 0.6 ? side : undefined;
+}
+
+/** Snaps a point near the perimeter onto the nearest edge. */
+export function placeExit(x: number, y: number, W: number, D: number, id: string, width = DEFAULT_EXIT_WIDTH): ExitPoint {
+  const px = clamp(x, 0, W);
+  const py = clamp(y, 0, D);
+  const edges: Array<[DoorSide, number]> = [["n", py], ["s", D - py], ["w", px], ["e", W - px]];
+  const [side, gap] = edges.sort((a, b) => a[1] - b[1])[0];
+  let ex = px;
+  let ey = py;
+  if (gap <= 1.5) {
+    if (side === "n") ey = 0;
+    if (side === "s") ey = D;
+    if (side === "w") ex = 0;
+    if (side === "e") ex = W;
+  }
+  return { id, x: round2(ex), y: round2(ey), width, kind: "door", swing: "out" };
+}
+
+export function nextExitId(exits: ExitPoint[]) {
+  let index = exits.length + 1;
+  while (exits.some((exit) => exit.id === `x${index}`)) index += 1;
+  return `x${index}`;
+}
+
+export function inward(exit: ExitPoint, W: number, D: number): [number, number] {
+  const side = exit.side ?? sideOf(exit.x, exit.y, W, D);
+  if (side === "n") return [0, 1];
+  if (side === "s") return [0, -1];
+  if (side === "w") return [1, 0];
+  if (side === "e") return [-1, 0];
+  return [0, 0];
+}
+
+function perimeter(W: number, D: number, step = 0.5) {
+  const points: Array<{ x: number; y: number; side: DoorSide }> = [];
+  for (let x = 1; x <= W - 1; x += step) points.push({ x, y: D, side: "s" }, { x, y: 0, side: "n" });
+  for (let y = 1; y <= D - 1; y += step) points.push({ x: 0, y, side: "w" }, { x: W, y, side: "e" });
+  return points;
+}
+
+/** Chooses remote exits on open stretches of the perimeter when none were placed. */
+export function assumedExits(doc: LayoutDoc, count = 2, width = DEFAULT_EXIT_WIDTH): ExitPoint[] {
+  const { W, D } = doc;
+  const enclosed = doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open").map(rect);
+  const open = perimeter(W, D).filter(({ x, y, side }) => {
+    const [ix, iy] = side === "s" ? [0, -1] : side === "n" ? [0, 1] : side === "w" ? [1, 0] : [-1, 0];
+    for (const along of [-width / 2, 0, width / 2]) {
+      for (const depth of [0.2, 1.2]) {
+        const px = x + ix * depth + (iy ? along : 0);
+        const py = y + iy * depth + (ix ? along : 0);
+        if (enclosed.some((box) => px > box.x && px < box.x + box.w && py > box.y && py < box.y + box.d)) return false;
+      }
+    }
+    return true;
+  });
+  const reception = doc.ents.find((entity) => entity.k === "reception");
+  const anchor = { x: reception?.x ?? W / 2, y: D };
+  const candidates = open.length ? open : perimeter(W, D);
+  const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const chosen = [candidates.reduce((best, point) => (distance(point, anchor) < distance(best, anchor) ? point : best), candidates[0] ?? { x: W / 2, y: D, side: "s" as DoorSide })];
+  while (chosen.length < count) {
+    let best = candidates[0];
+    let spread = -1;
+    for (const point of candidates) {
+      const gap = Math.min(...chosen.map((other) => distance(point, other)));
+      if (gap > spread) {
+        spread = gap;
+        best = point;
+      }
+    }
+    if (!best || spread < 2) break;
+    chosen.push(best);
+  }
+  return chosen.map((point, index) => ({ id: `a${index + 1}`, x: round2(point.x), y: round2(point.y), side: point.side, width, kind: "door", swing: "out", assumed: true }));
+}
+
+export function assumedExitCount(W: number, D: number) {
+  return clamp(Math.ceil(Math.hypot(W, D) / 40) + 1, 2, 6);
+}
+
+export function effectiveExits(context: BuildingContext, doc: LayoutDoc, width = DEFAULT_EXIT_WIDTH): ExitPoint[] {
+  if (!context.exits.length) return assumedExits(doc, assumedExitCount(doc.W, doc.D), width);
+  return context.exits.map((exit) => {
+    const x = clamp(exit.x, 0, doc.W);
+    const y = clamp(exit.y, 0, doc.D);
+    return { ...exit, x, y, side: sideOf(x, y, doc.W, doc.D) };
+  });
+}

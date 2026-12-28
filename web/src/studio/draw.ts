@@ -170,10 +170,13 @@ export function drawPlan(
     markup += `<g data-id="${entity.id}"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${ROOMS[entity.k].c}" ${options.walk || options.underlay ? 'fill-opacity=".3"' : ""} ${entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`}/>`;
     if (entity.wall !== "open") {
       const door = doorAt(entity);
-      const swing = entity.door === "s" || entity.door === "e" ? -1 : 1;
+      const leaf = entity.dw ?? 0.9;
+      const half = leaf / 2;
+      const swing = (entity.door === "s" || entity.door === "e" ? -1 : 1) * (entity.ds === "out" ? -1 : 1);
+      const arc = options.thumbnail || entity.ds === "slide";
       markup += door.h
-        ? `<path d="M${door.x - 0.45} ${door.y}H${door.x + 0.45}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${options.thumbnail ? "" : `<path d="M${door.x - 0.45} ${door.y}v${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 0 : 1} ${door.x + 0.45} ${door.y}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`
-        : `<path d="M${door.x} ${door.y - 0.45}V${door.y + 0.45}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${options.thumbnail ? "" : `<path d="M${door.x} ${door.y - 0.45}h${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + 0.45}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
+        ? `<path d="M${door.x - half} ${door.y}H${door.x + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x - half} ${door.y}v${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 0 : 1} ${door.x + half} ${door.y}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`
+        : `<path d="M${door.x} ${door.y - half}V${door.y + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
     }
     if (!options.thumbnail) {
       markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(entity.w * entity.d)} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;

@@ -1,3 +1,5 @@
+import type { BuildingContext, ComplianceReport } from "@/compliance/types";
+
 export type OptionId = "A" | "B" | "C";
 export type FinishId = "essential" | "signature" | "premium";
 export type FloorId = "carpet" | "oak" | "tiles" | "terrazzo";
@@ -5,6 +7,7 @@ export type AccentId = "sage" | "amber" | "navy" | "clay";
 export type LightId = "warm" | "neutral" | "cool";
 export type WallKind = "glass" | "solid" | "open";
 export type DoorSide = "n" | "s" | "e" | "w";
+export type DoorSwing = "in" | "out" | "slide";
 export type ViewId = "sheet" | "plan" | "3d" | "render" | "boq" | "compare" | "wipe";
 export type ApprovalStatus = "pending" | "approved" | "changes";
 
@@ -87,6 +90,8 @@ export type Entity = {
   wall?: WallKind;
   name?: string;
   dp?: number;
+  dw?: number;
+  ds?: DoorSwing;
   len?: number;
 };
 
@@ -105,6 +110,7 @@ export type VersionRecord = {
   opt: OptionId;
   doc: LayoutDoc;
   ap: Record<string, ApprovalStatus>;
+  compliance?: ComplianceReport;
 };
 
 export type ChatMessage = {
@@ -139,6 +145,7 @@ export type StudioState = {
   chat: ChatMessage[];
   meta: { proj: string; by: string };
   under?: Underlay | null;
+  building?: BuildingContext;
 };
 
 export type Rect = { x: number; y: number; w: number; d: number };
@@ -196,6 +203,7 @@ export type Metrics = {
 export type ProjectBriefInput = {
   id?: string;
   name: string;
+  city?: string;
   area_sqft: number;
   seats: number;
   finish_level: string;
