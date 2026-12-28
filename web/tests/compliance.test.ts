@@ -10,7 +10,7 @@ import { sheetSvg } from "../src/studio/sheet";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
 import { applyGuideline, canApply } from "../src/compliance/apply";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantPlan, fixEachGuideline, repairCompliant } from "../src/compliance/generate";
-import { groupResults, summaryText, valueText } from "../src/compliance/present";
+import { groupResults, nbcCompliance, summaryText, valueText } from "../src/compliance/present";
 import { repairLayout } from "../src/compliance/repair";
 import { hit, rect } from "../src/studio/geometry";
 import { deriveBrief } from "../src/knowledge/rules";
@@ -413,6 +413,13 @@ describe("compliance panel", () => {
     const width = report.results.find((result) => result.topic === "egress.exit.width")!;
     assert.equal(valueText(width), "0.8 m \u00b7 required at least 1 m");
     assert.match(summaryText(report), /checked guidelines followed/);
+    assert.equal(nbcCompliance(report).label, "Does not comply with NBC");
+    const shared = evaluateCompliance(compliantLayout(deriveBrief(30, 18), "B", 1, context({ sharedToilets: true })), context({ sharedToilets: true }));
+    assert.equal(nbcCompliance(shared).label, "NBC compliant");
+    const stairs = evaluateCompliance(floor(40, 20), context({ exits: [{ id: "x1", x: 0, y: 10, width: 1.2, kind: "stair", swing: "out" }, { id: "x2", x: 40, y: 10, width: 1.2, kind: "stair", swing: "out" }], staircases: 2, headcount: 600, sharedToilets: true }));
+    assert.match(nbcCompliance(stairs).detail, /tenant staircases/);
+    const washrooms = evaluateCompliance(compliantLayout(deriveBrief(30, 18), "B", 1, context()), context());
+    assert.match(nbcCompliance(washrooms).detail, /washrooms/);
   });
 
   test("repairing an edited layout keeps a single check note", () => {

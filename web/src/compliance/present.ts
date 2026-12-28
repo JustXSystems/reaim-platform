@@ -65,6 +65,29 @@ export function summaryText(report: ComplianceReport) {
   return `${passed} of ${checked} checked guidelines followed`;
 }
 
+const PASSAGE_TOPICS = new Set(["egress.corridor.width", "access.route.width", "access.aisle.width", "access.facade.clearance"]);
+const WASHROOM_TOPICS = new Set(["sanitation.wc.count", "sanitation.fixtures", "access.toilet.size", "space.toilet.area"]);
+
+/** Mandatory failures make a layout non-compliant with NBC. */
+export function nbcCompliance(report: ComplianceReport) {
+  const failed = report.results.filter((result) => result.severity === "mandatory" && result.status === "fail");
+  const callouts = [
+    failed.some((result) => result.topic === "egress.stair.capacity") ? "tenant staircases" : "",
+    failed.some((result) => PASSAGE_TOPICS.has(result.topic)) ? "passages" : "",
+    failed.some((result) => WASHROOM_TOPICS.has(result.topic) || result.category === "sanitation") ? "washrooms" : "",
+  ].filter(Boolean);
+  const compliant = failed.length === 0;
+  return {
+    compliant,
+    label: compliant ? "NBC compliant" : "Does not comply with NBC",
+    detail: compliant
+      ? "Every mandatory guideline on this layout is followed."
+      : callouts.length
+        ? `Mandatory failures include ${callouts.join(", ")}.`
+        : `${failed.length} mandatory ${failed.length === 1 ? "guideline is" : "guidelines are"} not followed.`,
+  };
+}
+
 export function hasHighlight(result: RuleResult) {
   return result.entityIds.length > 0 || result.geometry.length > 0;
 }

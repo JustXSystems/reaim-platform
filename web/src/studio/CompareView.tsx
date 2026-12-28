@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { defaultContext, withPlanningHeadcount } from "@/compliance/context";
 import { evaluateCompliance, formatValue } from "@/compliance/evaluate";
-import { checkedCount, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
+import { checkedCount, nbcCompliance, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
 import type { ComplianceReport } from "@/compliance/types";
 import { schemeFromNotes } from "./architects";
 import { FINISHES, formatInr, OPTIONS } from "./catalog";
@@ -47,6 +47,7 @@ export function CompareView({
           const stats = allStats[option];
           const report = reports[option];
           const { passed, checked } = checkedCount(report);
+          const nbc = nbcCompliance(report);
           return (
             <div key={option}>
               <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, look) }} />
@@ -55,6 +56,10 @@ export function CompareView({
               </h2>
               <p className="studio-muted">{schemeFromNotes(state.opt[option].notes) || OPTIONS[option]}</p>
               <p className="studio-muted">{FINISHES[state.opt[option].fin].n} finish</p>
+              <p className="studio-nbc" data-nbc={option} data-ok={nbc.compliant ? "true" : "false"} style={{ color: nbc.compliant ? STATUS_COLORS.pass : STATUS_COLORS.fail }}>
+                {nbc.label}
+              </p>
+              <p className="studio-muted">{nbc.detail}</p>
               {ROWS.map(([name, read, format]) => {
                 const value = read(stats);
                 const max = Math.max(...(["A", "B", "C"] as OptionId[]).map((item) => read(allStats[item])), 1);
