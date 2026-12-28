@@ -46,7 +46,8 @@ import { schemeFromNotes } from "./architects";
 import { CompliancePanel } from "@/compliance/CompliancePanel";
 import { constraintsFor } from "@/compliance/constraints";
 import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/compliance/context";
-import { evaluateCompliance, failures } from "@/compliance/evaluate";
+import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
+import { complianceCsv } from "@/compliance/export";
 import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, repairCompliant } from "@/compliance/generate";
 import type { BuildingContext } from "@/compliance/types";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
@@ -149,6 +150,7 @@ export function StudioApp({
   const checkedDoc = useDeferredValue(doc);
   const compliance = useMemo(() => evaluateCompliance(checkedDoc, building), [checkedDoc, building]);
   const exits = useMemo(() => effectiveExits(building, checkedDoc), [building, checkedDoc]);
+  const sheetCompliance = useMemo(() => ({ report: compliance, exits }), [compliance, exits]);
   const complianceLayer = useMemo(
     () =>
       rightTab === "comp"
@@ -662,6 +664,8 @@ export function StudioApp({
     }
   };
 
+  const currentCompliance = () => (checkedDoc === doc ? sheetCompliance : { report: evaluateCompliance(doc, building), exits: effectiveExits(building, doc) });
+
   const saveVersion = (name: string, ts: number) => {
     const next = clone(state);
     next.vers = [
@@ -671,6 +675,7 @@ export function StudioApp({
         opt: next.cur,
         doc: clone(doc),
         ap: { Client: "pending", Architect: "pending", Finance: "pending" } as Record<string, ApprovalStatus>,
+        compliance: snapshotReport(currentCompliance().report),
       },
       ...next.vers,
     ].slice(0, 40);
@@ -736,7 +741,7 @@ export function StudioApp({
   const exportViewPng = async (kind: "plan" | "sheet") => {
     try {
       if (kind === "sheet") {
-        const blob = await svgPng(sheetSvg(doc, state.look, state.meta, state.cur).replace('width="420mm" height="297mm"', 'width="4200" height="2970"'), 4200, 2970);
+        const blob = await svgPng(sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance()).replace('width="420mm" height="297mm"', 'width="4200" height="2970"'), 4200, 2970);
         download(`${state.meta.proj}-option-${state.cur}-blueprint.png`, blob);
         return;
       }
@@ -842,12 +847,13 @@ export function StudioApp({
           onOpenProject={() => projectRef.current?.click()}
           onExport={(kind) => {
             if (kind === "csv") exportCsv();
-            else if (kind === "xlsx") download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q));
+            else if (kind === "xlsx") download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q, currentCompliance().report));
             else if (kind === "svg") download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look));
-            else if (kind === "blueprint") download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur));
-            else if (kind === "dxf") download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc));
+            else if (kind === "blueprint") download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance()));
+            else if (kind === "dxf") download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc, currentCompliance()));
+            else if (kind === "compliance") download(`${state.meta.proj}-option-${state.cur}-compliance.csv`, new Blob([complianceCsv(state.meta.proj, state.cur, currentCompliance().report)], { type: "text/csv;charset=utf-8" }));
             else if (kind === "pdf") {
-              void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur)).then(
+              void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance())).then(
                 (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
                 () => setToast("This browser could not draw the PDF. Try Save SVG."),
               );
@@ -1033,7 +1039,7 @@ export function StudioApp({
 
       <main className="studio-stage">
         {view === "sheet" ? (
-          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={showUnderlay ? state.under : null} onWide={() => setWide((current) => !current)} />
+          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={showUnderlay ? state.under : null} compliance={sheetCompliance} onWide={() => setWide((current) => !current)} />
         ) : null}
         {view === "plan" ? (
           <>
@@ -1114,7 +1120,7 @@ export function StudioApp({
             rates={state.rates}
             onRate={(key, value) => commit({ ...state, rates: { ...state.rates, [key]: value } })}
             onReset={() => commit({ ...state, rates: {} })}
-            onExcel={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q))}
+            onExcel={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q, currentCompliance().report))}
           />
         ) : null}
         {view === "compare" ? (

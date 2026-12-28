@@ -1,3 +1,6 @@
+import { COMPLIANCE_COLUMNS, complianceNotes, complianceRows, packText } from "@/compliance/export";
+import { summaryText } from "@/compliance/present";
+import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { gstRate } from "./analysis";
 import { furnitureSpec, isRoom } from "./catalog";
 import { rect, turn } from "./geometry";
@@ -51,7 +54,7 @@ function zip(files: Record<string, string>) {
   return new Blob([...parts, ...directory, record(0x06054b50, [[0, 2], [0, 2], [count, 2], [count, 2], [directorySize, 4], [offset, 4], [0, 2]])].map((part) => part.slice()));
 }
 
-export function planDxf(doc: LayoutDoc) {
+export function planDxf(doc: LayoutDoc, compliance?: { report: ComplianceReport; exits: ExitPoint[] }) {
   const lines = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "6", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
   const box = (layer: string, item: { x: number; y: number; w: number; d: number }) => {
     const points = [
@@ -81,11 +84,24 @@ export function planDxf(doc: LayoutDoc) {
       box(spec.part ? "PARTITIONS" : "FURNITURE", { x: entity.x + x - W / 2, y: entity.y + y - D / 2, w: W, d: D });
     }
   }
+  if (compliance) {
+    const ascii = (value: string) => value.replace(/[^\x20-\x7e]/g, "-");
+    compliance.exits.forEach((exit, index) => {
+      const vertical = exit.side === "e" || exit.side === "w";
+      const half = exit.width / 2;
+      const [ax, ay] = vertical ? [0, half] : [half, 0];
+      lines.push("0", "LINE", "8", "EXITS", "10", (exit.x - ax).toFixed(3), "20", (doc.D - exit.y + ay).toFixed(3), "11", (exit.x + ax).toFixed(3), "21", (doc.D - exit.y - ay).toFixed(3));
+      lines.push("0", "TEXT", "8", "EXITS", "10", exit.x.toFixed(3), "20", (doc.D - exit.y).toFixed(3), "40", "0.3", "1", `EXIT ${index + 1}`);
+    });
+    complianceNotes(compliance.report).forEach((note, index) => {
+      lines.push("0", "TEXT", "8", "COMPLIANCE", "10", "0.000", "20", (-1.5 - index * 0.5).toFixed(3), "40", "0.3", "1", ascii(note));
+    });
+  }
   lines.push("0", "ENDSEC", "0", "EOF");
   return lines.join("\n");
 }
 
-export function boqWorkbook(project: string, option: string, quantity: BoqResult) {
+export function boqWorkbook(project: string, option: string, quantity: BoqResult, compliance?: ComplianceReport) {
   const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const ns = "http://schemas.openxmlformats.org/";
   const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -111,11 +127,25 @@ export function boqWorkbook(project: string, option: string, quantity: BoqResult
   add(text(`B${row}`, "GST") + number(`E${row}`, gstRate(), 5) + formula(`F${row}`, `F${row - 1}*E${row}`, quantity.gst, 3));
   add(text(`B${row}`, "Total", 1) + formula(`F${row}`, `F${row - 2}+F${row - 1}`, quantity.total, 4));
 
+  const extra = compliance
+    ? [
+        [`${project}: compliance report`],
+        [`Option ${option}. ${packText(compliance)}`],
+        [summaryText(compliance)],
+        [],
+        COMPLIANCE_COLUMNS,
+        ...complianceRows(compliance),
+      ]
+        .map((values, index) => `<row r="${index + 1}">${values.map((value, column) => (value ? text(`${"ABCDEFGHI"[column]}${index + 1}`, value, index === 0 || index === 4 ? 1 : 0) : "")).join("")}</row>`)
+        .join("")
+    : "";
+
   return zip({
-    "[Content_Types].xml": `${xml}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "[Content_Types].xml": `${xml}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${extra ? '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' : ""}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     "_rels/.rels": `${xml}<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `${xml}<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets><sheet name="BOQ" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `${xml}<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/workbook.xml": `${xml}<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets><sheet name="BOQ" sheetId="1" r:id="rId1"/>${extra ? '<sheet name="Compliance" sheetId="2" r:id="rId3"/>' : ""}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${xml}<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}officeDocument/2006/relationships/styles" Target="styles.xml"/>${extra ? `<Relationship Id="rId3" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` : ""}</Relationships>`,
+    ...(extra ? { "xl/worksheets/sheet2.xml": `${xml}<worksheet xmlns="${ns}spreadsheetml/2006/main"><sheetData>${extra}</sheetData></worksheet>` } : {}),
     "xl/styles.xml": `${xml}<styleSheet xmlns="${ns}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" numFmtId="4" applyNumberFormat="1"/><xf xfId="0" numFmtId="4" applyNumberFormat="1"/><xf xfId="0" numFmtId="4" fontId="1" applyNumberFormat="1" applyFont="1"/><xf xfId="0" numFmtId="9" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     "xl/worksheets/sheet1.xml": `${xml}<worksheet xmlns="${ns}spreadsheetml/2006/main"><sheetData>${rows.join("")}</sheetData></worksheet>`,
   });

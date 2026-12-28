@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useEffect, useRef } from "react";
+import { packText } from "@/compliance/export";
+import { STATUS_COLORS, summaryText } from "@/compliance/present";
 import { thumbnailSvg } from "./draw";
 import type { ApprovalStatus, Look, VersionRecord } from "./types";
 
@@ -63,6 +65,14 @@ export function VersionPanel({
             Option {version.opt}, {version.doc.ents.filter((entity) => entity.k === "desk").length} seats
             {version.sample ? " · Sample" : ` · ${new Date(version.ts).toLocaleString()}`}
           </p>
+          {version.compliance ? (
+            <p className="studio-muted compliance-version">
+              <i className="studio-dot" style={{ background: version.compliance.counts.fail ? STATUS_COLORS.fail : STATUS_COLORS.pass }} />
+              {summaryText(version.compliance)}
+              <br />
+              {packText(version.compliance)}
+            </p>
+          ) : null}
           {roles.map((role) => (
             <label key={role}>
               {role}

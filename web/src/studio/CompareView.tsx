@@ -1,5 +1,10 @@
 "use client";
 
+import { useMemo } from "react";
+import { defaultContext } from "@/compliance/context";
+import { evaluateCompliance, formatValue } from "@/compliance/evaluate";
+import { checkedCount, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
+import type { ComplianceReport } from "@/compliance/types";
 import { schemeFromNotes } from "./architects";
 import { FINISHES, formatInr, OPTIONS } from "./catalog";
 import { thumbnailSvg } from "./draw";
@@ -25,6 +30,14 @@ export function CompareView({
   onUse: (option: OptionId) => void;
 }) {
   const look: Look = state.look;
+  const reports = useMemo(() => {
+    const building = state.building ?? defaultContext();
+    return Object.fromEntries((["A", "B", "C"] as OptionId[]).map((option) => [option, evaluateCompliance(state.opt[option], building)])) as Record<OptionId, ComplianceReport>;
+  }, [state.opt, state.building]);
+  const topics = reports.B.results.filter((result) => (["A", "B", "C"] as OptionId[]).some((option) => {
+    const status = reports[option].results.find((item) => item.topic === result.topic)?.status;
+    return status === "pass" || status === "fail" || status === "warning";
+  }));
   return (
     <div className="studio-page">
       <h1>Compare layouts</h1>
@@ -32,6 +45,8 @@ export function CompareView({
       <div className="studio-compare">
         {(["A", "B", "C"] as OptionId[]).map((option) => {
           const stats = allStats[option];
+          const report = reports[option];
+          const { passed, checked } = checkedCount(report);
           return (
             <div key={option}>
               <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, look) }} />
@@ -56,6 +71,17 @@ export function CompareView({
                   </div>
                 );
               })}
+              <div className="studio-compare-row" data-compliance={option}>
+                <div>
+                  <span>Guidelines followed</span>
+                  <strong style={{ color: report.counts.fail ? STATUS_COLORS.fail : STATUS_COLORS.pass }}>
+                    {passed} / {checked}
+                  </strong>
+                </div>
+                <div className="studio-bar">
+                  <i style={{ width: `${checked ? (passed / checked) * 100 : 0}%`, background: report.counts.fail ? STATUS_COLORS.fail : STATUS_COLORS.pass }} />
+                </div>
+              </div>
               <button type="button" className={state.cur === option ? "studio-go" : undefined} onClick={() => onUse(option)}>
                 {state.cur === option ? `Continue with ${option}` : `Use option ${option}`}
               </button>
@@ -63,6 +89,37 @@ export function CompareView({
           );
         })}
       </div>
+      <h2 style={{ marginTop: 20 }}>Building guidelines · {reports.B.name}</h2>
+      <table className="compliance-compare">
+        <thead>
+          <tr>
+            <th>Guideline</th>
+            {(["A", "B", "C"] as OptionId[]).map((option) => (
+              <th key={option}>
+                {option} · {OPTIONS[option]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {topics.map((topic) => (
+            <tr key={topic.topic}>
+              <th scope="row">{topic.title}</th>
+              {(["A", "B", "C"] as OptionId[]).map((option) => {
+                const result = reports[option].results.find((item) => item.topic === topic.topic);
+                if (!result) return <td key={option} />;
+                return (
+                  <td key={option} title={STATUS_LABELS[result.status]}>
+                    <i className="studio-dot" style={{ background: STATUS_COLORS[result.status] }} />
+                    {result.measured !== undefined ? formatValue(result.measured, result.unit) : STATUS_LABELS[result.status]}
+                    {result.status === "fail" ? " · not followed" : ""}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

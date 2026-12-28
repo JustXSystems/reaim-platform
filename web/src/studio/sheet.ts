@@ -1,3 +1,5 @@
+import { complianceNotes } from "@/compliance/export";
+import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { FURNITURE, furnitureSpec, isRoom, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
 import { doorAt, rect } from "./geometry";
@@ -20,7 +22,34 @@ function lineSymbol(kind: FurnitureKind, length?: number) {
     .join("");
 }
 
-export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false) {
+export type SheetCompliance = { report: ComplianceReport; exits: ExitPoint[] };
+
+function doorMarkup(room: LayoutDoc["ents"][number], paper: string, ink: string, width: number | string) {
+  const door = doorAt(room);
+  const leaf = room.dw ?? 0.9;
+  const half = leaf / 2;
+  const swing = (room.door === "s" || room.door === "e" ? -1 : 1) * (room.ds === "out" ? -1 : 1);
+  const gap = door.h ? `<path d="M${door.x - half} ${door.y}h${leaf}" stroke="${paper}" stroke-width=".2"/>` : `<path d="M${door.x} ${door.y - half}v${leaf}" stroke="${paper}" stroke-width=".2"/>`;
+  if (room.ds === "slide") return gap;
+  return gap + (door.h
+    ? `<path d="M${door.x - half} ${door.y}v${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 0 : 1} ${door.x + half} ${door.y}" fill="none" stroke="${ink}" stroke-width="${width}"/>`
+    : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="${ink}" stroke-width="${width}"/>`);
+}
+
+function wrap(value: string, size = 64) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of value.split(" ")) {
+    if (line && line.length + word.length + 1 > size) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance) {
   void look;
   const paper = white ? "#ffffff" : "#143254";
   const ink = white ? "#101722" : "#edf0f2";
@@ -87,11 +116,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
         ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width="${0.25 / k}" stroke-dasharray=".3 .2"/>`
         : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.11 : 0.14}"/>`;
     if (room.wall === "open") continue;
-    const door = doorAt(room);
-    const swing = room.door === "s" || room.door === "e" ? -1 : 1;
-    drawing += door.h
-      ? `<path d="M${door.x - 0.45} ${door.y}h.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x - 0.45} ${door.y}v${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 0 : 1} ${door.x + 0.45} ${door.y}" fill="none" stroke="${ink}" stroke-width="${0.2 / k}"/>`
-      : `<path d="M${door.x} ${door.y - 0.45}v.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x} ${door.y - 0.45}h${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + 0.45}" fill="none" stroke="${ink}" stroke-width="${0.2 / k}"/>`;
+    drawing += doorMarkup(room, paper, ink, 0.2 / k);
   }
   for (const entity of doc.ents) {
     if (isRoom(entity) || !furnitureSpec(entity)) continue;
@@ -106,6 +131,16 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     labels += `<text x="${X(box.x) + 1.8}" y="${Y(box.y) + 8.2}" font-size="2.7" fill="${ink}">${box.w.toFixed(2)} × ${box.d.toFixed(2)}</text>`;
   });
   labels += `<text x="${X(doc.W / 2)}" y="${oy + planH + 6.5}" font-size="3.3" fill="${ink}" text-anchor="middle" font-weight="600">Entrance</text>`;
+  compliance?.exits.forEach((exit, index) => {
+    const vertical = exit.side === "e" || exit.side === "w";
+    const half = exit.width / 2;
+    drawing += vertical
+      ? `<path d="M${exit.x} ${exit.y - half}V${exit.y + half}" stroke="${accent}" stroke-width=".4"/>`
+      : `<path d="M${exit.x - half} ${exit.y}H${exit.x + half}" stroke="${accent}" stroke-width=".4"/>`;
+    const dx = exit.side === "w" ? 6 : exit.side === "e" ? -6 : 0;
+    const dy = exit.side === "n" ? 4 : exit.side === "s" ? -2 : 1;
+    labels += `<text x="${X(exit.x) + dx}" y="${Y(exit.y) + dy}" font-size="2.4" fill="${accent}" text-anchor="middle" font-weight="700">EXIT ${index + 1}</text>`;
+  });
 
   const kinds = (Object.keys(FURNITURE) as FurnitureKind[]).filter((kind) => doc.ents.some((entity) => entity.k === kind));
   let key = `<text x="12" y="234" font-size="4.2" fill="${ink}" font-weight="600">Furniture key</text>`;
@@ -119,7 +154,8 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     key += `<text x="${x + 52}" y="${y + 1.2}" font-size="2.8" fill="${ink}" text-anchor="end" font-weight="600">${doc.ents.filter((entity) => entity.k === kind).length}</text>`;
   });
 
-  const rowH = Math.min(6.2, 130 / Math.max(rooms.length + 2, 1));
+  const checked = compliance ? complianceNotes(compliance.report).flatMap((note) => wrap(note)) : [];
+  const rowH = Math.min(6.2, (checked.length ? 112 : 130) / Math.max(rooms.length + 2, 1));
   let schedule = `<text x="306" y="17" font-size="4.2" fill="${ink}" font-weight="700">Room schedule</text>`;
   schedule += `<text x="306" y="24" font-size="3" fill="${muted}">No</text><text x="314" y="24" font-size="3" fill="${muted}">Room</text><text x="384" y="24" font-size="3" fill="${muted}" text-anchor="end">Size, m</text><text x="408" y="24" font-size="3" fill="${muted}" text-anchor="end">Area</text>`;
   rooms.forEach((room, index) => {
@@ -130,9 +166,17 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   schedule += `<text x="314" y="${totalY}" font-size="3.2" fill="${ink}">Open workspace</text><text x="408" y="${totalY}" font-size="3.2" fill="${ink}" text-anchor="end">${open.toFixed(1)}</text>`;
   schedule += `<text x="314" y="${totalY + 7}" font-size="3.2" fill="${ink}" font-weight="700">Total floor</text><text x="408" y="${totalY + 7}" font-size="3.2" fill="${ink}" text-anchor="end" font-weight="700">${(doc.W * doc.D).toFixed(1)}</text>`;
   schedule += `<text x="306" y="${totalY + 16}" font-size="3.4" fill="${ink}" font-weight="600">Notes</text>`;
-  ["Dimensions are in millimetres, room sizes in metres.", "Room doors 900 mm wide. Entrance 1800 mm.", "Check all sizes on site before ordering."].forEach((note, index) => {
+  const doorWidth = Math.round(Math.min(...rooms.filter((room) => room.wall !== "open").map((room) => room.dw ?? 0.9), 9) * 1000);
+  ["Dimensions are in millimetres, room sizes in metres.", `Room doors ${doorWidth < 9000 ? doorWidth : 900} mm wide. Entrance 1800 mm.`, "Check all sizes on site before ordering."].forEach((note, index) => {
     schedule += `<text x="306" y="${totalY + 22 + index * 4.6}" font-size="2.7" fill="${muted}">${note}</text>`;
   });
+  if (checked.length) {
+    const top = totalY + 39;
+    schedule += `<text x="306" y="${top}" font-size="3.4" fill="${ink}" font-weight="600">Building guidelines</text>`;
+    checked.slice(0, Math.max(1, Math.floor((200 - top - 5) / 4.2) + 1)).forEach((note, index) => {
+      schedule += `<text x="306" y="${top + 5 + index * 4.2}" font-size="2.6" fill="${muted}">${escapeHtml(note)}</text>`;
+    });
+  }
 
   const bar = scale >= 200 ? 10 : 5;
   const barW = bar * k;
@@ -256,11 +300,7 @@ export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
         ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width=".05" stroke-dasharray=".3 .2"/>`
         : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}"/>`;
     if (room.wall === "open") continue;
-    const door = doorAt(room);
-    const swing = room.door === "s" || room.door === "e" ? -1 : 1;
-    markup += door.h
-      ? `<path d="M${door.x - 0.45} ${door.y}h.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x - 0.45} ${door.y}v${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 0 : 1} ${door.x + 0.45} ${door.y}" fill="none" stroke="${ink}" stroke-width=".04"/>`
-      : `<path d="M${door.x} ${door.y - 0.45}v.9" stroke="${paper}" stroke-width=".2"/><path d="M${door.x} ${door.y - 0.45}h${swing * 0.9}A.9 .9 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + 0.45}" fill="none" stroke="${ink}" stroke-width=".04"/>`;
+    markup += doorMarkup(room, paper, ink, ".04");
   }
   for (const entity of doc.ents) {
     if (isRoom(entity) || !furnitureSpec(entity)) continue;

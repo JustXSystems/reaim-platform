@@ -1,4 +1,5 @@
 import { defaultContext, sanitizeContext } from "@/compliance/context";
+import { sanitizeReport } from "@/compliance/export";
 import { compliantOptions } from "@/compliance/generate";
 import { jurisdictionForCity } from "@/compliance/resolve";
 import { defaultLook, deriveBrief, topo } from "@/knowledge/rules";
@@ -65,7 +66,10 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
         C: sanitizeDoc(saved.opt.C ?? saved.opt.B),
       },
       cur: saved.cur ?? "B",
-      vers: (saved.vers ?? []).map((version) => ({ ...version, doc: sanitizeDoc(version.doc) })),
+      vers: (saved.vers ?? []).map(({ compliance, ...version }) => {
+        const report = sanitizeReport(compliance);
+        return { ...version, doc: sanitizeDoc(version.doc), ...(report ? { compliance: report } : {}) };
+      }),
       chat: saved.chat ?? [],
       meta: saved.meta ?? { proj: project?.name ?? "Corporate office", by: "" },
       under: saved.under ?? null,
@@ -187,7 +191,9 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
   const statuses: ApprovalStatus[] = ["pending", "approved", "changes"];
   const versions = (Array.isArray(parsed.vers) ? parsed.vers : []).slice(0, 40).map((item) => {
     const version = item as Partial<VersionRecord>;
+    const compliance = sanitizeReport(version.compliance);
     return {
+      ...(compliance ? { compliance } : {}),
       name: String(version.name || "Version").slice(0, 60),
       ts: Number(version.ts) || 0,
       ...(version.sample ? { sample: 1 } : {}),

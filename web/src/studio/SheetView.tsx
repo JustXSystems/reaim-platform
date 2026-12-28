@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { clamp } from "./catalog";
-import { sheetSvg } from "./sheet";
+import { sheetSvg, type SheetCompliance } from "./sheet";
 import type { LayoutDoc, Look, OptionId, Underlay } from "./types";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -14,8 +14,10 @@ export function SheetView({
   option,
   wide,
   underlay,
+  compliance,
   onWide,
 }: {
+  compliance?: SheetCompliance;
   doc: LayoutDoc;
   look: Look;
   meta: { proj: string; by: string };
@@ -30,7 +32,7 @@ export function SheetView({
   const [box, setBox] = useState<Box>({ x: 0, y: 0, w: 420, h: 297 });
   const [floorBox, setFloorBox] = useState<Box>({ x: -2.4, y: -2.4, w: doc.W + 4.8, h: doc.D + 6.2 });
   const drag = useRef<{ x: number; y: number; box: Box } | null>(null);
-  const markup = useMemo(() => sheetSvg(doc, look, meta, option, white), [doc, look, meta, option, white]);
+  const markup = useMemo(() => sheetSvg(doc, look, meta, option, white, compliance), [doc, look, meta, option, white, compliance]);
   const showingOrig = Boolean(orig && underlay);
   const active = showingOrig ? floorBox : box;
   const view = showingOrig

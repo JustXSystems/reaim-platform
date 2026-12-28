@@ -11,7 +11,7 @@ export function ToolbarMenus({
   onSaveProject: () => void;
   onSaveVersion: () => void;
   onOpenProject: () => void;
-  onExport: (kind: "csv" | "xlsx" | "svg" | "blueprint" | "dxf" | "pdf" | "png" | "png-plan" | "png-sheet") => void;
+  onExport: (kind: "csv" | "xlsx" | "svg" | "blueprint" | "dxf" | "pdf" | "png" | "png-plan" | "png-sheet" | "compliance") => void;
 }) {
   const [open, setOpen] = useState<"save" | "export" | null>(null);
   const [place, setPlace] = useState({ top: 0, left: 0 });
@@ -94,6 +94,7 @@ export function ToolbarMenus({
               [
                 ["csv", "CSV quantities"],
                 ["xlsx", "Excel quantities"],
+                ["compliance", "Compliance report CSV"],
                 ["svg", "Plan SVG"],
                 ["blueprint", "Blueprint SVG"],
                 ["dxf", "Plan DXF"],

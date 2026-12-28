@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
-import { evaluateCompliance } from "../src/compliance/evaluate";
+import { evaluateCompliance, snapshotReport } from "../src/compliance/evaluate";
+import { complianceCsv, sanitizeReport } from "../src/compliance/export";
+import { metrics } from "../src/studio/analysis";
+import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
+import { sheetSvg } from "../src/studio/sheet";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
 import { compliantLayout, compliantOptions, compliantPlan, repairCompliant } from "../src/compliance/generate";
 import { groupResults, summaryText, valueText } from "../src/compliance/present";
@@ -292,5 +296,30 @@ describe("compliance panel", () => {
     const repaired = repairCompliant(blocked, context());
     assert.ok(repaired.changed);
     assert.equal(repaired.doc.notes.filter((note) => note.startsWith("Checked against")).length, 1);
+  });
+});
+
+describe("compliance records and exports", () => {
+  const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+  const report = evaluateCompliance(doc, context());
+  const exits = effectiveExits(context(), doc);
+
+  test("saved versions keep their compliance report", () => {
+    const state = createStudioState();
+    state.vers = [{ name: "Review", ts: 1, opt: "B", doc, ap: {}, compliance: snapshotReport(report) }];
+    const restored = createStudioState(undefined, parseProjectFile(JSON.stringify({ app: "reaim", ...state })));
+    assert.deepEqual(restored.vers[0].compliance?.packs, report.packs);
+    assert.equal(restored.vers[0].compliance?.counts.pass, report.counts.pass);
+    assert.equal(sanitizeReport({ results: "bad" }), undefined);
+  });
+
+  test("exports include the compliance summary", async () => {
+    assert.match(complianceCsv("Office", "B", report), /Travel distance to an exit/);
+    const sheet = sheetSvg(doc, createStudioState().look, { proj: "Office", by: "" }, "B", false, { report, exits });
+    assert.match(sheet, /Building guidelines/);
+    assert.match(sheet, /EXIT 1/);
+    assert.match(planDxf(doc, { report, exits }), /COMPLIANCE/);
+    const book = await boqWorkbook("Office", "B", metrics(doc, createStudioState().look, {}, 1).Q, report).text();
+    assert.match(book, /name="Compliance"/);
   });
 });
