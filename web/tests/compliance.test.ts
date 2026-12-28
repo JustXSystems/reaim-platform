@@ -3,6 +3,10 @@ import { describe, test } from "node:test";
 import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance } from "../src/compliance/evaluate";
+import { constraintsFor, waterClosets } from "../src/compliance/constraints";
+import { deriveBrief } from "../src/knowledge/rules";
+import { layoutFromBrief } from "../src/studio/layout";
+import { architectProgram } from "../src/studio/program";
 import { MEASURE_IDS } from "../src/compliance/measures";
 import type { Entity, LayoutDoc } from "../src/studio/types";
 import { BUNDLED_PACKS, jurisdictionForCity, limitValue, packChain, resolveRules, validatePacks, type Scope } from "../src/compliance/resolve";
@@ -174,5 +178,36 @@ describe("egress checks", () => {
     assert.equal(result.status, "fail");
     assert.deepEqual(result.entityIds, ["e1"]);
     assert.equal(check(floor(20, 12, [room("e1", 5, 2, 4, 4, "s")]))("egress.reachability").status, "pass");
+  });
+});
+
+describe("compliance constraints", () => {
+  test("constraints come from the resolved rules", () => {
+    const limits = constraintsFor(30, 18, 40, context());
+    assert.equal(limits.corridor, 1.5);
+    assert.equal(limits.exitWidth, 1.2);
+    assert.equal(waterClosets(54), 4);
+    assert.ok(limits.toiletArea > 0);
+    assert.equal(constraintsFor(30, 18, 40, context({ sharedToilets: true })).toiletArea, 0);
+  });
+
+  test("the program keeps the stricter value", () => {
+    const brief = deriveBrief(30, 18);
+    const measure = { W: 30, D: 18, area: 540 };
+    const base = architectProgram(brief, measure, "A");
+    const limits = constraintsFor(30, 18, brief.ws, context());
+    assert.equal(architectProgram(brief, measure, "A", { ...limits, aisle: 2 }).aisle, 2);
+    assert.equal(architectProgram(brief, measure, "A", { ...limits, aisle: 0.5 }).aisle, base.aisle);
+    assert.ok(architectProgram(brief, measure, "A", { ...limits, roomMin: 6 }).meetings.every((room) => room.min >= 6));
+  });
+
+  test("limited layouts carry door details and a washroom", () => {
+    const brief = deriveBrief(30, 18);
+    const limits = { ...constraintsFor(30, 18, brief.ws, context()), door: 1, reserve: false };
+    const doc = layoutFromBrief(brief, "B", 1, limits);
+    const rooms = doc.ents.filter((entity) => entity.w);
+    assert.ok(rooms.every((room) => room.dw === 1));
+    assert.ok(rooms.some((room) => room.k === "wc"));
+    assert.ok(layoutFromBrief(brief, "B", 1).ents.every((entity) => entity.dw === undefined));
   });
 });

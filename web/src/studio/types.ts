@@ -150,6 +150,21 @@ export type StudioState = {
 
 export type Rect = { x: number; y: number; w: number; d: number };
 
+/** Minimums a layout generator must respect, usually derived from building rules. */
+export type LayoutLimits = {
+  corridor: number;
+  aisle: number;
+  door: number;
+  exitWidth: number;
+  roomMin: number;
+  roomArea: number;
+  toiletArea: number;
+  accessibleToilet: { w: number; d: number } | null;
+  exits: Array<{ x: number; y: number; width: number }>;
+  core: Rect[];
+  reserve: boolean;
+};
+
 export type Clash = [string, string, string];
 
 export type WalkRoute = {

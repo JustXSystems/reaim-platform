@@ -1,7 +1,7 @@
 import { alloc, aisleOf, circ, densityOf, facilityNum, facilityOn, isCompact, roomWidth, STRATEGY, stratBool, stratNum, seatRange, triggered } from "@/knowledge/rules";
 import { kbNums, kbStr } from "@/knowledge/runtime";
 import { clamp } from "./catalog";
-import type { Brief, OptionId } from "./types";
+import type { Brief, LayoutLimits, OptionId } from "./types";
 
 export type FloorMeasure = {
   W: number;
@@ -129,7 +129,25 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
   return rooms;
 }
 
-export function architectProgram(brief: Brief, floor: FloorMeasure, option: OptionId): ArchitectProgram {
+export function architectProgram(brief: Brief, floor: FloorMeasure, option: OptionId, limits?: LayoutLimits): ArchitectProgram {
+  const program = plannedProgram(brief, floor, option);
+  return limits ? withLimits(program, limits) : program;
+}
+
+/** Raises the planned program to the stricter of its own values and the given limits. */
+function withLimits(program: ArchitectProgram, limits: LayoutLimits): ArchitectProgram {
+  const room = (value: number) => Math.max(value, limits.roomMin);
+  return {
+    ...program,
+    meetings: program.meetings.map((meeting) => ({ ...meeting, min: room(meeting.min), target: room(meeting.target), max: room(meeting.max) })),
+    cabinTarget: room(program.cabinTarget),
+    pantryWidth: room(program.pantryWidth),
+    wc: limits.toiletArea > 0 || program.wc,
+    aisle: Math.max(program.aisle, limits.aisle),
+  };
+}
+
+function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): ArchitectProgram {
   const density = densityOf(option);
   const seats = seatsFor(brief, floor, option, density);
   const name = option === "A" ? "Optimized" : option === "C" ? "Premium" : "Balanced";
@@ -204,8 +222,8 @@ export function architectProgram(brief: Brief, floor: FloorMeasure, option: Opti
   };
 }
 
-export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId) {
-  const program = architectProgram(brief, floor, option);
+export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId, limits?: LayoutLimits) {
+  const program = architectProgram(brief, floor, option, limits);
   const size = `${floor.W.toFixed(2).replace(/\.00$/, "")} × ${floor.D.toFixed(2).replace(/\.00$/, "")} m`;
   const intent = kbStr("design_map", STRATEGY[option], "intent");
   return [
