@@ -93,8 +93,12 @@ function assumeExit(x: number, y: number) {
 const reserving = () => Boolean(limits?.reserve);
 const lane = () => (limits ? limits.corridor + 0.1 : 0);
 
+function facade() {
+  return Math.max(0.7, circ("wall_offset"), limits?.facade ?? 0);
+}
+
 function edge(fallback: number) {
-  return reserving() ? Math.max(fallback, lane()) : fallback;
+  return reserving() ? Math.max(fallback, lane(), facade()) : Math.max(fallback, facade());
 }
 
 function strategyFor(option: OptionId, floor: Floor, variation: number): Strategy {
@@ -197,7 +201,7 @@ function itemBox(kind: FurnitureKind, x: number, y: number, rotation: number) {
 
 function canPlace(entities: Entity[], kind: FurnitureKind, x: number, y: number, rotation: number, W: number, D: number, host?: Entity) {
   const box = itemBox(kind, x, y, rotation);
-  const edge = circ("wall_offset");
+  const edge = Math.max(0.7, circ("wall_offset"), limits?.facade ?? 0);
   if (box.x < edge || box.y < edge || box.x + box.w > W - edge || box.y + box.d > D - edge) return false;
   const strict = reserving();
   if (host && !inside(box, rect(host), strict ? 0.03 : 0.1)) return false;
@@ -796,7 +800,7 @@ function placeBooths(entities: Entity[], brief: Brief, option: OptionId, spots: 
 }
 
 function primaryAisle() {
-  return Math.max(circ("primary_aisle"), plan.aisle, limits?.corridor ?? 0);
+  return Math.max(1.5, circ("primary_aisle"), plan.aisle, limits?.corridor ?? 0);
 }
 
 function seatTarget() {
@@ -896,8 +900,8 @@ function layoutFacing(brief: Brief, option: OptionId, floor: Floor, notes: strin
     placeBand(entities, ordered(cabins), north + gap, east ? W - side / 2 : side / 2, sideSpan, side, false, east ? "w" : "e", option, W, D);
   }
 
-  const x0 = wrap && !east ? side + gap : 0.3;
-  const x1 = W - (wrap && east ? side + gap : 0.3);
+  const x0 = wrap && !east ? side + gap : facade();
+  const x1 = W - (wrap && east ? side + gap : facade());
   const y0 = north + gap;
   const y1 = D - south - gap;
   const want = seatTarget();
@@ -947,9 +951,9 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
   placeBand(entities, amenityRooms(floor.W), 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   packDesks(
     entities,
-    (wrapCabins && !wrapEast ? side : 0) + 0.4,
+    (wrapCabins && !wrapEast ? side : 0) + facade(),
     quiet + circ("room_edge"),
-    floor.W - (wrapCabins && wrapEast ? side : 0) - 0.4,
+    floor.W - (wrapCabins && wrapEast ? side : 0) - facade(),
     floor.D - amenity - meet - circ("room_edge"),
     seatTarget(),
     option,
@@ -1030,9 +1034,9 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
   );
   packDesks(
     entities,
-    east ? 0.4 : side + edge(1.2),
-    0.4,
-    east ? floor.W - side - edge(1.2) : floor.W - 0.4,
+    east ? facade() : side + edge(1.2),
+    facade(),
+    east ? floor.W - side - edge(1.2) : floor.W - facade(),
     floor.D - amenity - (reserving() && !entities.some((entity) => isRoom(entity) && entity.wall !== "open" && entity.y > floor.D - amenity) ? 0.6 : edge(1.2)),
     seatTarget(),
     option,
@@ -1088,7 +1092,7 @@ function layoutSquare(brief: Brief, option: OptionId, floor: Floor, notes: strin
     entities,
     (cabins.length && !east ? side : 0) + 1.2,
     quiet + 1.2,
-    floor.W - (cabins.length && east ? side : 0) - 0.4,
+    floor.W - (cabins.length && east ? side : 0) - facade(),
     floor.D - amenity - meet - 1.2,
     seatTarget(),
     option,
@@ -1133,8 +1137,8 @@ function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: stri
   if (reserving() && !top.length && limits!.toiletArea) amenities.unshift(bandRoom("wc", "Washroom"), ...accessibleRoom());
   placeBand(entities, plan.arrivalBias >= 1.12 && amenities.length === 3 ? [amenities[1], amenities[0], amenities[2]] : amenities, 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   const topUsed = top.length ? room : 0;
-  if (reserving()) packDesks(entities, 0.3, topUsed ? topUsed + lane() : 0.3, floor.W - lane(), floor.D - amenity - lane(), seatTarget(), option, notes, floor.W, floor.D, false);
-  else packDesks(entities, 0.35, topUsed + 1.05, floor.W - 0.35, floor.D - amenity - 1.05, seatTarget(), option, notes, floor.W, floor.D);
+  if (reserving()) packDesks(entities, facade(), topUsed ? topUsed + lane() : facade(), floor.W - Math.max(lane(), facade()), floor.D - amenity - Math.max(lane(), facade()), seatTarget(), option, notes, floor.W, floor.D, false);
+  else packDesks(entities, facade(), topUsed + 1.05, floor.W - facade(), floor.D - amenity - 1.05, seatTarget(), option, notes, floor.W, floor.D);
   if (brief.booth) placeBooths(entities, brief, option, [[floor.W - 1, topUsed + 1.3]], notes, floor.W, floor.D);
   return entities;
 }
@@ -1174,8 +1178,8 @@ function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: strin
   const share = plan.campusShare || (plan.reverseBand ? 0.42 : 0.58);
   const firstShare = Math.max(4, Math.round(want * share));
   const secondShare = want - firstShare;
-  const x0 = (wrapCabins && !east ? side : 0) + 0.4;
-  const x1 = floor.W - (wrapCabins && east ? side : 0) - 0.4;
+  const x0 = (wrapCabins && !east ? side : 0) + facade();
+  const x1 = floor.W - (wrapCabins && east ? side : 0) - facade();
   if (split) {
     const half = (x1 - x0 - midGap) / 2;
     packDesks(entities, x0, quiet + 1.2, x0 + half, floor.D - amenity - meet - 1.2, firstShare, option, notes, floor.W, floor.D);
@@ -1299,8 +1303,8 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
     const w = rotation & 1 ? spec.d : spec.w;
     const d = rotation & 1 ? spec.w : spec.d;
     const front = kind === "plant" ? 0 : clearanceOf(kind).front * enforce;
-    for (const y of scanValues(0.2, floor.D - d - 0.2, 0.2)) {
-      for (const x of scanValues(0.2, floor.W - w - 0.2, 0.2)) {
+    for (const y of scanValues(facade(), floor.D - d - facade(), 0.2)) {
+      for (const x of scanValues(facade(), floor.W - w - facade(), 0.2)) {
         const box = { x, y, w, d };
         if (!boxFree(blocked, nx, ny, cell, box)) continue;
         const facing = front > 0.1 ? [rotation, (rotation + 2) & 3].find((r) => boxFree(blocked, nx, ny, cell, frontZone(box, kind, r, front))) : rotation;
@@ -1346,7 +1350,7 @@ function reconcileNotes(notes: string[], entities: Entity[]) {
   const rooms = entities.filter(isRoom);
   const meetings = rooms.filter((room) => room.k === "meeting" || room.k === "board").length;
   const cabins = rooms.filter((room) => room.k === "cabin").length;
-  const keptAisle = notes.some((note) => note.includes("two neighbourhoods")) ? primaryAisle() : plan.aisle;
+  const keptAisle = Math.max(1.5, primaryAisle());
   const filled = seats >= program.seats;
   const next = notes
     .filter((note) => !(filled && (note.includes("workstations fit") || note.includes("workstations did not fit"))))

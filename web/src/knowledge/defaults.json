@@ -5371,7 +5371,7 @@
        "type": "number",
        "value": 1.2,
        "unit": "m",
-       "min": 0.9,
+       "min": 1.2,
        "max": 3,
        "step": 0.05,
        "rationale": "Minimum comfortable aisle between workstation rows."
@@ -5382,7 +5382,7 @@
        "type": "number",
        "value": 1.45,
        "unit": "m",
-       "min": 0.9,
+       "min": 1.2,
        "max": 3,
        "step": 0.05,
        "rationale": "Two-way aisle between workstation rows."
@@ -5393,7 +5393,7 @@
        "type": "number",
        "value": 1.7,
        "unit": "m",
-       "min": 0.9,
+       "min": 1.2,
        "max": 3,
        "step": 0.05,
        "rationale": "Generous aisle between workstation rows."
@@ -5404,7 +5404,7 @@
        "type": "number",
        "value": 1.5,
        "unit": "m",
-       "min": 1,
+       "min": 1.5,
        "max": 4,
        "step": 0.05,
        "rationale": "Narrowest main route from reception into the work floor."
@@ -5457,10 +5457,10 @@
        "key": "wall_offset",
        "label": "Wall offset",
        "type": "number",
-       "value": 0.05,
+       "value": 0.7,
        "unit": "m",
-       "min": 0,
-       "max": 0.5,
+       "min": 0.65,
+       "max": 0.75,
        "step": 0.01,
        "rationale": "Gap kept between furniture and the outer wall."
       },

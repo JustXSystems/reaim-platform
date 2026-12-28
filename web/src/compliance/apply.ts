@@ -1,5 +1,5 @@
 import { clone, isRoom } from "@/studio/catalog";
-import { hit, inside, rect } from "@/studio/geometry";
+import { hit, inside, rect, solidBox } from "@/studio/geometry";
 import { nextEntityId, rememberIds } from "@/studio/ids";
 import { doorLane, exitApproach } from "@/studio/reserve";
 import type { Entity, LayoutDoc, LayoutLimits, Rect } from "@/studio/types";
@@ -26,6 +26,7 @@ const APPLY = new Set([
   "access.door.swing",
   "access.turning.space",
   "access.aisle.width",
+  "access.facade.clearance",
   "access.toilet.size",
   "space.cabin.area",
   "space.cabin.width",
@@ -380,6 +381,31 @@ export function applyGuideline(source: LayoutDoc, context: BuildingContext, topi
 
   if (topic === "egress.corridor.width" || topic === "access.route.width") {
     if (shrinkBand(doc, result.required ?? limits.corridor, limits.core)) changes.push("Opened the escape corridor to the required width.");
+  }
+
+  if (topic === "access.facade.clearance") {
+    const need = Math.max(0.7, result.required ?? 0.65);
+    let moved = 0;
+    const enclosed = rooms().filter((room) => room.wall !== "open").map(rect);
+    for (const entity of doc.ents) {
+      if (isRoom(entity) || enclosed.some((room) => inside(solidBox(entity), room, 0.05))) continue;
+      const box = rect(entity);
+      const left = box.x;
+      const right = doc.W - box.x - box.w;
+      const top = box.y;
+      const bottom = doc.D - box.y - box.d;
+      let dx = 0;
+      let dy = 0;
+      if (left < need) dx += need - left;
+      if (right < need) dx -= need - right;
+      if (top < need) dy += need - top;
+      if (bottom < need) dy -= need - bottom;
+      if (!dx && !dy) continue;
+      entity.x = round2(entity.x + dx);
+      entity.y = round2(entity.y + dy);
+      moved += 1;
+    }
+    if (moved) changes.push(`Moved ${moved} ${moved === 1 ? "item" : "items"} in from the facade.`);
   }
 
   const routes = new Set(["egress.corridor.width", "egress.reachability", "access.route.width", "access.turning.space", "access.aisle.width"]);

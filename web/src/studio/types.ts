@@ -158,6 +158,7 @@ export type Rect = { x: number; y: number; w: number; d: number };
 export type LayoutLimits = {
   corridor: number;
   aisle: number;
+  facade: number;
   door: number;
   exitWidth: number;
   exitCount: number;

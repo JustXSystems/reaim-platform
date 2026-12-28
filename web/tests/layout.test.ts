@@ -264,12 +264,21 @@ describe("layout engine across floor sizes", () => {
     const meetings = rooms.filter((room) => room.k === "meeting" || room.k === "board");
     const y0 = quiet.length ? Math.max(...quiet.map((room) => room.y + room.d / 2)) + 0.2 : 0.4;
     const y1 = meetings.length ? Math.min(...meetings.map((room) => room.y - room.d / 2)) - 0.2 : reception.y - reception.d / 2 - 0.2;
-    const spine = { x: W / 2 - 0.7, y: y0, w: 1.4, d: Math.max(1, y1 - y0) };
+    const spine = { x: W / 2 - 0.75, y: y0, w: 1.5, d: Math.max(1, y1 - y0) };
     for (const entity of doc.ents) {
       if (isRoom(entity) || entity.k === "plant") continue;
       if (hit(rect(entity), spine, 0.05)) fail(label, "furniture blocked the primary aisle", entity.k);
     }
     if (!doc.notes.some((note) => note.includes("primary aisle"))) fail(label, "circulation note missing");
+    for (const option of OPTIONS) {
+      const layout = generateOptions(brief(W, D), 0)[option];
+      for (const entity of layout.ents) {
+        if (isRoom(entity)) continue;
+        const box = rect(entity);
+        const gap = Math.min(box.x, box.y, layout.W - box.x - box.w, layout.D - box.y - box.d);
+        if (gap + 1e-6 < 0.65) fail(`${label} option ${option}`, "furniture sat inside the facade strip", `${entity.k} ${gap.toFixed(2)} m`);
+      }
+    }
   });
 
   test("Optimized, Balanced, and Premium read as different workplace concepts", () => {

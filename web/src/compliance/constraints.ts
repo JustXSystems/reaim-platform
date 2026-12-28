@@ -39,7 +39,8 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
 
   return {
     corridor: round2(Math.max(corridor, limit("access.route.width", 0))),
-    aisle: round2(Math.max(0.9, limit("access.aisle.width", 0.9))),
+    aisle: round2(Math.max(1.2, limit("access.aisle.width", 1.2))),
+    facade: round2(Math.max(0.7, limit("access.facade.clearance", 0.7))),
     door: round2(Math.max(DEFAULT_DOOR_WIDTH, limit("access.door.width", DEFAULT_DOOR_WIDTH))),
     exitWidth,
     exitCount,

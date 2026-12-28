@@ -208,6 +208,34 @@ describe("egress checks", () => {
     assert.equal(check(floor(20, 12, [room("e1", 5, 2, 4, 4, "s")]))("egress.reachability").status, "pass");
   });
 
+  test("a workstation approach narrower than 1.2 m fails", () => {
+    const exits: ExitPoint[] = [
+      { id: "x1", x: 4, y: 0, width: 1.2, kind: "door", swing: "out" },
+      { id: "x2", x: 16, y: 0, width: 1.2, kind: "door", swing: "out" },
+    ];
+    const tight = floor(20, 12, [
+      room("e1", 4.8, 6.3, 9.6, 8.2, "s"),
+      room("e2", 15.25, 6.3, 9.5, 8.2, "s"),
+      { id: "d1", k: "desk", x: 10.05, y: 11.15, r: 0 },
+    ]);
+    assert.equal(check(tight, { exits })("access.aisle.width").status, "fail");
+    const wide = floor(20, 12, [
+      room("e1", 4.55, 6.3, 9.1, 8.2, "s"),
+      room("e2", 15.45, 6.3, 9.1, 8.2, "s"),
+      { id: "d1", k: "desk", x: 10, y: 11.15, r: 0 },
+    ]);
+    assert.equal(check(wide, { exits })("access.aisle.width").status, "pass");
+    const open = floor(20, 12, [{ id: "d1", k: "desk", x: 8, y: 6, r: 0 }]);
+    assert.equal(check(open)("access.aisle.width").status, "pass");
+  });
+
+  test("furniture closer than 0.65 m to the facade fails", () => {
+    const tight = floor(20, 12, [{ id: "d1", k: "desk", x: 0.4, y: 6, r: 0 }]);
+    assert.equal(check(tight)("access.facade.clearance").status, "fail");
+    const clear = floor(20, 12, [{ id: "d1", k: "desk", x: 4, y: 6, r: 0 }]);
+    assert.equal(check(clear)("access.facade.clearance").status, "pass");
+  });
+
   test("600 people with 2 tenant staircases fail and 300 people pass", () => {
     const crowded = evaluateCompliance(floor(40, 20), context({ exits: exits(40, 20), staircases: 2, headcount: 600, sharedToilets: true }));
     const stair = crowded.results.find((result) => result.topic === "egress.stair.capacity")!;
@@ -257,6 +285,8 @@ describe("compliance constraints", () => {
   test("constraints come from the resolved rules", () => {
     const limits = constraintsFor(30, 18, 40, context());
     assert.equal(limits.corridor, 1.5);
+    assert.equal(limits.aisle, 1.2);
+    assert.equal(limits.facade, 0.7);
     assert.equal(limits.exitWidth, 1.2);
     assert.equal(limits.deadEnd, 15);
     assert.equal(limits.pantryArea, 5);

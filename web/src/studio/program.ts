@@ -222,7 +222,7 @@ function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): Ar
     store: !compact && triggered("storeroom", seats, floor.area),
     it: !compact && triggered("it", seats, floor.area),
     training,
-    aisle: aisleOf(option),
+    aisle: Math.max(1.2, aisleOf(option)),
     benches: (stratBool(option, "benches") || band === "dense") && (band === "dense" || floor.area >= stratNum(option, "benches_from")),
   };
 }
@@ -238,6 +238,6 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
     compactFloor(floor)
       ? "Zoning: compact arrival at the entry, open collaboration in the remaining plate, and enclosed rooms only where the depth can hold them."
       : "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",
-    `Circulation: a ${Math.max(program.aisle, floor.W >= circ("primary_from_width") ? circ("primary_aisle") : program.aisle).toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
+    `Circulation: a ${Math.max(1.5, program.aisle, floor.W >= circ("primary_from_width") ? circ("primary_aisle") : program.aisle).toFixed(1)} m primary aisle runs from reception into the team neighbourhoods.`,
   ];
 }

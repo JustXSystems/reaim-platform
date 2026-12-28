@@ -147,6 +147,31 @@ export function repairLayout(source: LayoutDoc, report: ComplianceReport, contex
   }
   if (doors) changes.push(`Widened ${doors} room doors to ${limits.door.toFixed(2)} m.`);
 
+  if (failed.has("access.facade.clearance")) {
+    const need = Math.max(0.7, limits.facade);
+    let moved = 0;
+    const enclosedRooms = rooms().map(rect);
+    for (const entity of doc.ents) {
+      if (!movable(entity) || enclosedRooms.some((room) => inside(solidBox(entity), room, 0.05))) continue;
+      const box = rect(entity);
+      const left = box.x;
+      const right = doc.W - box.x - box.w;
+      const top = box.y;
+      const bottom = doc.D - box.y - box.d;
+      let dx = 0;
+      let dy = 0;
+      if (left < need) dx += need - left;
+      if (right < need) dx -= need - right;
+      if (top < need) dy += need - top;
+      if (bottom < need) dy -= need - bottom;
+      if (!dx && !dy) continue;
+      entity.x = Math.round((entity.x + dx) * 100) / 100;
+      entity.y = Math.round((entity.y + dy) * 100) / 100;
+      moved += 1;
+    }
+    if (moved) changes.push(`Moved ${moved} ${moved === 1 ? "item" : "items"} in from the facade.`);
+  }
+
   let turned = 0;
   if (!keepDoors) for (const room of rooms()) if (turnDoor(doc, room, 1)) turned += 1;
   if (turned) changes.push(`Turned ${turned} room doors toward the open floor.`);

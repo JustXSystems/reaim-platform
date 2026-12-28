@@ -369,7 +369,7 @@
         {
           "topic": "access.aisle.width",
           "title": "Clear passage to workstations",
-          "summary": "Passages between workstations keep a minimum clear width.",
+          "summary": "Secondary passages into workstation areas keep at least 1.2 m clear width.",
           "category": "access",
           "severity": "mandatory",
           "source": {
@@ -379,10 +379,28 @@
           "measure": "access.aisleWidth",
           "limit": {
             "op": ">=",
-            "value": 0.75,
+            "value": 1.2,
             "unit": "m"
           },
           "suggestion": "Widen the aisle leading to these workstations."
+        },
+        {
+          "topic": "access.facade.clearance",
+          "title": "Facade passage",
+          "summary": "A clear strip of 650 to 750 mm is kept along the facade.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 3",
+            "clause": "12.12"
+          },
+          "measure": "access.facadeClearance",
+          "limit": {
+            "op": ">=",
+            "value": 0.65,
+            "unit": "m"
+          },
+          "suggestion": "Move furniture at least 0.70 m in from the facade."
         },
         {
           "topic": "access.toilet.size",

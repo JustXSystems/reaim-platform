@@ -1,4 +1,5 @@
-import { rect, solidBox } from "@/studio/geometry";
+import { isRoom } from "@/studio/catalog";
+import { inside, rect, solidBox } from "@/studio/geometry";
 import type { Highlight } from "../types";
 import { cellAt, centre, INF, label, metres, polyline, trace, type Facts, type Room } from "../facts";
 import { doorTargets, routeWidths } from "./egress";
@@ -105,6 +106,24 @@ const turning: Measure = (facts, _rule, required) => {
 };
 
 /** The widest clear approach to each workstation. */
+const facadeClearance: Measure = (facts, _rule, required) => {
+  const enclosed = facts.rooms.filter((room) => room.wall !== "open").map(rect);
+  const items = facts.doc.ents.filter((entity) => !isRoom(entity) && !enclosed.some((room) => inside(solidBox(entity), room, 0.05)));
+  if (!items.length) return none("This layout has no open-floor furniture along the facade.");
+  const gapOf = (entity: (typeof items)[number]) => {
+    const box = rect(entity);
+    return Math.min(box.x, box.y, facts.doc.W - box.x - box.w, facts.doc.D - box.y - box.d);
+  };
+  const tight = items.filter((entity) => gapOf(entity) < required - 1e-6);
+  const worst = Math.min(...items.map(gapOf));
+  return {
+    value: round2(tight.length ? worst : Math.max(worst, required)),
+    entityIds: tight.map((entity) => entity.id),
+    geometry: tight.map((entity) => ({ kind: "rect", rect: rect(entity) })),
+    message: tight.length ? `${tight.length} ${tight.length === 1 ? "item sits" : "items sit"} closer than ${required} m to the facade.` : undefined,
+  };
+};
+
 const aisleWidth: Measure = (facts, _rule, required) => {
   const { grid, toExit } = facts;
   const desks = facts.doc.ents.filter((entity) => entity.k === "desk" || entity.k === "bench");
@@ -231,6 +250,7 @@ export const interiorMeasures: Record<string, Measure> = {
   "access.doorSwing": doorSwing,
   "access.turning": turning,
   "access.aisleWidth": aisleWidth,
+  "access.facadeClearance": facadeClearance,
   "access.toiletSize": toiletSize,
   "sanitation.closets": closets,
   "sanitation.fixtures": fixtures,

@@ -153,10 +153,13 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
   const furniture = next.filter((entity) => !isRoom(entity));
   const occupied = furniture.map((entity) => rect(entity));
   const placed: Entity[] = [];
+  const facade = Math.max(0.7, circ("wall_offset"));
+  const enclosed = rooms.filter((room) => room.wall !== "open");
 
   const tryPlace = (kind: FurnitureKind, x: number, y: number, rotation: number, room: Room) => {
     const box = itemBox(kind, x, y, rotation);
     if (!inside(box, padded(rect(room), circ("imported_room_offset")), 0.02)) return false;
+    if (!enclosed.some((item) => inside(box, rect(item), 0.05)) && (box.x < facade || box.y < facade || box.x + box.w > W - facade || box.y + box.d > D - facade)) return false;
     if (occupied.some((other) => hit(box, other, 0.08))) return false;
     if (room.wall !== "open") {
       const door = doorAt(room);
@@ -267,10 +270,10 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
       tryPlace("store", room.x, room.y, 0, room);
       if (room.w >= 3.2) tryPlace("filing", room.x + 0.8, room.y, 0, room);
     } else if (room.name?.startsWith("Open workspace")) {
-      const left = rect(room).x + 1.1;
-      const right = rect(room).x + room.w - 1.1;
-      const top = rect(room).y + 1.2;
-      const bottom = rect(room).y + room.d - 1.2;
+      const left = Math.max(rect(room).x + 1.1, facade + FURNITURE.desk.w / 2);
+      const right = Math.min(rect(room).x + room.w - 1.1, W - facade - FURNITURE.desk.w / 2);
+      const top = Math.max(rect(room).y + 1.2, facade + FURNITURE.desk.d / 2);
+      const bottom = Math.min(rect(room).y + room.d - 1.2, D - facade - FURNITURE.desk.d / 2);
       const row = deskRow;
       const pitch = deskPitch;
       const ys = [];
@@ -328,8 +331,10 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
     const alongX = scheme.campusSplit === "cross" ? D >= W : W >= D;
     const ys = [];
     const xs = [];
-    for (let y = 1.3 + (scheme.mirror ? 0.16 : 0); y <= D - 1.3; y += alongX ? row : pitch) ys.push(y);
-    for (let x = 1.2 + (scheme.spineEast ? 0.14 : 0); x <= W - 1.2; x += alongX ? pitch : row) xs.push(x);
+    const halfY = (alongX ? FURNITURE.desk.d : FURNITURE.desk.w) / 2;
+    const halfX = (alongX ? FURNITURE.desk.w : FURNITURE.desk.d) / 2;
+    for (let y = facade + halfY + (scheme.mirror ? 0.16 : 0); y <= D - facade - halfY; y += alongX ? row : pitch) ys.push(y);
+    for (let x = facade + halfX + (scheme.spineEast ? 0.14 : 0); x <= W - facade - halfX; x += alongX ? pitch : row) xs.push(x);
     if (flip) {
       ys.reverse();
       xs.reverse();
@@ -337,8 +342,8 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
     if (benches) {
       const benchY = [];
       const benchX = [];
-      for (let y = 2.2; y <= D - 2.2; y += 3.3 + benchD) benchY.push(y);
-      for (let x = 3.2; x <= W - 3.2; x += 6.0 + benchW) benchX.push(x);
+      for (let y = Math.max(2.2, facade + FURNITURE.bench.d / 2); y <= D - Math.max(2.2, facade + FURNITURE.bench.d / 2); y += 3.3 + benchD) benchY.push(y);
+      for (let x = Math.max(3.2, facade + FURNITURE.bench.w / 2); x <= W - Math.max(3.2, facade + FURNITURE.bench.w / 2); x += 6.0 + benchW) benchX.push(x);
       if (flip) {
         benchY.reverse();
         benchX.reverse();
