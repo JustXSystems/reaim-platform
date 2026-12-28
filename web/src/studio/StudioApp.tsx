@@ -23,6 +23,7 @@ import {
   LIGHTS,
   LIMITS,
   OPTIONS,
+  SQFT_PER_M2,
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
@@ -1020,7 +1021,7 @@ export function StudioApp({
                 </p>
                 {(
                   [
-                    ["Workstations", `${planned.program.seats} at ${planned.program.density} m²`],
+                    ["Workstations", `${planned.program.seats} at ${Math.round(planned.program.density * SQFT_PER_M2)} sq ft`],
                     ["Meeting rooms", planned.program.meetings.length],
                     ["Cabins", planned.program.cabins],
                     ["Focus rooms", planned.program.focus],

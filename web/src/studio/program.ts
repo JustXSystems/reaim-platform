@@ -1,4 +1,4 @@
-import { alloc, aisleOf, circ, densityOf, facilityNum, facilityOn, isCompact, roomWidth, STRATEGY, stratBool, stratNum, seatRange, triggered } from "@/knowledge/rules";
+import { alloc, aisleOf, circ, clientDensityM2, densityBand, densitySqftOf, facilityNum, facilityOn, isCompact, roomWidth, STRATEGY, stratBool, stratNum, seatRange, triggered } from "@/knowledge/rules";
 import { kbNums, kbStr } from "@/knowledge/runtime";
 import { clamp } from "./catalog";
 import type { Brief, LayoutLimits, OptionId } from "./types";
@@ -48,16 +48,11 @@ function compactFloor(floor: FloorMeasure) {
   return isCompact(floor.W, floor.D);
 }
 
-function seatsFor(brief: Brief, floor: FloorMeasure, option: OptionId, density: number) {
+function seatsFor(brief: Brief, floor: FloorMeasure, _option: OptionId, density: number) {
   const [min, max] = seatRange();
   const capacity = Math.max(min, Math.floor(floor.area / density));
   const briefSeats = Math.max(min, Math.round(brief.ws));
-  if (compactFloor(floor)) {
-    if (option === "A") return Math.min(max, capacity);
-    if (option === "C") return Math.min(max, Math.max(min, Math.min(briefSeats, Math.round(capacity * 0.82), capacity)));
-    return Math.min(max, Math.max(min, Math.min(Math.max(briefSeats, Math.round(capacity * 0.72)), capacity)));
-  }
-  return Math.min(max, Math.max(min, capacity));
+  return Math.min(max, Math.max(min, Math.min(briefSeats, capacity)));
 }
 
 function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: number): MeetingSpec[] {
@@ -91,7 +86,9 @@ function meetingMix(brief: Brief, floor: FloorMeasure, option: OptionId, seats: 
   const fromArea = facilityNum("meeting", "min_area");
   const fromSeats = facilityNum("meeting", "min_seats");
   const floorMin = (fromArea > 0 && floor.area >= fromArea) || (fromSeats > 0 && seats >= fromSeats) ? 1 : 0;
-  const needed = meetingOn ? Math.min(cap, Math.max(briefMeet, Math.ceil(seats / ratio), floorMin, facilityNum("meeting", "min_count"))) : 0;
+  const band = densityBand(brief.density || densitySqftOf("B"));
+  const ratioAdj = band === "dense" ? ratio * 1.35 : band === "spacious" ? ratio * 0.8 : ratio;
+  const needed = meetingOn ? Math.min(cap, Math.max(band === "dense" ? 1 : briefMeet, Math.ceil(seats / ratioAdj), floorMin, facilityNum("meeting", "min_count"))) : 0;
   const wantBoard = boardOn && (stratBool(option, "board_always") || triggered("board", seats, floor.area));
   if (wantBoard) {
     const premium = option === "C";
@@ -148,8 +145,9 @@ function withLimits(program: ArchitectProgram, limits: LayoutLimits): ArchitectP
 }
 
 function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): ArchitectProgram {
-  const density = densityOf(option);
+  const density = clientDensityM2(brief.density || densitySqftOf(option), option);
   const seats = seatsFor(brief, floor, option, density);
+  const band = densityBand(brief.density || densitySqftOf("B"));
   const name = option === "A" ? "Optimized" : option === "C" ? "Premium" : "Balanced";
   const compact = compactFloor(floor);
   const key = STRATEGY[option];
@@ -171,7 +169,7 @@ function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): Ar
               : briefCab,
         );
   const focusPer = facilityNum("focus", "seats_per_unit") || 16;
-  const focus = !facilityOn("focus")
+  const plannedFocus = !facilityOn("focus")
     ? 0
     : compact
       ? premium && floor.W >= 12 && floor.D >= 9.2
@@ -187,6 +185,13 @@ function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): Ar
               facilityNum("focus", "max_count"),
               Math.max(triggered("focus", seats, floor.area) ? Math.max(1, facilityNum("focus", "min_count")) : 0, Math.ceil(seats / focusPer)),
             );
+  const focus = compact
+    ? plannedFocus
+    : band === "dense"
+      ? Math.min(plannedFocus, option === "C" ? 1 : 0)
+      : band === "spacious"
+        ? Math.min(facilityNum("focus", "max_count"), plannedFocus + 1)
+        : plannedFocus;
   const boothMax = facilityNum("booth", "max_count");
   const loungeMin = option === "A" ? roomWidth("lounge").min : round2(roomWidth("lounge").min + 0.6);
   const training = !compact && facilityOn("training") && stratBool(option, "training") && (triggered("training", seats, floor.area) || (premium && floor.area >= priv("training_premium_from")));
@@ -212,13 +217,13 @@ function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): Ar
         Math.max(amenity(premium ? "reception_premium_min" : "reception_min"), floor.W * amenity(premium ? "reception_premium_share" : "reception_share")),
       ),
     ),
-    loungeWidth: round2(Math.min(amenity(premium ? "lounge_premium_max" : "lounge_max"), Math.max(loungeMin, floor.W * amenity(`lounge_${key}_share`)))),
+    loungeWidth: round2(Math.min(amenity(premium ? "lounge_premium_max" : "lounge_max"), Math.max(loungeMin, floor.W * amenity(`lounge_${key}_share`) * (band === "dense" ? 0.82 : band === "spacious" ? 1.18 : 1)))),
     wc: !compact && triggered("wc", seats, floor.area),
     store: !compact && triggered("storeroom", seats, floor.area),
     it: !compact && triggered("it", seats, floor.area),
     training,
     aisle: aisleOf(option),
-    benches: stratBool(option, "benches") && floor.area >= stratNum(option, "benches_from"),
+    benches: (stratBool(option, "benches") || band === "dense") && (band === "dense" || floor.area >= stratNum(option, "benches_from")),
   };
 }
 
@@ -229,7 +234,7 @@ export function conceptNotes(brief: Brief, floor: FloorMeasure, option: OptionId
   return [
     `${program.name} concept for a ${size} floor.`,
     intent,
-    `Program: ${program.seats} seats at ${program.density} m² per person, ${program.meetings.length} meeting rooms, ${program.cabins} cabins, ${program.focus} focus rooms.`,
+    `Program: ${program.seats} seats at ${program.density} m² per person (${Math.round(program.density * 10.76391041671)} sq ft), ${program.meetings.length} meeting rooms, ${program.cabins} cabins, ${program.focus} focus rooms.`,
     compactFloor(floor)
       ? "Zoning: compact arrival at the entry, open collaboration in the remaining plate, and enclosed rooms only where the depth can hold them."
       : "Zoning: reception and visitor meetings at arrival, pantry and lounge as the social hub, open work in the middle, quiet rooms deeper in the floor.",

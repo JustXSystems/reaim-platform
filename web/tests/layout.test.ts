@@ -107,26 +107,6 @@ function assertLayout(floor: string, option: OptionId, doc: LayoutDoc, expectedW
   assertFurnitureFits(floor, doc);
 }
 
-function occupancy(doc: LayoutDoc) {
-  const cell = 0.1;
-  const nx = Math.ceil(doc.W / cell);
-  const ny = Math.ceil(doc.D / cell);
-  const used = new Uint8Array(nx * ny);
-  for (const entity of doc.ents) {
-    const box = rect(entity);
-    const x0 = Math.max(0, Math.floor(box.x / cell));
-    const y0 = Math.max(0, Math.floor(box.y / cell));
-    const x1 = Math.min(nx, Math.ceil((box.x + box.w) / cell));
-    const y1 = Math.min(ny, Math.ceil((box.y + box.d) / cell));
-    for (let y = y0; y < y1; y += 1) {
-      for (let x = x0; x < x1; x += 1) used[y * nx + x] = 1;
-    }
-  }
-  let filled = 0;
-  for (const value of used) filled += value;
-  return (filled / (nx * ny)) * 100;
-}
-
 function seatCount(doc: LayoutDoc) {
   return doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" ? 1 : entity.k === "bench" ? 4 : 0), 0);
 }
@@ -241,19 +221,35 @@ describe("layout engine across floor sizes", () => {
     }
   });
 
-  test("48 × 32 m large floors fill from measured area instead of stopping at the brief seat count", () => {
+  test("48 × 32 m large floors honor headcount and keep option density order", () => {
     const W = 48;
     const D = 32;
     const label = `${W} × ${D} m large`;
-    const options = generateOptions(brief(W, D, 40), 1);
+    const options = generateOptions({ ...brief(W, D, 120), density: 90 }, 1);
     for (const option of OPTIONS) assertLayout(`${label} option ${option}`, option, options[option], W, D);
-    if (seatCount(options.A) < 80) fail(label, "Optimized seat count ignored the large floor", `${seatCount(options.A)} seats`);
-    if (occupancy(options.A) < 52) fail(label, "Optimized leftover floor stayed sparse", `${occupancy(options.A).toFixed(1)}% occupied`);
-    if (occupancy(options.B) < 48) fail(label, "Balanced leftover floor stayed sparse", `${occupancy(options.B).toFixed(1)}% occupied`);
-    if (occupancy(options.C) < 46) fail(label, "Premium leftover floor stayed sparse", `${occupancy(options.C).toFixed(1)}% occupied`);
-    if (seatCount(options.C) >= seatCount(options.A)) fail(label, "Premium should keep fewer seats than Optimized");
-    if (seatCount(options.C) < 70) fail(label, "Premium froze near the brief instead of the measured 18 m² density", `${seatCount(options.C)} seats`);
-    if (seatCount(options.B) <= seatCount(options.C)) fail(label, "Balanced should keep more seats than Premium on a large floor");
+    if (seatCount(options.A) > 120) fail(label, "Optimized exceeded the requested headcount", `${seatCount(options.A)} seats`);
+    if (seatCount(options.A) < 80) fail(label, "Optimized did not approach the requested headcount", `${seatCount(options.A)} seats`);
+    const programs = OPTIONS.map((option) => architectProgram({ ...brief(W, D, 120), density: 90 }, { W, D, area: W * D }, option));
+    if (!(programs[0].density < programs[1].density && programs[1].density < programs[2].density)) fail(label, "option density did not follow Optimized, Balanced, Premium");
+    if (seatCount(options.A) < seatCount(options.C)) fail(label, "Premium placed more seats than Optimized");
+  });
+
+  test("dense and spacious client densities change the workplace program", () => {
+    const floor = { W: 32, D: 16, area: 512 };
+    const denseBrief = { ...brief(32, 16, 80), density: 40 };
+    const spaciousBrief = { ...brief(32, 16, 80), density: 100 };
+    const dense = architectProgram(denseBrief, floor, "B");
+    const spacious = architectProgram(spaciousBrief, floor, "B");
+    if (!(dense.seats > spacious.seats)) fail("32 × 16 m program", "dense density did not plan more seats", `${dense.seats} vs ${spacious.seats}`);
+    if (dense.seats > 80) fail("32 × 16 m program", "dense seats exceeded the requested headcount", `${dense.seats} seats`);
+    if (spacious.seats > 80) fail("32 × 16 m program", "spacious seats exceeded the requested headcount", `${spacious.seats} seats`);
+    if (spacious.seats > Math.floor(floor.area / spacious.density)) {
+      fail("32 × 16 m program", "spacious seats exceeded floor capacity", `${spacious.seats} seats`);
+    }
+    if (dense.meetings.length + dense.focus > spacious.meetings.length + spacious.focus) {
+      fail("32 × 16 m program", "dense density planned more shared rooms than the spacious client");
+    }
+    if (dense.loungeWidth > spacious.loungeWidth) fail("32 × 16 m program", "dense lounge was larger than the spacious lounge");
   });
 
   test("open floors keep a primary aisle from reception into the work neighbourhoods", () => {

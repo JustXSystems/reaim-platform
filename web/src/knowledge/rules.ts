@@ -30,6 +30,19 @@ export function densityM2(sqft: number) {
   return Math.max(0.5, sqft / SQFT_PER_M2);
 }
 
+export type DensityBand = "dense" | "standard" | "spacious";
+
+export function densityBand(sqft: number): DensityBand {
+  if (sqft <= 55) return "dense";
+  if (sqft >= 85) return "spacious";
+  return "standard";
+}
+
+export function clientDensityM2(sqft: number, option: OptionId) {
+  const factor = option === "A" ? 0.92 : option === "C" ? 1.12 : 1;
+  return Math.round(densityM2(sqft) * factor * 100) / 100;
+}
+
 export function carpetSqft(W: number, D: number) {
   return Math.max(0, Math.round(W * D * SQFT_PER_M2));
 }

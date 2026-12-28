@@ -570,9 +570,13 @@ function fillBandProgram(rooms: BandRoom[], span: number): BandRoom[] {
   return next;
 }
 
+function amenityCap(W: number) {
+  return Math.max(12, round2(W * 0.42));
+}
+
 function amenityRooms(W: number): BandRoom[] {
-  const reception = round2(Math.min(12, program.receptionWidth * plan.arrivalBias));
-  const lounge = round2(Math.min(12, program.loungeWidth * plan.arrivalBias));
+  const reception = round2(Math.min(amenityCap(W), program.receptionWidth * plan.arrivalBias));
+  const lounge = round2(Math.min(amenityCap(W), program.loungeWidth * plan.arrivalBias));
   const rooms: BandRoom[] = [bandRoom("reception", "Reception", reception)];
   if (W >= alloc("amenities", "lounge_from_width")) rooms.push(bandRoom("lounge", "Lounge", lounge));
   rooms.push(bandRoom("pantry", "Pantry", Math.max(program.pantryWidth, limits?.pantryWidth ?? 0)));
@@ -736,7 +740,7 @@ function packDesks(
   const spread = plan.option === "A" ? 0 : circ(plan.option === "C" ? "row_spread_premium" : "row_spread_balanced");
   const rowPitch = rows > 1 ? Math.min((depth - pair - 0.4) / (rows - 1), pair + aisle + spread) : 0;
   const used = pair + (rows - 1) * rowPitch;
-  const startSpan = (alongX ? x0 : y0) + (span - widthOf(cols)) / 2 + (plan.reverseBand ? -0.28 : 0.28) + (plan.spineEast ? 0.16 : -0.16);
+  const startSpan = (alongX ? x0 : y0) + (span - widthOf(cols)) / 2 + (plan.reverseBand ? -0.28 : 0.28) + (plan.spineEast ? 0.16 : -0.16) + (plan.cluster - 4) * 0.03 + (plan.arrivalBias - 1) * 0.18;
   const startDepth = (alongX ? y0 : x0) + (depth - used) / 2 + half;
   let left = want;
   let placed = 0;
