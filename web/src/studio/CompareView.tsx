@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { defaultContext } from "@/compliance/context";
+import { defaultContext, withPlanningHeadcount } from "@/compliance/context";
 import { evaluateCompliance, formatValue } from "@/compliance/evaluate";
 import { checkedCount, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
 import type { ComplianceReport } from "@/compliance/types";
@@ -31,9 +31,9 @@ export function CompareView({
 }) {
   const look: Look = state.look;
   const reports = useMemo(() => {
-    const building = state.building ?? defaultContext();
+    const building = withPlanningHeadcount(state.building ?? defaultContext(), state.brief.ws);
     return Object.fromEntries((["A", "B", "C"] as OptionId[]).map((option) => [option, evaluateCompliance(state.opt[option], building)])) as Record<OptionId, ComplianceReport>;
-  }, [state.opt, state.building]);
+  }, [state.opt, state.building, state.brief.ws]);
   const topics = reports.B.results.filter((result) => (["A", "B", "C"] as OptionId[]).some((option) => {
     const status = reports[option].results.find((item) => item.topic === result.topic)?.status;
     return status === "pass" || status === "fail" || status === "warning";

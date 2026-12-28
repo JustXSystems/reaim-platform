@@ -46,7 +46,7 @@ import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
 import { CompliancePanel } from "@/compliance/CompliancePanel";
 import { constraintsFor } from "@/compliance/constraints";
-import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/compliance/context";
+import { defaultContext, effectiveExits, nextExitId, placeExit, withPlanningHeadcount } from "@/compliance/context";
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixEachGuideline, repairCompliant } from "@/compliance/generate";
@@ -151,7 +151,7 @@ export function StudioApp({
   const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
-  const building = useMemo(() => state.building ?? defaultContext(project?.city), [state.building, project?.city]);
+  const building = useMemo(() => withPlanningHeadcount(state.building ?? defaultContext(project?.city), state.brief.ws), [state.building, project?.city, state.brief.ws]);
   const checkedDoc = useDeferredValue(doc);
   const compliance = useMemo(() => evaluateCompliance(checkedDoc, building), [checkedDoc, building]);
   const exits = useMemo(() => effectiveExits(building, checkedDoc), [building, checkedDoc]);

@@ -13,6 +13,7 @@ export const INPUT_LABELS: Record<InputKey, string> = {
   sprinklered: "sprinkler status",
   ceilingHeight: "ceiling height",
   exits: "exit positions",
+  staircases: "tenant staircase count",
 };
 
 export function scopeFor(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10): Scope {
@@ -62,7 +63,7 @@ function evaluateRule(rule: ResolvedRule, facts: Facts, scope: Scope): RuleResul
     ...base,
     status,
     ...(result.value !== undefined ? { measured: result.value } : {}),
-    ...(rule.limit ? { required, op: rule.limit.op, unit: rule.limit.unit } : {}),
+    ...(rule.limit ? { required, op: rule.limit.op, unit: rule.limit.unit } : result.required !== undefined ? { required: result.required, op: "<=", unit: "occupants" } : {}),
     entityIds: result.entityIds ?? [],
     geometry: result.geometry ?? [],
     missingInputs: result.missingInputs ?? [],

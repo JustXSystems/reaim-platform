@@ -182,6 +182,22 @@
           "suggestion": "Move the blocking furniture or turn the room door toward the open floor."
         },
         {
+          "topic": "egress.stair.capacity",
+          "title": "Tenant staircases",
+          "summary": "Each tenant staircase serves about 150 persons. A partial-floor lease may have access to only some of the building stairs.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 4",
+            "clause": "4.4.2.3"
+          },
+          "measure": "egress.stairCapacity",
+          "params": {
+            "perStair": 150
+          },
+          "suggestion": "Reduce the headcount to the staircase capacity, or provide more tenant staircases."
+        },
+        {
           "topic": "fire.compartment.area",
           "title": "Fire compartmentation",
           "summary": "Large floors are divided into fire compartments, with at least two on floors of 750 m² or more.",

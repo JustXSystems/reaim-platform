@@ -14,6 +14,8 @@ export const OCCUPANCIES: Record<Occupancy, string> = {
 
 export const DEFAULT_DOOR_WIDTH = 0.9;
 export const DEFAULT_EXIT_WIDTH = 1.2;
+export const PERSONS_PER_STAIR = 150;
+const STAIR_NAME = /stair/i;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -86,7 +88,26 @@ export function sanitizeContext(value: unknown, city?: string): BuildingContext 
   if (floor !== undefined) context.floorLevel = Math.round(floor);
   if (ceiling !== undefined) context.ceilingHeight = ceiling;
   if (typeof input.sprinklered === "boolean") context.sprinklered = input.sprinklered;
+  const staircases = optional(input.staircases, 0, 40);
+  if (staircases !== undefined) context.staircases = Math.round(staircases);
+  const headcount = optional(input.headcount, 0, 800);
+  if (headcount !== undefined) context.headcount = Math.round(headcount);
   return context;
+}
+
+export function withPlanningHeadcount(context: BuildingContext, headcount: number): BuildingContext {
+  const count = Math.round(Number(headcount));
+  return Number.isFinite(count) && count > 0 ? { ...context, headcount: count } : context;
+}
+
+/** Counts tenant staircases from the entered value, or from stair cores, stair exits, and named stair rooms. Assumed door exits are ignored. */
+export function tenantStairCount(context: BuildingContext, doc: LayoutDoc): number | undefined {
+  if (context.staircases !== undefined && Number.isFinite(context.staircases)) return Math.max(0, Math.round(context.staircases));
+  const cores = context.core.filter((area) => area.kind === "stair").length;
+  const exits = context.exits.filter((exit) => exit.kind === "stair" && !exit.assumed).length;
+  const rooms = doc.ents.filter((entity) => isRoom(entity) && STAIR_NAME.test(entity.name || "")).length;
+  const counted = Math.max(cores, exits, rooms);
+  return counted > 0 ? counted : undefined;
 }
 
 export function doorWidth(room: Entity) {

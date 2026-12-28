@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext } from "../src/compliance/context";
+import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext, tenantStairCount } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance, snapshotReport } from "../src/compliance/evaluate";
 import { complianceCsv, sanitizeReport } from "../src/compliance/export";
@@ -125,6 +125,8 @@ describe("building context", () => {
     assert.equal(cleaned.occupancy, "E-1");
     assert.equal(cleaned.exits.length, 0);
     assert.equal(cleaned.ceilingHeight, 20);
+    assert.equal(sanitizeContext({ staircases: 2, headcount: 600 }).staircases, 2);
+    assert.equal(sanitizeContext({ staircases: 2, headcount: 600 }).headcount, 600);
   });
 
   test("assumed exits avoid enclosed rooms and sit apart", () => {
@@ -204,6 +206,50 @@ describe("egress checks", () => {
     assert.equal(result.status, "fail");
     assert.deepEqual(result.entityIds, ["e1"]);
     assert.equal(check(floor(20, 12, [room("e1", 5, 2, 4, 4, "s")]))("egress.reachability").status, "pass");
+  });
+
+  test("600 people with 2 tenant staircases fail and 300 people pass", () => {
+    const crowded = evaluateCompliance(floor(40, 20), context({ exits: exits(40, 20), staircases: 2, headcount: 600, sharedToilets: true }));
+    const stair = crowded.results.find((result) => result.topic === "egress.stair.capacity")!;
+    assert.equal(stair.status, "fail");
+    assert.equal(stair.measured, 600);
+    assert.equal(stair.required, 300);
+    assert.match(stair.message, /300/);
+    assert.match(stair.message, /4 staircases/);
+    const feasible = evaluateCompliance(floor(40, 20), context({ exits: exits(40, 20), staircases: 2, headcount: 300, sharedToilets: true }));
+    assert.equal(feasible.results.find((result) => result.topic === "egress.stair.capacity")?.status, "pass");
+  });
+
+  test("tenant staircases are counted from cores and stair exits, not assumed doors", () => {
+    const doc = floor(30, 18, [{ id: "s1", k: "other", x: 4, y: 3, r: 0, w: 3, d: 4, wall: "solid", door: "s", name: "Stair 1" }]);
+    assert.equal(tenantStairCount(context(), doc), 1);
+    assert.equal(
+      tenantStairCount(
+        context({
+          core: [
+            { id: "c1", kind: "stair", x: 1, y: 1, w: 3, d: 3 },
+            { id: "c2", kind: "stair", x: 26, y: 1, w: 3, d: 3 },
+          ],
+        }),
+        floor(30, 18),
+      ),
+      2,
+    );
+    assert.equal(
+      tenantStairCount(
+        context({
+          exits: [
+            { id: "x1", x: 0, y: 9, width: 1.2, kind: "stair", swing: "out" },
+            { id: "x2", x: 30, y: 9, width: 1.2, kind: "stair", swing: "out" },
+          ],
+        }),
+        floor(30, 18),
+      ),
+      2,
+    );
+    const assumed = assumedExits(floor(30, 18));
+    assert.equal(tenantStairCount(context({ exits: assumed }), floor(30, 18)), undefined);
+    assert.equal(evaluateCompliance(floor(30, 18), context({ exits: assumed, headcount: 600 })).results.find((result) => result.topic === "egress.stair.capacity")?.status, "needs_input");
   });
 });
 

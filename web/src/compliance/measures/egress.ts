@@ -1,5 +1,6 @@
 import { rect } from "@/studio/geometry";
 import type { ComplianceRule, Highlight } from "../types";
+import { PERSONS_PER_STAIR, tenantStairCount } from "../context";
 import { cellAt, centre, exitCell, INF, label, metres, nearestFree, polyline, roomCell, trace, widestField, type Facts } from "../facts";
 import { param, round2, type Measure } from "./types";
 
@@ -249,6 +250,30 @@ function summarise(facts: Facts, routes: Array<{ id: string; x: number; y: numbe
   };
 }
 
+const stairCapacity: Measure = (facts, rule) => {
+  const per = param(rule, "perStair", PERSONS_PER_STAIR);
+  const stairs = tenantStairCount(facts.context, facts.doc);
+  const occupants = Math.max(facts.occupants, facts.context.headcount ?? 0);
+  if (stairs === undefined) {
+    return {
+      status: "needs_input",
+      missingInputs: ["staircases"],
+      message: "Enter the tenant staircase count, or mark the stair cores and stair exits on this floor.",
+    };
+  }
+  const required = stairs * per;
+  const needed = Math.max(stairs, Math.ceil(occupants / per - 1e-9));
+  const fail = occupants > required;
+  return {
+    value: occupants,
+    required,
+    status: fail ? "fail" : "pass",
+    message: fail
+      ? `${occupants} people exceed ${stairs} tenant ${stairs === 1 ? "staircase" : "staircases"} at ${per} persons each. Reduce the headcount to ${required}, or provide ${needed} staircases.`
+      : `${stairs} tenant ${stairs === 1 ? "staircase serves" : "staircases serve"} ${occupants} people at ${per} persons each.`,
+  };
+};
+
 export const egressMeasures: Record<string, Measure> = {
   "egress.exitCount": exitCount,
   "egress.exitWidth": exitWidth,
@@ -258,4 +283,5 @@ export const egressMeasures: Record<string, Measure> = {
   "egress.deadEnd": deadEnd,
   "egress.blocked": blocked,
   "egress.corridorWidth": corridorWidth,
+  "egress.stairCapacity": stairCapacity,
 };

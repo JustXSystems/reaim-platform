@@ -198,6 +198,7 @@ describe("drawing labels", () => {
     assert.equal(classifyLabel("RECEPTION")?.kind, "reception");
     assert.equal(classifyLabel("CABIN 1")?.name, "Cabin 1");
     assert.equal(classifyLabel("WC")?.kind, "wc");
+    assert.equal(classifyLabel("STAIR")?.name, "Stair");
     assert.equal(classifyLabel("OPEN DESKS")?.wall, "open");
     assert.equal(classifyLabel("CABIN 2 =")?.name, "Cabin 2");
     assert.equal(classifyLabel("WIDTH"), null);

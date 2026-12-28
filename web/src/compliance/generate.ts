@@ -4,7 +4,7 @@ import { hasPlanGeometry, layoutFromBrief, layoutFromPlan } from "@/studio/layou
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply } from "./apply";
 import { constraintsFor } from "./constraints";
-import { assumedExits, defaultContext } from "./context";
+import { assumedExits, defaultContext, withPlanningHeadcount } from "./context";
 import { evaluateCompliance, failures } from "./evaluate";
 import { repairLayout } from "./repair";
 import type { BuildingContext, ComplianceReport } from "./types";
@@ -89,7 +89,8 @@ export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defau
 }
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
-  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, context), context);
+  const planning = withPlanningHeadcount(context, brief.ws);
+  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning);
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
@@ -100,9 +101,10 @@ function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContex
 }
 
 export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation = 0, context: BuildingContext = defaultContext()) {
-  const limits = constraintsFor(doc.W, doc.D, brief.ws, context);
-  const shell = planShell(doc, limits, context);
-  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, context, true);
+  const planning = withPlanningHeadcount(context, brief.ws);
+  const limits = constraintsFor(doc.W, doc.D, brief.ws, planning);
+  const shell = planShell(doc, limits, planning);
+  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true);
 }
 
 export function compliantOptions(brief: Brief, variation = 0, context: BuildingContext = defaultContext()) {
@@ -132,7 +134,7 @@ function keepBetter(current: LayoutDoc, candidate: LayoutDoc, context: BuildingC
 
 /** Applies one guideline, then rebuilds the layout around that fix. */
 export function applyAndRebuild(doc: LayoutDoc, context: BuildingContext, topic: string, brief: Brief, option: OptionId, variation: number) {
-  const applied = applyGuideline(doc, context, topic);
+  const applied = applyGuideline(doc, withPlanningHeadcount(context, brief.ws), topic);
   if (!applied.changes.length) return { ...applied, rebuilt: false };
   const rebuilt = rebuildCompliant(brief, option, applied.doc, variation, applied.context);
   return { doc: keepBetter(applied.doc, rebuilt, applied.context), context: applied.context, changes: [...applied.changes, "Rebuilt the layout around this guideline."], rebuilt: true };
@@ -143,6 +145,7 @@ export function fixEachGuideline(doc: LayoutDoc, context: BuildingContext, brief
   let current = doc;
   let next = context;
   const changes: string[] = [];
+  next = withPlanningHeadcount(next, brief.ws);
   for (let round = 0; round < 2; round += 1) {
     const report = evaluateCompliance(current, next);
     const topics = FIX_ORDER.filter((topic) => {

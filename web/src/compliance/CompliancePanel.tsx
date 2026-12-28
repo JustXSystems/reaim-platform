@@ -269,7 +269,9 @@ export function CompliancePanel({
           <NumberField label="Building height, m" value={context.buildingHeight} min={0} max={500} onCommit={(buildingHeight) => update({ buildingHeight })} />
           <NumberField label="Floor level" value={context.floorLevel} min={-5} max={150} step={1} onCommit={(floorLevel) => update({ floorLevel })} />
           <NumberField label="Ceiling height, m" value={context.ceilingHeight} min={1.5} max={20} step={0.05} onCommit={(ceilingHeight) => update({ ceilingHeight })} />
+          <NumberField label="Tenant staircases" value={context.staircases} min={0} max={40} step={1} onCommit={(staircases) => update({ staircases })} />
         </div>
+        <p className="studio-muted">Leave tenant staircases empty to count stair cores, stair exits, and rooms named Stair. Assumed door exits are not counted.</p>
         <label className="compliance-check">
           <input type="checkbox" checked={context.airConditioned} onChange={(event) => update({ airConditioned: event.target.checked })} />
           Air-conditioned

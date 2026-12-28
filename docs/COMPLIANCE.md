@@ -4,8 +4,8 @@ Layout Studio plans and checks every layout against building guidelines. Open **
 
 ## Using the Compliance panel
 
-1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, and ceiling height.
-2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid.
+1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, ceiling height, and tenant staircase count.
+2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid. Tenant staircases are checked at about 150 persons each; assumed door exits are not counted as stairs.
 3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan.
 4. Use **Apply and rebuild** to fix one guideline and redraw the layout. Use **Fix each guideline** to walk every failing check, then rebuild. **Repair this layout** clears blocked routes in place, and **Regenerate** draws new architect schemes.
 

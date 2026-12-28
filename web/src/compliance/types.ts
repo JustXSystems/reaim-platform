@@ -34,11 +34,15 @@ export type BuildingContext = {
   ceilingHeight?: number;
   /** Sanitary fixtures are supplied by the base building core. */
   sharedToilets: boolean;
+  /** Tenant staircase count. Empty means count stair cores and stair exits from the layout. */
+  staircases?: number;
+  /** Client headcount used for the tenant staircase check. */
+  headcount?: number;
   exits: ExitPoint[];
   core: CoreArea[];
 };
 
-export type InputKey = "buildingHeight" | "floorLevel" | "sprinklered" | "ceilingHeight" | "exits";
+export type InputKey = "buildingHeight" | "floorLevel" | "sprinklered" | "ceilingHeight" | "exits" | "staircases";
 
 export type Condition = {
   occupancy?: Occupancy[];
