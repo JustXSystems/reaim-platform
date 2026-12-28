@@ -4,7 +4,8 @@ import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, pla
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance } from "../src/compliance/evaluate";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
-import { compliantLayout, compliantOptions, compliantPlan } from "../src/compliance/generate";
+import { compliantLayout, compliantOptions, compliantPlan, repairCompliant } from "../src/compliance/generate";
+import { groupResults, summaryText, valueText } from "../src/compliance/present";
 import { repairLayout } from "../src/compliance/repair";
 import { hit, rect } from "../src/studio/geometry";
 import { deriveBrief } from "../src/knowledge/rules";
@@ -268,5 +269,28 @@ describe("compliant generation", () => {
     const state = createStudioState();
     assert.match(state.opt.B.notes.at(-1)!, /^Checked against/);
     assert.deepEqual(sanitizeDoc(state.opt.B).exits, state.opt.B.exits);
+  });
+});
+
+describe("compliance panel", () => {
+  test("results are grouped with failures first", () => {
+    const building = context({ exits: [placeExit(0, 6, 20, 12, "x1", 0.8)] });
+    const report = evaluateCompliance(floor(20, 12), building);
+    const [fire] = groupResults(report);
+    assert.equal(fire.category, "fire");
+    assert.equal(fire.results[0].status, "fail");
+    assert.ok(groupResults(report, "fail").every((group) => group.results.every((result) => result.status === "fail")));
+    const width = report.results.find((result) => result.topic === "egress.exit.width")!;
+    assert.equal(valueText(width), "0.8 m \u00b7 required at least 1 m");
+    assert.match(summaryText(report), /checked guidelines followed/);
+  });
+
+  test("repairing an edited layout keeps a single check note", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const exit = doc.exits![0];
+    const blocked = { ...doc, ents: [...doc.ents, { id: "zz", k: "bench" as const, x: exit.x, y: exit.y - 0.8, r: 0 }] };
+    const repaired = repairCompliant(blocked, context());
+    assert.ok(repaired.changed);
+    assert.equal(repaired.doc.notes.filter((note) => note.startsWith("Checked against")).length, 1);
   });
 });

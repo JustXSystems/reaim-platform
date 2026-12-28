@@ -48,6 +48,17 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
   return annotate(chosen.doc, chosen.report);
 }
 
+/** Repairs an edited layout in place and reports what changed. */
+export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defaultContext()) {
+  const seats = doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? furnitureSpec(entity).seats || 1 : 0), 0);
+  const limits = constraintsFor(doc.W, doc.D, seats, context);
+  const keepDoors = doc.notes.some((note) => note.startsWith("Converted from"));
+  const settled = settle(doc, context, limits, keepDoors);
+  if (settled.doc === doc) return { doc, changed: false };
+  const notes = settled.doc.notes.filter((note) => !note.startsWith("Checked against"));
+  return { doc: annotate({ ...settled.doc, notes }, settled.report), changed: true };
+}
+
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
   return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, context), context);
 }

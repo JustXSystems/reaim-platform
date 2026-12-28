@@ -1,6 +1,7 @@
 "use client";
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type PointerEvent, type WheelEvent } from "react";
+import { ComplianceOverlay, type ComplianceLayer } from "@/compliance/ComplianceOverlay";
 import { clone, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
 import { inside, rect } from "./geometry";
@@ -31,8 +32,10 @@ export const PlanCanvas = forwardRef<
     onChange: (next: LayoutDoc, commit: boolean) => void;
     onDropItem?: (kind: string, x: number, y: number) => void;
     onSwapPick?: (id: string) => void;
+    compliance?: ComplianceLayer | null;
+    onPick?: ((x: number, y: number) => void) | null;
   }
->(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem, onSwapPick }, ref) {
+>(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem, onSwapPick, compliance, onPick }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const viewRef = useRef<ViewBox | null>(null);
@@ -158,6 +161,7 @@ export const PlanCanvas = forwardRef<
       role="application"
       aria-label="Floor plan"
       tabIndex={0}
+      style={onPick ? { cursor: "crosshair" } : undefined}
       onDragOver={(event: DragEvent<SVGSVGElement>) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
@@ -177,6 +181,11 @@ export const PlanCanvas = forwardRef<
       }}
       onPointerDown={(event) => {
         if (!view) return;
+        if (onPick) {
+          const [x, y] = point(event);
+          onPick(x, y);
+          return;
+        }
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
         } catch {
@@ -286,6 +295,7 @@ export const PlanCanvas = forwardRef<
         <image href={underlay.src} x={underlay.x} y={underlay.y} width={underlay.w} height={underlay.h} opacity={underlay.op} />
       ) : null}
       <g dangerouslySetInnerHTML={{ __html: markup }} />
+      {compliance ? <ComplianceOverlay doc={shown} layer={compliance} /> : null}
     </svg>
   );
 });

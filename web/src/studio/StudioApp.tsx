@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { updateProject } from "@/lib/api";
 import { activateKnowledge } from "@/knowledge/catalogSync";
@@ -40,10 +40,15 @@ import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from 
 import { readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
-import { inside, rect } from "./geometry";
+import { entityName, inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
-import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan } from "@/compliance/generate";
+import { CompliancePanel } from "@/compliance/CompliancePanel";
+import { constraintsFor } from "@/compliance/constraints";
+import { defaultContext, effectiveExits, nextExitId, placeExit } from "@/compliance/context";
+import { evaluateCompliance, failures } from "@/compliance/evaluate";
+import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, repairCompliant } from "@/compliance/generate";
+import type { BuildingContext } from "@/compliance/types";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
 import { swapFurniture } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
@@ -104,7 +109,9 @@ export function StudioApp({
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
   const [view, setView] = useState<ViewId>("sheet");
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
-  const [rightTab, setRightTab] = useState<"ins" | "meas" | "ver">("ins");
+  const [rightTab, setRightTab] = useState<"ins" | "comp" | "meas" | "ver">("ins");
+  const [focusedRule, setFocusedRule] = useState<string | null>(null);
+  const [placingExit, setPlacingExit] = useState(false);
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [swapPick, setSwapPick] = useState(false);
@@ -138,8 +145,25 @@ export function StudioApp({
   const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
+  const building = useMemo(() => state.building ?? defaultContext(project?.city), [state.building, project?.city]);
+  const checkedDoc = useDeferredValue(doc);
+  const compliance = useMemo(() => evaluateCompliance(checkedDoc, building), [checkedDoc, building]);
+  const exits = useMemo(() => effectiveExits(building, checkedDoc), [building, checkedDoc]);
+  const complianceLayer = useMemo(
+    () =>
+      rightTab === "comp"
+        ? {
+            exits,
+            core: building.core,
+            focus: compliance.results.find((result) => result.topic === focusedRule) ?? null,
+            issues: failures(compliance),
+          }
+        : null,
+    [rightTab, exits, building.core, compliance, focusedRule],
+  );
   const plannedBrief = planBrief(state.brief.W, state.brief.D);
-  const planned = { brief: plannedBrief, program: architectProgram(plannedBrief, { W: plannedBrief.W, D: plannedBrief.D, area: plannedBrief.W * plannedBrief.D }, state.cur) };
+  const plannedLimits = constraintsFor(plannedBrief.W, plannedBrief.D, plannedBrief.ws, building);
+  const planned = { brief: plannedBrief, program: architectProgram(plannedBrief, { W: plannedBrief.W, D: plannedBrief.D, area: plannedBrief.W * plannedBrief.D }, state.cur, plannedLimits) };
   const allStats = useMemo(
     () =>
       Object.fromEntries(
@@ -236,6 +260,29 @@ export function StudioApp({
     const next = { ...state, opt: { ...state.opt, [state.cur]: nextDoc } };
     if (shouldCommit) commit(next);
     else setState(next);
+  };
+
+  const updateBuilding = (next: BuildingContext) => commit({ ...state, building: next });
+
+  const pickExit = (x: number, y: number) => {
+    setPlacingExit(false);
+    if (x < -1.5 || y < -1.5 || x > doc.W + 1.5 || y > doc.D + 1.5) {
+      setToast("Click on or near the floor to place an exit.");
+      return;
+    }
+    const exit = placeExit(x, y, doc.W, doc.D, nextExitId(building.exits), Math.max(1.2, plannedLimits.exitWidth));
+    updateBuilding({ ...building, exits: [...building.exits, exit] });
+    setToast(`Exit ${building.exits.length + 1} placed.`);
+  };
+
+  const repairCurrent = () => {
+    const repaired = repairCompliant(doc, building);
+    if (!repaired.changed) {
+      setToast("No automatic repair helps here. Adjust the layout or regenerate it.");
+      return;
+    }
+    replaceDoc(repaired.doc, true);
+    setToast("Layout repaired.");
   };
 
   const generate = () => {
@@ -1007,6 +1054,8 @@ export function StudioApp({
               }}
               onSwapPick={(id) => swapSelected(id)}
               onChange={replaceDoc}
+              compliance={complianceLayer}
+              onPick={placingExit && rightTab === "comp" ? pickExit : null}
               onDropItem={(kind, x, y) => {
                 if ((LIBRARY as string[]).includes(kind)) addFromLibrary(kind as (typeof LIBRARY)[number], x, y);
               }}
@@ -1147,6 +1196,9 @@ export function StudioApp({
           <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => { setRightTab("ins"); setFocusVersionName(false); }}>
             Insights
           </button>
+          <button type="button" className="tab" aria-pressed={rightTab === "comp"} onClick={() => setRightTab("comp")}>
+            Compliance{compliance.counts.fail ? ` (${compliance.counts.fail})` : ""}
+          </button>
           <button type="button" className="tab" aria-pressed={rightTab === "meas"} onClick={() => setRightTab("meas")}>
             Measurements
           </button>
@@ -1166,6 +1218,37 @@ export function StudioApp({
                 setSelected(id);
                 setView("plan");
               }}
+            />
+          ) : rightTab === "comp" ? (
+            <CompliancePanel
+              report={compliance}
+              context={building}
+              exits={exits}
+              floor={doc}
+              focused={focusedRule}
+              placing={placingExit}
+              entityLabel={(id) => {
+                const entity = doc.ents.find((item) => item.id === id);
+                return entity ? entityName(entity) : id;
+              }}
+              onContext={updateBuilding}
+              onFocus={(topic) => {
+                setFocusedRule(topic);
+                if (topic) setView("plan");
+              }}
+              onEntity={(id) => {
+                setSelected(id);
+                setView("plan");
+              }}
+              onPlace={(placing) => {
+                setPlacingExit(placing);
+                if (placing) {
+                  setSelected(null);
+                  setView("plan");
+                }
+              }}
+              onRepair={repairCurrent}
+              onGenerate={generate}
             />
           ) : rightTab === "meas" ? (
             <MeasurementsPanel
