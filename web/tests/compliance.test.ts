@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
-import type { LayoutDoc } from "../src/studio/types";
+import { evaluateCompliance } from "../src/compliance/evaluate";
+import { MEASURE_IDS } from "../src/compliance/measures";
+import type { Entity, LayoutDoc } from "../src/studio/types";
 import { BUNDLED_PACKS, jurisdictionForCity, limitValue, packChain, resolveRules, validatePacks, type Scope } from "../src/compliance/resolve";
-import type { BuildingContext, RulePack } from "../src/compliance/types";
+import type { BuildingContext, ExitPoint, RulePack } from "../src/compliance/types";
 
 function context(patch: Partial<BuildingContext> = {}): BuildingContext {
   return { jurisdiction: "in-ka", occupancy: "E-1", construction: "1", airConditioned: true, sharedToilets: false, exits: [], core: [], ...patch };
@@ -112,5 +114,65 @@ describe("building context", () => {
     assert.equal(doorWidth(doc.ents[0]), 1.1);
     assert.equal(doorSwing(doc.ents[0]), "out");
     assert.equal(doorWidth({ id: "e2", k: "cabin", x: 0, y: 0, r: 0 }), 0.9);
+  });
+});
+
+describe("egress checks", () => {
+  const exits = (W: number, D: number): ExitPoint[] => [
+    { id: "x1", x: 0, y: D / 2, width: 1.2, kind: "door", swing: "out" },
+    { id: "x2", x: W, y: D / 2, width: 1.2, kind: "door", swing: "out" },
+  ];
+  const check = (doc: LayoutDoc, patch: Partial<BuildingContext> = {}) => {
+    const report = evaluateCompliance(doc, context({ exits: exits(doc.W, doc.D), ...patch }));
+    return (topic: string) => report.results.find((result) => result.topic === topic)!;
+  };
+  const room = (id: string, x: number, y: number, w: number, d: number, door: Entity["door"] = "s"): Entity => ({ id, k: "meeting", x, y, r: 0, w, d, wall: "solid", door });
+
+  test("every rule uses a known measure", () => {
+    assert.deepEqual(validatePacks(BUNDLED_PACKS, MEASURE_IDS), []);
+  });
+
+  test("an open floor with two exits passes", () => {
+    const report = evaluateCompliance(floor(20, 12, [room("e1", 3, 2, 4, 4)]), context({ exits: exits(20, 12) }));
+    assert.equal(report.counts.fail, 0, JSON.stringify(report.results.filter((r) => r.status === "fail")));
+    assert.equal(report.occupants, 24);
+  });
+
+  test("exit count, width, swing, and capacity fail when undersized", () => {
+    const result = check(floor(40, 30), { exits: [{ id: "x1", x: 0, y: 10, width: 0.8, kind: "door", swing: "in" }] });
+    assert.equal(result("egress.exit.count").status, "fail");
+    assert.equal(result("egress.exit.width").status, "fail");
+    assert.equal(result("egress.exit.swing").status, "fail");
+    assert.equal(result("egress.exit.capacity").status, "fail");
+    assert.equal(check(floor(40, 30))("egress.exit.capacity").status, "pass");
+  });
+
+  test("travel distance fails on a long floor and allows sprinklers", () => {
+    const doc = floor(80, 10);
+    assert.equal(check(doc)("egress.travel.distance").status, "fail");
+    assert.equal(check(doc, { sprinklered: true })("egress.travel.distance").status, "pass");
+    assert.equal(check(floor(40, 10))("egress.travel.distance").status, "pass");
+  });
+
+  test("a long dead-end corridor fails", () => {
+    const doc = floor(30, 10, [room("e1", 15, 2, 30, 4, "s"), room("e2", 15, 8, 30, 4, "n")]);
+    const same = exits(30, 10).map((exit, i) => ({ ...exit, x: 0, y: 4.6 + i * 0.8 }));
+    assert.equal(check(doc, { exits: same })("egress.deadend.length").status, "fail");
+    assert.equal(check(doc)("egress.deadend.length").status, "pass");
+  });
+
+  test("a narrow corridor fails and a wide one passes", () => {
+    const narrow = floor(20, 9, [room("e1", 10, 2, 20, 4, "s"), room("e2", 10, 7, 20, 4, "n")]);
+    assert.equal(check(narrow)("egress.corridor.width").status, "fail");
+    const wide = floor(20, 10.4, [room("e1", 10, 2, 20, 4, "s"), room("e2", 10, 8.4, 20, 4, "n")]);
+    assert.equal(check(wide)("egress.corridor.width").status, "pass");
+  });
+
+  test("a room whose door opens onto another room is unreachable", () => {
+    const doc = floor(20, 12, [room("e1", 5, 2, 4, 4, "s"), room("e2", 5, 6, 4, 4, "s")]);
+    const result = check(doc)("egress.reachability");
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.entityIds, ["e1"]);
+    assert.equal(check(floor(20, 12, [room("e1", 5, 2, 4, 4, "s")]))("egress.reachability").status, "pass");
   });
 });
