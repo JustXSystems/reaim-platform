@@ -1,0 +1,176 @@
+{
+  "packs": [
+    {
+      "id": "in",
+      "name": "India · NBC 2016",
+      "version": "2016.1",
+      "jurisdiction": { "country": "IN" },
+      "effectiveFrom": "2016-01-01",
+      "status": "published",
+      "rules": [
+        {
+          "topic": "egress.exit.count",
+          "title": "Number of exits",
+          "summary": "Every business floor needs at least two exits.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "6.5.1" },
+          "measure": "egress.exitCount",
+          "limit": { "op": ">=", "value": 2, "unit": "exits" },
+          "suggestion": "Add another exit to this floor."
+        },
+        {
+          "topic": "egress.travel.distance",
+          "title": "Travel distance to an exit",
+          "summary": "The walking route from the most remote point to an exit is limited, with a 50% allowance in fully sprinklered buildings.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.2(a), Table 5" },
+          "measure": "egress.travelDistance",
+          "limit": {
+            "op": "<=",
+            "table": { "by": "construction", "values": { "1": 30, "2": 30, "3": 30, "4": 30 } },
+            "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }],
+            "unit": "m"
+          },
+          "suggestion": "Add an exit closer to the remote area or shorten the route."
+        },
+        {
+          "topic": "egress.deadend.length",
+          "title": "Dead-end corridor",
+          "summary": "A corridor that offers only one direction of escape is limited in length.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.2(c)" },
+          "measure": "egress.deadEnd",
+          "limit": { "op": "<=", "value": 15, "unit": "m" },
+          "suggestion": "Connect the corridor to a second escape direction."
+        },
+        {
+          "topic": "egress.exit.width",
+          "title": "Exit doorway width",
+          "summary": "Each exit doorway needs a minimum clear width.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.4.1(b)" },
+          "measure": "egress.exitWidth",
+          "limit": { "op": ">=", "value": 1, "unit": "m" },
+          "suggestion": "Widen the narrow exit doorway."
+        },
+        {
+          "topic": "egress.exit.swing",
+          "title": "Exit door swing",
+          "summary": "Exit doors open in the direction of escape and are not sliding doors.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.2.9" },
+          "measure": "egress.exitSwing",
+          "limit": { "op": "<=", "value": 0, "unit": "doors" },
+          "suggestion": "Change the exit door to swing outward in the direction of escape."
+        },
+        {
+          "topic": "egress.exit.capacity",
+          "title": "Exit capacity",
+          "summary": "The combined clear width of the exits must carry the floor's occupant load.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.4.2.3, Tables 3 and 4" },
+          "measure": "egress.exitCapacity",
+          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.0065 }, "unit": "m" },
+          "params": { "areaPerPerson": 10, "stairFactor": 0.01 },
+          "suggestion": "Widen the exits or add another exit."
+        },
+        {
+          "topic": "egress.corridor.width",
+          "title": "Escape corridor width",
+          "summary": "The main escape route must be wide enough for the occupants and for wheelchair users.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 3", "clause": "B-5.2.2; Part 4, 4.4.1(b)" },
+          "measure": "egress.corridorWidth",
+          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.0065, "min": 1.5 }, "unit": "m" },
+          "suggestion": "Clear furniture from the escape route or widen the corridor."
+        },
+        {
+          "topic": "egress.reachability",
+          "title": "Unobstructed escape routes",
+          "summary": "Every occupied space must have a clear route to an exit.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "NBC 2016 Part 4", "clause": "4.2.3, 4.2.8" },
+          "measure": "egress.blocked",
+          "limit": { "op": "<=", "value": 0, "unit": "spaces" },
+          "suggestion": "Move the blocking furniture or turn the room door toward the open floor."
+        }
+      ]
+    },
+    {
+      "id": "in-ka",
+      "name": "Karnataka",
+      "version": "2017.1",
+      "jurisdiction": { "country": "IN", "state": "KA" },
+      "aliases": ["karnataka", "mysuru", "mysore", "mangaluru", "mangalore", "hubballi", "hubli", "dharwad", "belagavi", "belgaum", "kalaburagi", "gulbarga", "davanagere", "ballari", "bellary", "shivamogga", "shimoga", "tumakuru", "tumkur", "udupi", "manipal", "hassan", "vijayapura", "bijapur", "raichur", "bidar", "chikkamagaluru", "mandya"],
+      "extends": "in",
+      "effectiveFrom": "2017-10-28",
+      "status": "published",
+      "rules": [
+        {
+          "topic": "egress.travel.distance",
+          "title": "Travel distance to an exit",
+          "summary": "The walking route to an exit is limited, with a 50% allowance in fully sprinklered buildings.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.3(1)" },
+          "measure": "egress.travelDistance",
+          "limit": { "op": "<=", "value": 30, "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }], "unit": "m" },
+          "suggestion": "Add an exit closer to the remote area or shorten the route."
+        },
+        {
+          "topic": "egress.deadend.length",
+          "title": "Dead-end corridor",
+          "summary": "A dead-end corridor is limited to half the permitted travel distance.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.3(2)" },
+          "measure": "egress.deadEnd",
+          "limit": { "op": "<=", "value": 15, "modifiers": [{ "when": { "sprinklered": true }, "multiply": 1.5 }], "unit": "m" },
+          "suggestion": "Connect the corridor to a second escape direction."
+        },
+        {
+          "topic": "egress.exit.width",
+          "title": "Exit doorway width",
+          "summary": "Each exit doorway needs a minimum clear width.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.6(2)" },
+          "measure": "egress.exitWidth",
+          "limit": { "op": ">=", "value": 1, "unit": "m" },
+          "suggestion": "Widen the narrow exit doorway."
+        },
+        {
+          "topic": "egress.exit.capacity",
+          "title": "Exit capacity",
+          "summary": "Each 0.5 m of exit doorway width carries 75 occupants in a business building.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.4, Table 5.4" },
+          "measure": "egress.exitCapacity",
+          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.00667 }, "unit": "m" },
+          "params": { "areaPerPerson": 10, "stairFactor": 0.01 },
+          "suggestion": "Widen the exits or add another exit."
+        },
+        {
+          "topic": "egress.corridor.width",
+          "title": "Escape corridor width",
+          "summary": "Corridors and passageways in business buildings have a minimum width.",
+          "category": "fire",
+          "severity": "mandatory",
+          "source": { "code": "Karnataka Model Building Bye-Laws 2017", "clause": "5.2.4.5(d), 6.4.8" },
+          "measure": "egress.corridorWidth",
+          "limit": { "op": ">=", "per": { "of": "occupants", "factor": 0.00667, "min": 1.5 }, "unit": "m" },
+          "suggestion": "Clear furniture from the escape route or widen the corridor."
+        }
+      ]
+    }
+  ]
+}
