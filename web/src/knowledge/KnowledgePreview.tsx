@@ -5,7 +5,10 @@ import { metrics } from "@/studio/analysis";
 import { formatInr, OPTIONS } from "@/studio/catalog";
 import { thumbnailSvg } from "@/studio/draw";
 import { resetIds } from "@/studio/ids";
-import { analyzeFloor, layoutFromBrief } from "@/studio/layout";
+import { constraintsFor } from "@/compliance/constraints";
+import { defaultContext } from "@/compliance/context";
+import { compliantLayout } from "@/compliance/generate";
+import { analyzeFloor } from "@/studio/layout";
 import { architectProgram } from "@/studio/program";
 import type { OptionId } from "@/studio/types";
 import { activateKnowledge } from "./catalogSync";
@@ -29,9 +32,10 @@ export function KnowledgePreview({ base }: { base: KnowledgeBase }) {
     try {
       const brief = deriveBrief(width, depth);
       const floor = analyzeFloor(width, depth);
-      const program = architectProgram(brief, floor, option);
+      const building = defaultContext();
+      const program = architectProgram(brief, floor, option, constraintsFor(width, depth, brief.ws, building));
       resetIds(1);
-      const doc = layoutFromBrief(brief, option, 0);
+      const doc = compliantLayout(brief, option, 0, building);
       const look = defaultLook();
       return {
         brief,

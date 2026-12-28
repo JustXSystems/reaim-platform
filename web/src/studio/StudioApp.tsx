@@ -43,7 +43,8 @@ import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { inside, rect } from "./geometry";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
-import { generateOptions, generateOptionsFromPlan, hasPlanGeometry, layoutFromBrief, layoutFromPlan, makeLibraryItem } from "./layout";
+import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan } from "@/compliance/generate";
+import { hasPlanGeometry, makeLibraryItem } from "./layout";
 import { swapFurniture } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
@@ -253,7 +254,7 @@ export function StudioApp({
     const next = {
       ...state,
       brief,
-      opt: keepPlan ? generateOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation) : generateOptions(brief, variation),
+      opt: keepPlan ? compliantOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation, state.building) : compliantOptions(brief, variation, state.building),
     };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
@@ -309,7 +310,7 @@ export function StudioApp({
         };
         next.brief = brief;
         next.opt = traced.entities.some(isRoom)
-          ? generateOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current)
+          ? compliantOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building)
           : {
               ...next.opt,
               [next.cur]: planDoc,
@@ -345,7 +346,7 @@ export function StudioApp({
         notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`],
       };
       next.opt = traced.entities.some(isRoom)
-        ? generateOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current)
+        ? compliantOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building)
         : { ...next.opt, [next.cur]: planDoc };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
       rememberStudioIds(Object.values(next.opt), next.vers);
@@ -365,7 +366,7 @@ export function StudioApp({
       setToast("Convert the drawing first, or add rooms from the Library.");
       return;
     }
-    const furnished = layoutFromPlan(planBrief(doc.W, doc.D), state.cur, doc, generateSerial.current);
+    const furnished = compliantPlan(planBrief(doc.W, doc.D), state.cur, doc, generateSerial.current, state.building);
     const next = clone(state);
     next.brief = planBrief(doc.W, doc.D);
     next.opt[next.cur] = furnished;
@@ -427,9 +428,9 @@ export function StudioApp({
     if (change.accent) next.look.acc = change.accent;
     if (geometry) {
       const plan = hasPlanGeometry(state.opt[state.cur]) ? state.opt[state.cur] : null;
-      if (plan) next.opt = generateOptionsFromPlan(next.brief, plan);
-      else if (change.W || change.D) next.opt = generateOptions(next.brief);
-      else next.opt[next.cur] = layoutFromBrief(next.brief, next.cur);
+      if (plan) next.opt = compliantOptionsFromPlan(next.brief, plan, 0, next.building);
+      else if (change.W || change.D) next.opt = compliantOptions(next.brief, 0, next.building);
+      else next.opt[next.cur] = compliantLayout(next.brief, next.cur, 0, next.building);
     }
     if (change.finish) next.opt[next.cur].fin = change.finish;
     const changed =

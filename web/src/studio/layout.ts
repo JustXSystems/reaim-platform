@@ -6,7 +6,8 @@ import { doorAt, hit, inside, rect } from "./geometry";
 import { nextEntityId, rememberIds, resetIds } from "./ids";
 import { architectFor, schemeLabel, type ArchitectScheme } from "./architects";
 import { architectProgram, conceptNotes, type ArchitectProgram } from "./program";
-import type { Brief, DoorSide, Entity, FinishId, FurnitureKind, LayoutDoc, LayoutLimits, OptionId, RoomKind, WallKind } from "./types";
+import { blockedBy, doorLane, exitApproach, fixedZones, freeSpans, roomLanes } from "./reserve";
+import type { Brief, DoorSide, Entity, FinishId, FurnitureKind, LayoutDoc, LayoutLimits, OptionId, Rect, RoomKind, WallKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -80,6 +81,20 @@ let plan: Strategy = {
 let program: ArchitectProgram = architectProgram({ W: 30, D: 18, ws: 60, meet: 3, cab: 3, booth: 3, budget: 16_000_000 }, { W: 30, D: 18, area: 540 }, "B");
 
 let limits: LayoutLimits | undefined;
+let fixed: Rect[] = [];
+let lanes: Rect[] = [];
+let assumed: Array<{ x: number; y: number; width: number }> = [];
+
+function assumeExit(x: number, y: number) {
+  if (limits && !limits.exits.length) assumed.push({ x: round2(x), y: round2(y), width: limits.exitWidth });
+}
+
+const reserving = () => Boolean(limits?.reserve);
+const lane = () => (limits ? limits.corridor + 0.1 : 0);
+
+function edge(fallback: number) {
+  return reserving() ? Math.max(fallback, lane()) : fallback;
+}
 
 function strategyFor(option: OptionId, floor: Floor, variation: number): Strategy {
   const strategy = plannedStrategy(option, floor, variation);
@@ -183,13 +198,17 @@ function canPlace(entities: Entity[], kind: FurnitureKind, x: number, y: number,
   const box = itemBox(kind, x, y, rotation);
   const edge = circ("wall_offset");
   if (box.x < edge || box.y < edge || box.x + box.w > W - edge || box.y + box.d > D - edge) return false;
-  if (host && !inside(box, rect(host), 0.1)) return false;
+  const strict = reserving();
+  if (host && !inside(box, rect(host), strict ? 0.03 : 0.1)) return false;
+  if (strict) {
+    if (blockedBy(limits!.core, box)) return false;
+    if ((!host || host.wall === "open") && (blockedBy(fixed, box) || blockedBy(lanes, box))) return false;
+  }
   return !entities.some((entity) => {
     if (host && entity.id === host.id) return false;
     if (isRoom(entity) && entity.wall === "open") return false;
-    if (isRoom(entity) && host) return hit(box, rect(entity), 0.04);
-    if (isRoom(entity)) return hit(box, rect(entity), 0.04);
-    return hit(box, rect(entity), 0.06);
+    if (isRoom(entity)) return hit(box, rect(entity), strict ? 0.02 : 0.04);
+    return hit(box, rect(entity), strict ? 0.02 : 0.06);
   });
 }
 
@@ -333,7 +352,79 @@ function accessibleRoom(): BandRoom[] {
   return [{ k: "wc", name: ACCESSIBLE_WC, min: side, target: side, max: side, wall: "solid" }];
 }
 
+/** Keeps a door clear of the room corners and centres it on long walls. */
+function doorSpot(span: number, width: number) {
+  if (span > 6) return 0.5;
+  const margin = Math.min(0.5, (width / 2 + 0.15) / Math.max(span, 0.1));
+  return round2(Math.min(0.8, 1 - margin));
+}
+
+function doorway(room: Entity): Rect {
+  const door = doorAt(room);
+  const width = room.dw ?? 0.9;
+  const reach = 0.7;
+  return door.h
+    ? { x: door.x - width / 2, y: room.door === "s" ? door.y - reach : door.y, w: width, d: reach }
+    : { x: room.door === "e" ? door.x - reach : door.x, y: door.y - width / 2, w: reach, d: width };
+}
+
+/** Moves a door along its wall to avoid furniture, or removes what still blocks it. */
+function clearDoorway(entities: Entity[], room: Entity, from: number) {
+  const inside = entities.slice(from).map(rect);
+  const start = room.dp ?? 0.8;
+  const span = room.door === "s" || room.door === "n" ? room.w ?? 4 : room.d ?? 4;
+  const margin = Math.min(0.5, ((room.dw ?? 0.9) / 2 + 0.15) / span);
+  const spots = [start, round2(1 - start), 0.5, round2(margin), round2(1 - margin)].filter((spot) => spot >= margin - 0.01 && spot <= 1 - margin + 0.01);
+  const free = spots.find((spot) => {
+    room.dp = spot;
+    const zone = doorway(room);
+    return !inside.some((box) => hit(box, zone, 0.02));
+  });
+  if (free !== undefined) return;
+  room.dp = start;
+  const zone = doorway(room);
+  for (let index = entities.length - 1; index >= from; index -= 1) {
+    if (hit(rect(entities[index]), zone, 0.02)) entities.splice(index, 1);
+  }
+}
+
 function placeBand(
+  entities: Entity[],
+  rooms: BandRoom[],
+  origin: number,
+  cross: number,
+  span: number,
+  depth: number,
+  alongX: boolean,
+  door: DoorSide,
+  option: OptionId,
+  W: number,
+  D: number,
+) {
+  if (!reserving()) return placeRun(entities, rooms, origin, cross, span, depth, alongX, door, option, W, D);
+  const spans = freeSpans(origin, span, cross, depth, alongX, [...fixed, ...lanes]);
+  if (spans.length === 1 && Math.abs(spans[0][1] - spans[0][0] - span) < 0.01) return placeRun(entities, rooms, origin, cross, span, depth, alongX, door, option, W, D);
+  const total = spans.reduce((sum, [a, b]) => sum + b - a, 0);
+  const queue = [...rooms].sort((a, b) => roomRank(a) - roomRank(b));
+  const groups = spans.map(() => [] as BandRoom[]);
+  const used = spans.map(() => 0);
+  for (const room of queue) {
+    let best = -1;
+    for (let i = 0; i < spans.length; i += 1) {
+      const left = spans[i][1] - spans[i][0] - used[i];
+      if (left >= room.min && (best < 0 || used[i] / (spans[i][1] - spans[i][0]) < used[best] / (spans[best][1] - spans[best][0]))) best = i;
+    }
+    if (best < 0 || total <= 0) continue;
+    groups[best].push(room);
+    used[best] += room.min;
+  }
+  return spans.reduce((count, [a, b], i) => {
+    const group = rooms.filter((room) => groups[i].includes(room));
+    return count + (group.length ? placeRun(entities, group, a, cross, b - a, depth, alongX, door, option, W, D) : 0);
+  }, 0);
+}
+
+function placeRun(
   entities: Entity[],
   rooms: BandRoom[],
   origin: number,
@@ -354,7 +445,9 @@ function placeBand(
         const need = room.k === "wc" && room.name !== ACCESSIBLE_WC ? Math.min(span * 0.45, bound.toiletArea / Math.max(depth, 0.1)) : 0;
         const min = round2(Math.max(room.min, floorMin, need));
         const target = Math.max(room.target, min);
-        return { ...room, min, target, ...(room.max ? { max: Math.max(room.max, target) } : {}) };
+        const cap = reserving() ? round2(Math.max(target * 1.6, 7)) : undefined;
+        const max = room.max ? Math.max(room.max, target) : cap;
+        return { ...room, min, target, ...(max ? { max } : {}) };
       })
     : allowed;
   const fitted = allocate(span, sized);
@@ -370,8 +463,14 @@ function placeBand(
       wall: facilityWall(room.k),
       name: room.name,
       ...(bound ? { dw: bound.door, ds: room.name === ACCESSIBLE_WC ? ("out" as const) : ("in" as const) } : {}),
+      ...(reserving() ? { dp: doorSpot(room.size, bound!.door) } : {}),
     });
+    const before = entities.length;
     furnishRoom(entities, entity, option, W, D);
+    if (reserving() && entity.wall !== "open") {
+      clearDoorway(entities, entity, before);
+      lanes.push(doorLane(entity, lane()));
+    }
     cursor = round2(cursor + room.size);
   }
   return placed.length;
@@ -661,7 +760,110 @@ function seatTarget() {
   return program.seats;
 }
 
+/** Runs a corridor from each placed exit to the nearest reserved escape corridor. */
+function connectExits(W: number, D: number, top: number, bottom: number) {
+  const gap = lane();
+  for (const exit of limits?.exits ?? []) {
+    const x = Math.min(W, Math.max(0, exit.x));
+    const y = Math.min(D, Math.max(0, exit.y));
+    if (y < top) fixed.push({ x: x - gap / 2, y, w: gap, d: top - y + gap });
+    else if (y > bottom) fixed.push({ x: x - gap / 2, y: bottom - gap, w: gap, d: y - bottom + gap });
+    else fixed.push({ x: x - gap / 2, y: top, w: gap, d: bottom - top });
+  }
+}
+
+/** Two room bands facing one open work floor, joined by reserved escape corridors. */
+function layoutFacing(brief: Brief, option: OptionId, floor: Floor, notes: string[], campus = false) {
+  const entities: Entity[] = [];
+  const { W, D } = floor;
+  const zones = zoneDepths(floor);
+  const north = round2(Math.max(2.8, Math.min(zones.quiet, D * 0.24)));
+  const south = round2(Math.max(3, Math.min(Math.max(zones.meet, zones.amenity), D * 0.28)));
+  const gap = lane();
+  const spineX = round2(plan.spineEast ? W * 0.62 : W * 0.38);
+  fixed.push({ x: spineX - gap / 2, y: north, w: gap, d: D - north });
+  fixed.push({ x: 0, y: north, w: W, d: gap });
+  fixed.push({ x: 0, y: D - south - gap, w: W, d: gap });
+  assumeExit(spineX, D);
+  const travel = limits!.travel;
+  const spacing = Math.max(14, travel * 0.7);
+  if (W > 28) {
+    const through = D > travel * 1.1;
+    const spines = Math.min(through ? 4 : 5, Math.max(1, Math.ceil(W / spacing) - (through ? 0 : 1)));
+    for (let i = 0; i < spines; i += 1) {
+      const x = round2(((i + 0.5) / spines) * W);
+      const at = Math.abs(x - spineX) < 5 ? round2(x + (x < W / 2 ? -5 : 5)) : x;
+      const northward = i % 2 === 0;
+      if (through) {
+        fixed.push({ x: at - gap / 2, y: 0, w: gap, d: D });
+        assumeExit(at, 0);
+        assumeExit(at, D);
+      } else {
+        fixed.push(northward ? { x: at - gap / 2, y: 0, w: gap, d: D - south } : { x: at - gap / 2, y: north, w: gap, d: D - north });
+        assumeExit(at, northward ? 0 : D);
+      }
+    }
+    if (!through) {
+      assumeExit(plan.spineEast ? 0 : W, north + gap / 2);
+      if (W > 40 || D > 24) assumeExit(plan.spineEast ? W : 0, D - south - gap / 2);
+    } else if (D > travel * 1.5) {
+      assumeExit(0, north + gap / 2);
+      assumeExit(W, D - south - gap / 2);
+    }
+  } else {
+    assumeExit(plan.spineEast ? 0 : W, north + gap / 2);
+    if (limits!.exitCount > 2) assumeExit(plan.spineEast ? W : 0, D - south - gap / 2);
+  }
+  connectExits(W, D, north, D - south);
+
+  const meetings = meetingBand();
+  const amenities = amenityRooms(W);
+  const arrival = [...amenities.filter((room) => room.k === "reception"), ...meetings, ...amenities.filter((room) => room.k !== "reception")];
+  const placedSouth = placeBand(entities, arrival, 0, D - south / 2, W, south, true, "n", option, W, D);
+  const drawn = new Set(entities.filter(isRoom).map((room) => room.name));
+  const overflow = meetings.filter((room) => !drawn.has(room.name));
+  if (placedSouth < arrival.length && !overflow.length) notes.push(`Only ${placedSouth} arrival rooms fit along the ${round1(W)} m wall.`);
+
+  const cabins = cabinRooms();
+  const sideSpan = D - north - south - gap * 2;
+  const side = round2(Math.min(4.6, Math.max(3, W * 0.14)));
+  const wrap = plan.wrapRooms && cabins.length > 0 && sideSpan >= cabins.length * cabinPitch() + gap && W > 18;
+  const east = plan.spineEast;
+  const back = [...overflow, ...(wrap ? supportRooms(floor) : [...cabins, ...supportRooms(floor)])];
+  const northRooms = ordered(fillBandProgram(back, W));
+  const placedNorth = placeBand(entities, northRooms, 0, north / 2, W, north, true, "s", option, W, D);
+  if (placedNorth < northRooms.length) notes.push(`Only ${placedNorth} quiet or support rooms fit along the ${round1(W)} m wall.`);
+  if (wrap) placeBand(entities, ordered(cabins), north + gap, east ? W - side / 2 : side / 2, sideSpan, side, false, east ? "w" : "e", option, W, D);
+
+  const x0 = wrap && !east ? side + gap : 0.3;
+  const x1 = W - (wrap && east ? side + gap : 0.3);
+  const y0 = north + gap;
+  const y1 = D - south - gap;
+  const want = seatTarget();
+  const cuts = fixed.filter((zone) => zone.d > zone.w && zone.x > x0 && zone.x + zone.w < x1).sort((a, b) => a.x - b.x);
+  const blocks: Array<[number, number]> = [];
+  let from = x0;
+  for (const cut of cuts) {
+    blocks.push([from, cut.x]);
+    from = cut.x + cut.w;
+  }
+  blocks.push([from, x1]);
+  const total = blocks.reduce((sum, [a, b]) => sum + Math.max(0, b - a), 0) || 1;
+  let left = want;
+  const packed: string[] = [];
+  blocks.forEach(([a, b], index) => {
+    const share = index === blocks.length - 1 ? left : Math.round((want * Math.max(0, b - a)) / total);
+    left -= packDesks(entities, a, y0, b, y1, Math.max(0, share), option, packed, W, D, campus && b - a > 30);
+  });
+  notes.push(...new Set(packed.filter((note) => !note.includes("workstations"))));
+  if (left > 0) notes.push(`${want - left} of ${want} workstations fit with ${plan.aisle.toFixed(1)} m aisles.`);
+  placeBooths(entities, brief, option, [[x0 + 0.8, y0 + 0.8], [x1 - 0.8, y0 + 0.8], [x0 + 0.8, y1 - 0.8], [x1 - 0.8, y1 - 0.8]], notes, W, D);
+  notes.push(`Kept ${limits!.corridor.toFixed(1)} m escape corridors clear between the arrival band, the work floor, and the quiet band.`);
+  return entities;
+}
+
 function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
+  if (reserving()) return layoutFacing(brief, option, floor, notes);
   const entities: Entity[] = [];
   const { quiet, meet, amenity } = zoneDepths(floor);
   const cabins = cabinRooms();
@@ -714,7 +916,7 @@ function layoutWide(brief: Brief, option: OptionId, floor: Floor, notes: string[
 
 function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
   const entities: Entity[] = [];
-  const side = round2(Math.min(6.6, Math.max(3.3, floor.W * 0.4 * plan.quietScale)));
+  const side = round2(Math.min(reserving() ? 5 : 6.6, Math.max(3.3, floor.W * (reserving() ? 0.32 : 0.4) * plan.quietScale)));
   const amenity = round2(Math.min(5.0, Math.max(3.1, floor.D * 0.16 * plan.amenityScale)));
   const stack = fillBandProgram(
     [
@@ -726,7 +928,27 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
     floor.D - amenity,
   );
   const east = plan.spineEast;
-  const placed = placeBand(entities, ordered(stack), 0, east ? floor.W - side / 2 : side / 2, floor.D - amenity, side, false, east ? "w" : "e", option, floor.W, floor.D);
+  if (reserving()) {
+    const gap = lane();
+    const x = east ? floor.W - side - gap : side;
+    fixed.push({ x, y: 0, w: gap, d: floor.D });
+    assumeExit(x + gap / 2, floor.D);
+    assumeExit(x + gap / 2, 0);
+    const crossings = Math.max(limits!.exitCount - 2, Math.ceil(floor.D / (limits!.travel * 1.6)) - 1, 0);
+    for (let i = 0; i < Math.min(crossings, 6); i += 1) {
+      const y = round2(((i + 1) / (Math.min(crossings, 6) + 1)) * (floor.D - amenity));
+      fixed.push({ x: east ? 0 : side, y: y - gap / 2, w: floor.W - side, d: gap });
+      assumeExit(east ? 0 : floor.W, y);
+    }
+    for (const exit of limits!.exits) {
+      const ex = Math.min(floor.W, Math.max(0, exit.x));
+      const y = Math.min(floor.D, Math.max(0, exit.y));
+      const a = Math.min(ex, x + gap / 2);
+      const b = Math.max(ex, x + gap / 2);
+      fixed.push({ x: a - gap / 2, y: y - gap / 2, w: b - a + gap, d: gap });
+    }
+  }
+  const placed = placeBand(entities, ordered(stack), 0, east ? floor.W - side / 2 : side / 2, floor.D - amenity - (reserving() ? lane() : 0), side, false, east ? "w" : "e", option, floor.W, floor.D);
   if (placed < stack.length) notes.push(`Only ${placed} rooms fit along the ${round1(floor.D)} m spine.`);
   notes.push("Zoned reception at the entry, meetings and pantry toward arrival, and cabins deeper along the spine.");
   placeBand(
@@ -747,15 +969,16 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
   );
   packDesks(
     entities,
-    east ? 0.4 : side + 1.2,
+    east ? 0.4 : side + edge(1.2),
     0.4,
-    east ? floor.W - side - 1.2 : floor.W - 0.4,
-    floor.D - amenity - 1.2,
+    east ? floor.W - side - edge(1.2) : floor.W - 0.4,
+    floor.D - amenity - (reserving() && !entities.some((entity) => isRoom(entity) && entity.wall !== "open" && entity.y > floor.D - amenity) ? 0.6 : edge(1.2)),
     seatTarget(),
     option,
     notes,
     floor.W,
     floor.D,
+    !reserving(),
   );
   placeBooths(
     entities,
@@ -783,6 +1006,7 @@ function squareZones(floor: Floor) {
 }
 
 function layoutSquare(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
+  if (reserving()) return layoutFacing(brief, option, floor, notes);
   const entities: Entity[] = [];
   const { quiet, meet, amenity } = squareZones(floor);
   const side = round2(Math.min(5.6, Math.max(3.2, floor.W * 0.24)));
@@ -829,19 +1053,33 @@ function layoutCompact(brief: Brief, option: OptionId, floor: Floor, notes: stri
   if (canEnclose && program.cabins && floor.W >= 10.2) top.push(bandRoom("cabin", "Cabin 1", Math.min(program.cabinTarget, floor.W * 0.34)));
   if (canEnclose && program.focus && floor.W >= 11) top.push(bandRoom("focus", "Focus room"));
   if (canEnclose && limits?.toiletArea && floor.W >= 10) top.push(bandRoom("wc", "Washroom"), ...accessibleRoom());
+  if (reserving()) {
+    fixed.push({ x: floor.W - lane(), y: 0, w: lane(), d: floor.D });
+    assumeExit(floor.W - lane() / 2, floor.D);
+    assumeExit(floor.W - lane() / 2, 0);
+    for (const exit of limits!.exits) {
+      const ex = Math.min(floor.W, Math.max(0, exit.x));
+      const y = Math.min(floor.D, Math.max(0, exit.y));
+      fixed.push({ x: ex - lane() / 2, y: y - lane() / 2, w: floor.W - ex + lane() / 2, d: lane() });
+    }
+    if (floor.D - room - amenity - lane() * 2 < 3) top.length = 0;
+  }
   if (top.length) placeBand(entities, ordered(top), 0, room / 2, floor.W, room, true, "s", option, floor.W, floor.D);
   else notes.push("The compact floor kept collaboration open because the plate cannot hold extra enclosed rooms.");
   const amenities: BandRoom[] = [{ k: "reception", name: "Reception", min: 3.4, target: Math.max(3.4, floor.W * 0.4 * plan.arrivalBias), wall: "open" }];
   if (floor.W >= 12 || plan.option === "C") amenities.push({ k: "lounge", name: "Lounge", min: 3, target: Math.max(3, floor.W * (plan.option === "C" ? 0.3 : 0.26) * plan.arrivalBias), wall: "open" });
   amenities.push({ k: "pantry", name: "Pantry", min: 2.8, target: Math.max(2.8, floor.W * 0.32), wall: "solid" });
+  if (reserving() && !top.length && limits!.toiletArea && floor.W >= 9) amenities.unshift(bandRoom("wc", "Washroom"), ...accessibleRoom());
   placeBand(entities, plan.arrivalBias >= 1.12 && amenities.length === 3 ? [amenities[1], amenities[0], amenities[2]] : amenities, 0, floor.D - amenity / 2, floor.W, amenity, true, "n", option, floor.W, floor.D);
   const topUsed = top.length ? room : 0;
-  packDesks(entities, 0.35, topUsed + 1.05, floor.W - 0.35, floor.D - amenity - 1.05, seatTarget(), option, notes, floor.W, floor.D);
+  if (reserving()) packDesks(entities, 0.3, topUsed ? topUsed + lane() : 0.3, floor.W - lane(), floor.D - amenity - lane(), seatTarget(), option, notes, floor.W, floor.D, false);
+  else packDesks(entities, 0.35, topUsed + 1.05, floor.W - 0.35, floor.D - amenity - 1.05, seatTarget(), option, notes, floor.W, floor.D);
   if (brief.booth) placeBooths(entities, brief, option, [[floor.W - 1, topUsed + 1.3]], notes, floor.W, floor.D);
   return entities;
 }
 
 function layoutCampus(brief: Brief, option: OptionId, floor: Floor, notes: string[]) {
+  if (reserving()) return layoutFacing(brief, option, floor, notes, true);
   const entities: Entity[] = [];
   const { quiet, meet, amenity } = zoneDepths(floor);
   const cabins = cabinRooms();
@@ -949,10 +1187,11 @@ function packLeftovers(entities: Entity[], brief: Brief, option: OptionId, floor
         const kind = entity.k as FurnitureKind;
         const clear = clearanceOf(kind);
         const box = rect(entity);
-        markBox(blocked, nx, ny, cell, box, Math.max(0.08, clear.side * enforce));
+        markBox(blocked, nx, ny, cell, box, Math.max(0.08, clear.side * enforce, reserving() ? limits!.aisle * 0.5 : 0));
         if (enforce > 0 && clear.front > 0.1 && kind !== "plant") markBox(blocked, nx, ny, cell, frontZone(box, kind, entity.r, clear.front * enforce), 0);
       }
     }
+    if (reserving()) for (const zone of [...fixed, ...lanes, ...limits!.core]) markBox(blocked, nx, ny, cell, zone, 0);
     const reception = entities.find((entity) => entity.k === "reception");
     if (reception) {
       const spine = primaryAisle();
@@ -1033,10 +1272,16 @@ function reconcileNotes(notes: string[], entities: Entity[]) {
 function bounded<T>(next: LayoutLimits | undefined, run: () => T): T {
   const previous = limits;
   limits = next;
+  fixed = [];
+  lanes = [];
+  assumed = [];
   try {
     return run();
   } finally {
     limits = previous;
+    fixed = [];
+    lanes = [];
+    assumed = [];
   }
 }
 
@@ -1046,6 +1291,7 @@ export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0, b
 
 function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc {
   const floor = analyzeFloor(brief.W, brief.D);
+  if (limits?.reserve) fixed = fixedZones(limits, floor.W, floor.D);
   plan = strategyFor(option, floor, variation);
   program = architectProgram(brief, floor, option, limits);
   plan.aisle = program.aisle;
@@ -1076,6 +1322,7 @@ function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc
     ents: entities,
     fin: strategyFinish(option),
     notes,
+    ...(assumed.length ? { exits: assumed.slice(0, 12) } : {}),
   };
 }
 
@@ -1116,6 +1363,23 @@ function drawPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation: num
   const furnished = nameAndFurnish(structure, doc.W, doc.D, optionBrief, option, variation);
   const source = doc.notes.find((note) => note.startsWith("Converted from")) ?? `Converted from the uploaded floor plan.`;
   const notes = [source, `Architect scheme: ${plan.architect} · ${plan.scheme}.`, plan.intent, ...conceptNotes({ ...brief, W: doc.W, D: doc.D }, floor, option, limits), `${plan.name} strategy kept the uploaded rooms and walls, then named and furnished them from the brief.`];
+  if (limits?.reserve) {
+    if (!limits.exits.length) for (const exit of doc.exits ?? []) assumeExit(exit.x, exit.y);
+    const exits = limits.exits.length ? limits.exits : assumed;
+    fixed = [...limits.core, ...exits.map((exit) => exitApproach(exit, doc.W, doc.D, lane()))];
+    lanes = roomLanes(furnished.entities, lane());
+    for (const room of furnished.entities) {
+      if (!isRoom(room)) continue;
+      room.dw = Math.max(room.dw ?? 0, limits.door);
+      room.ds ??= "in";
+    }
+    furnished.entities = furnished.entities.filter((entity) => {
+      if (isRoom(entity) || furnitureSpec(entity)?.part) return true;
+      const box = rect(entity);
+      if (blockedBy(limits!.core, box)) return false;
+      return !blockedBy(fixed, box) || furnished.entities.some((room) => isRoom(room) && room.wall !== "open" && inside(box, rect(room), 0.05));
+    });
+  }
   packLeftovers(furnished.entities, optionBrief, option, floor, notes);
   reconcileNotes(notes, furnished.entities);
   return {
@@ -1124,6 +1388,7 @@ function drawPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation: num
     ents: furnished.entities,
     fin: strategyFinish(option),
     notes,
+    ...(assumed.length ? { exits: assumed.slice(0, 12) } : {}),
   };
 }
 

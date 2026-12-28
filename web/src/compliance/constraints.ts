@@ -46,6 +46,8 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
     aisle: round2(limit("access.aisle.width", 0.9)),
     door: round2(Math.max(DEFAULT_DOOR_WIDTH, limit("access.door.width", DEFAULT_DOOR_WIDTH))),
     exitWidth,
+    exitCount,
+    travel: round2(limit("egress.travel.distance", 30)),
     roomMin: round2(limit("space.cabin.width", 1)),
     roomArea: round2(limit("space.cabin.area", 3)),
     toiletArea: round2(toiletAreaFor(closets, sanitation ? param(sanitation, "areaPerCloset", 3.2) : 3.2)),

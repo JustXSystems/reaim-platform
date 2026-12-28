@@ -4,6 +4,9 @@ import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, pla
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance } from "../src/compliance/evaluate";
 import { constraintsFor, waterClosets } from "../src/compliance/constraints";
+import { compliantLayout, compliantOptions, compliantPlan } from "../src/compliance/generate";
+import { repairLayout } from "../src/compliance/repair";
+import { hit, rect } from "../src/studio/geometry";
 import { deriveBrief } from "../src/knowledge/rules";
 import { layoutFromBrief } from "../src/studio/layout";
 import { architectProgram } from "../src/studio/program";
@@ -209,5 +212,61 @@ describe("compliance constraints", () => {
     assert.ok(rooms.every((room) => room.dw === 1));
     assert.ok(rooms.some((room) => room.k === "wc"));
     assert.ok(layoutFromBrief(brief, "B", 1).ents.every((entity) => entity.dw === undefined));
+  });
+});
+
+describe("compliant generation", () => {
+  for (const [W, D] of [[12, 10], [16, 28], [22, 20], [30, 18], [48, 32]]) {
+    test(`a ${W} x ${D} m floor meets the escape guidelines`, () => {
+      const brief = deriveBrief(W, D);
+      const options = compliantOptions(brief, 1, context());
+      for (const doc of Object.values(options)) {
+        const report = evaluateCompliance(doc, context());
+        assert.equal(report.counts.fail, 0, JSON.stringify(report.results.filter((result) => result.status === "fail").map((result) => result.topic)));
+        assert.ok((doc.exits?.length ?? 0) >= 2);
+        assert.match(doc.notes.at(-1)!, /^Checked against/);
+      }
+    });
+  }
+
+  test("placed exits and core areas are kept clear", () => {
+    const core = { id: "c1", kind: "core" as const, x: 12, y: 0, w: 3, d: 3 };
+    const building = context({ exits: [placeExit(5, 18, 30, 18, "x1"), placeExit(25, 0, 30, 18, "x2")], core: [core] });
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, building);
+    assert.equal(doc.exits, undefined);
+    assert.ok(doc.ents.every((entity) => !hit(rect(entity), core, 0.05)));
+    const report = evaluateCompliance(doc, building);
+    assert.equal(report.assumedExits, false);
+    assert.equal(report.counts.fail, 0);
+  });
+
+  test("repair clears furniture that blocks an exit", () => {
+    const building = context({ exits: [placeExit(0, 6, 20, 12, "x1"), placeExit(20, 6, 20, 12, "x2")] });
+    const doc = floor(20, 12, [
+      { id: "e1", k: "meeting", x: 10, y: 2, r: 0, w: 4, d: 4, wall: "solid", door: "s", dw: 0.7 },
+      { id: "e2", k: "store", x: 0.6, y: 6, r: 1 },
+    ]);
+    const limits = constraintsFor(20, 12, 20, building);
+    const repaired = repairLayout(doc, evaluateCompliance(doc, building), building, limits);
+    assert.equal(repaired.doc.ents.find((entity) => entity.id === "e1")?.dw, limits.door);
+    assert.ok(!repaired.doc.ents.some((entity) => entity.id === "e2"));
+    assert.ok(repaired.changes.length > 0);
+  });
+
+  test("uploaded plans are furnished around reserved exits", () => {
+    const plan: LayoutDoc = {
+      ...floor(24, 16, [{ id: "e1", k: "meeting", x: 3, y: 2, r: 0, w: 6, d: 4, wall: "glass", door: "s" }]),
+      notes: ["Converted from plan.png."],
+    };
+    const doc = compliantPlan(deriveBrief(24, 16), "B", plan, 0, context());
+    assert.equal(doc.ents.find((entity) => entity.id === "e1")?.door, "s");
+    assert.ok((doc.exits?.length ?? 0) >= 2);
+    assert.equal(evaluateCompliance(doc, context()).counts.fail, 0);
+  });
+
+  test("new studios are generated with compliance checks", () => {
+    const state = createStudioState();
+    assert.match(state.opt.B.notes.at(-1)!, /^Checked against/);
+    assert.deepEqual(sanitizeDoc(state.opt.B).exits, state.opt.B.exits);
   });
 });

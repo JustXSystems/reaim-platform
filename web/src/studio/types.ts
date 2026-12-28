@@ -101,6 +101,8 @@ export type LayoutDoc = {
   ents: Entity[];
   fin: FinishId;
   notes: string[];
+  /** Exit positions the generator assumed when none were placed. */
+  exits?: Array<{ x: number; y: number; width: number }>;
 };
 
 export type VersionRecord = {
@@ -156,6 +158,8 @@ export type LayoutLimits = {
   aisle: number;
   door: number;
   exitWidth: number;
+  exitCount: number;
+  travel: number;
   roomMin: number;
   roomArea: number;
   toiletArea: number;

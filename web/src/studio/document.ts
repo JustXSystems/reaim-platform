@@ -1,9 +1,9 @@
 import { defaultContext, sanitizeContext } from "@/compliance/context";
+import { compliantOptions } from "@/compliance/generate";
 import { jurisdictionForCity } from "@/compliance/resolve";
 import { defaultLook, deriveBrief, topo } from "@/knowledge/rules";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
-import { generateOptions } from "./layout";
 import type {
   ApprovalStatus,
   Brief,
@@ -46,7 +46,7 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
   }
-  if (regenerate && !next.under) next.opt = generateOptions(next.brief);
+  if (regenerate && !next.under) next.opt = compliantOptions(next.brief, 0, next.building);
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
   }
@@ -77,7 +77,8 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
   }
 
   const brief = project ? briefFromProject(project) : defaultBrief();
-  const opt = generateOptions(brief);
+  const building = defaultContext(project?.city);
+  const opt = compliantOptions(brief, 0, building);
   if (project) {
     const finish = finishFromProject(project.finish_level);
     opt.A.fin = finish;
@@ -103,7 +104,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
     ],
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },
     under: null,
-    building: defaultContext(project?.city),
+    building,
   };
 }
 
@@ -160,6 +161,14 @@ export function sanitizeDoc(value: unknown): LayoutDoc {
     ents: doc.ents.map(cleanEntity).filter((entity): entity is Entity => Boolean(entity)),
     fin: asFinish(doc.fin),
     notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 40) : [],
+    ...(Array.isArray(doc.exits) && doc.exits.length
+      ? {
+          exits: doc.exits
+            .filter((exit) => exit && [exit.x, exit.y, exit.width].every((value) => Number.isFinite(Number(value))))
+            .slice(0, 12)
+            .map((exit) => ({ x: clamp(Number(exit.x), 0, 200), y: clamp(Number(exit.y), 0, 200), width: clamp(Number(exit.width), 0.5, 6) })),
+        }
+      : {}),
   };
 }
 

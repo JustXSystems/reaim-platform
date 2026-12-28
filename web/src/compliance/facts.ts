@@ -148,23 +148,22 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
   const ny = Math.max(1, Math.ceil(doc.D / g));
   const size = nx * ny;
   const grid: Grid = { g, nx, ny, blocked: new Uint8Array(size), owner: new Int16Array(size).fill(-1), clear: new Float32Array(size) };
-  const wall = Math.max(0.1, g * 0.55);
+  // Walls sit inside each room so the corridor outside keeps its drawn width.
+  const wall = Math.max(0.1, g);
   rooms.forEach((room, index) => {
     if (room.wall === "open") return;
     const box = rect(room);
-    fill(grid, box, (c) => (grid.owner[c] = index));
     const door = doors.find((item) => item.room.id === room.id)!;
     const half = Math.max(door.width / 2, g * 1.1);
-    const mark = (c: number, x: number, y: number) => {
+    fill(grid, box, (c, x, y) => {
+      grid.owner[c] = index;
+      const inset = Math.min(x - box.x, box.x + box.w - x, y - box.y, box.y + box.d - y);
+      if (inset >= wall) return;
       const along = door.ny ? Math.abs(x - door.x) : Math.abs(y - door.y);
       const across = door.ny ? Math.abs(y - door.y) : Math.abs(x - door.x);
       if (along <= half && across <= wall + g) return;
       grid.blocked[c] = 1;
-    };
-    fill(grid, { x: box.x - wall, y: box.y - wall, w: box.w + 2 * wall, d: 2 * wall }, mark);
-    fill(grid, { x: box.x - wall, y: box.y + box.d - wall, w: box.w + 2 * wall, d: 2 * wall }, mark);
-    fill(grid, { x: box.x - wall, y: box.y - wall, w: 2 * wall, d: box.d + 2 * wall }, mark);
-    fill(grid, { x: box.x + box.w - wall, y: box.y - wall, w: 2 * wall, d: box.d + 2 * wall }, mark);
+    });
   });
   for (const entity of doc.ents) {
     if (isRoom(entity)) continue;

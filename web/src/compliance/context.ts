@@ -162,28 +162,49 @@ export function assumedExits(doc: LayoutDoc, count = 2, width = DEFAULT_EXIT_WID
   const candidates = open.length ? open : perimeter(W, D);
   const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
   const chosen = [candidates.reduce((best, point) => (distance(point, anchor) < distance(best, anchor) ? point : best), candidates[0] ?? { x: W / 2, y: D, side: "s" as DoorSide })];
+  const samples: Array<{ x: number; y: number }> = [];
+  const step = Math.max(2, Math.sqrt((W * D) / 150));
+  for (let x = step / 2; x < W; x += step) for (let y = step / 2; y < D; y += step) samples.push({ x, y });
+  const walkTo = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const reach = samples.map((sample) => walkTo(sample, chosen[0]));
+  const pool = candidates.filter((_, index) => index % 2 === 0);
   while (chosen.length < count) {
-    let best = candidates[0];
-    let spread = -1;
-    for (const point of candidates) {
-      const gap = Math.min(...chosen.map((other) => distance(point, other)));
-      if (gap > spread) {
-        spread = gap;
+    let best: (typeof candidates)[number] | undefined;
+    let score = Infinity;
+    for (const point of pool) {
+      if (chosen.some((other) => distance(point, other) < Math.min(8, Math.hypot(W, D) / 3))) continue;
+      let worst = 0;
+      let sum = 0;
+      samples.forEach((sample, index) => {
+        const value = Math.min(reach[index], walkTo(sample, point));
+        worst = Math.max(worst, value);
+        sum += value;
+      });
+      const total = worst * 4 + sum / samples.length;
+      if (total < score) {
+        score = total;
         best = point;
       }
     }
-    if (!best || spread < 2) break;
+    if (!best) break;
     chosen.push(best);
+    const picked = best;
+    samples.forEach((sample, index) => (reach[index] = Math.min(reach[index], walkTo(sample, picked))));
   }
   return chosen.map((point, index) => ({ id: `a${index + 1}`, x: round2(point.x), y: round2(point.y), side: point.side, width, kind: "door", swing: "out", assumed: true }));
 }
 
 export function assumedExitCount(W: number, D: number) {
-  return clamp(Math.ceil(Math.hypot(W, D) / 40) + 1, 2, 6);
+  return clamp(Math.ceil((W + D) / 36), 2, 8);
 }
 
 export function effectiveExits(context: BuildingContext, doc: LayoutDoc, width = DEFAULT_EXIT_WIDTH): ExitPoint[] {
-  if (!context.exits.length) return assumedExits(doc, assumedExitCount(doc.W, doc.D), width);
+  if (!context.exits.length) {
+    if (doc.exits?.length) {
+      return doc.exits.map((exit, index) => ({ id: `a${index + 1}`, x: exit.x, y: exit.y, width: Math.max(exit.width, width), kind: "door", swing: "out", side: sideOf(exit.x, exit.y, doc.W, doc.D), assumed: true }));
+    }
+    return assumedExits(doc, assumedExitCount(doc.W, doc.D), width);
+  }
   return context.exits.map((exit) => {
     const x = clamp(exit.x, 0, doc.W);
     const y = clamp(exit.y, 0, doc.D);
