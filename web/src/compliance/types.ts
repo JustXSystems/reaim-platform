@@ -38,11 +38,13 @@ export type BuildingContext = {
   staircases?: number;
   /** Client headcount used for the tenant staircase check. */
   headcount?: number;
+  /** Confirmed WC, EWC, and wash-basin counts from the uploaded warm shell. */
+  fixtures?: { wc?: number; ewc?: number; basins?: number };
   exits: ExitPoint[];
   core: CoreArea[];
 };
 
-export type InputKey = "buildingHeight" | "floorLevel" | "sprinklered" | "ceilingHeight" | "exits" | "staircases";
+export type InputKey = "buildingHeight" | "floorLevel" | "sprinklered" | "ceilingHeight" | "exits" | "staircases" | "fixtures";
 
 export type Condition = {
   occupancy?: Occupancy[];

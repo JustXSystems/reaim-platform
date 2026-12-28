@@ -32,7 +32,7 @@ export function classifyLabel(text: string): { kind: RoomKind; name: string; wal
   if (/CABIN|OFFICE/.test(key)) return { kind: "cabin", name: title(raw), wall: "glass" };
   if (/PANTRY|KITCHEN|CAFE/.test(key)) return { kind: "pantry", name: title(raw), wall: "solid" };
   if (/LOUNGE|ATRIUM/.test(key)) return { kind: "lounge", name: title(raw), wall: "open" };
-  if (/WC|WASH|TOILET|RESTROOM/.test(key)) return { kind: "wc", name: title(raw) === "Wc" ? "WC" : title(raw), wall: "solid" };
+  if (/EWC|WC|WASH|TOILET|RESTROOM/.test(key)) return { kind: "wc", name: /\bEWC\b/.test(key) ? "EWC" : title(raw) === "Wc" ? "WC" : title(raw), wall: "solid" };
   if (/STAIR/.test(key)) return { kind: "other", name: title(raw), wall: "solid" };
   if (/CORE|IT\b|SERVER|LIFT/.test(key)) return { kind: "it", name: title(raw), wall: "solid" };
   if (/STORE|STORAGE|LAB/.test(key)) return { kind: "storeroom", name: title(raw), wall: "solid" };

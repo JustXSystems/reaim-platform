@@ -32,10 +32,7 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
   const per = corridorRule?.limit?.per;
   const corridor = per ? Math.max(per.min ?? 0, (occupants / exitCount) * per.factor) : limit("egress.corridor.width", 1.5);
 
-  const sanitation = find("sanitation.wc.count");
-  const closets = context.sharedToilets || !sanitation ? 0 : waterClosets(occupants, param(sanitation, "perMale", 25), param(sanitation, "perFemale", 15));
-  const toilet = find("access.toilet.size");
-  const accessibleToilet = toilet ? { w: param(toilet, "width", 2.2), d: param(toilet, "depth", 2.3) } : null;
+  const accessibleToilet = null;
 
   return {
     corridor: round2(Math.max(corridor, limit("access.route.width", 0))),
@@ -48,7 +45,7 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
     cabinTravel: round2(limit("space.cabin.exit", limit("egress.travel.distance", 30))),
     roomMin: round2(limit("space.cabin.width", 1)),
     roomArea: round2(limit("space.cabin.area", 3)),
-    toiletArea: round2(toiletAreaFor(closets, sanitation ? param(sanitation, "areaPerCloset", 3.2) : 3.2)),
+    toiletArea: 0,
     toiletMin: round2(limit("space.toilet.area", 1.1)),
     pantryArea: round2(limit("space.pantry.area", 5)),
     pantryWidth: round2(find("space.pantry.area") ? param(find("space.pantry.area")!, "width", 1.8) : 1.8),

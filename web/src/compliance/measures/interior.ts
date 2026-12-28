@@ -12,7 +12,66 @@ export function waterClosets(occupants: number, perMale = 25, perFemale = 15) {
 }
 
 export function isAccessibleToilet(room: { k: string; name?: string }) {
-  return room.k === "wc" && /accessible|disabled|differently/i.test(room.name ?? "");
+  return room.k === "wc" && /accessible|disabled|differently|\bewc\b/i.test(room.name ?? "");
+}
+
+const EWC_NAME = /\b(ewc|accessible(?:\s+wc)?|pwd|disabled)\b/i;
+const WC_NAME = /\b(wc|w\.c\.|water closet)\b/i;
+const BASIN_NAME = /\b(basins?|whb|wash basins?)\b/i;
+const WASHROOM_NAME = /\b(washroom|toilet|restroom|wc)\b/i;
+
+function labelledCount(text: string, kind: RegExp) {
+  if (!kind.test(text)) return 0;
+  const numbered = text.match(new RegExp(`(\\d+)\\s*${kind.source}|${kind.source}\\s*[x×:]?\\s*(\\d+)`, "i"));
+  if (numbered) return Number(numbered[1] || numbered[2]);
+  return 1;
+}
+
+function sanitationPeople(facts: Facts) {
+  return facts.context.headcount && facts.context.headcount > 0 ? facts.context.headcount : facts.occupants;
+}
+
+/** Reads WC, EWC, and basin counts from confirmed values, drawing labels, and room names. */
+export function fixtureCounts(facts: Facts) {
+  const confirmed = facts.context.fixtures ?? {};
+  let wc = 0;
+  let ewc = 0;
+  let basins = 0;
+  let labelled = false;
+  let washrooms = 0;
+  for (const entity of facts.doc.ents) {
+    const name = entity.name ?? "";
+    if (!name) {
+      if (entity.k === "wc") washrooms += 1;
+      continue;
+    }
+    if (entity.k === "wc" || WASHROOM_NAME.test(name) || EWC_NAME.test(name)) washrooms += 1;
+    if (EWC_NAME.test(name)) {
+      ewc += labelledCount(name, EWC_NAME);
+      labelled = true;
+    } else if (WC_NAME.test(name)) {
+      wc += labelledCount(name, WC_NAME);
+      labelled = true;
+    }
+    if (BASIN_NAME.test(name)) {
+      basins += labelledCount(name, BASIN_NAME);
+      labelled = true;
+    }
+  }
+  const value = {
+    wc: confirmed.wc ?? wc,
+    ewc: confirmed.ewc ?? ewc,
+    basins: confirmed.basins ?? basins,
+  };
+  const confirmedAll = confirmed.wc !== undefined && confirmed.ewc !== undefined && confirmed.basins !== undefined;
+  const known = confirmedAll || labelled || washrooms === 0;
+  return { ...value, closets: value.wc + value.ewc, known, washrooms, confirmed: Boolean(confirmed.wc !== undefined || confirmed.ewc !== undefined || confirmed.basins !== undefined) };
+}
+
+function sanitaryMessage(kind: string, found: number, required: number, people: number) {
+  if (found < required) return `${kind} shortfall: ${found} on the layout, ${required} required for ${people} people. Raise this with the developer.`;
+  if (found > required) return `${kind} excess: ${found} on the layout, ${required} required for ${people} people.`;
+  return `${kind} comply with NBC for ${people} people: ${found} provided, ${required} required.`;
 }
 
 const area = (room: Room) => room.w * room.d;
@@ -171,27 +230,48 @@ const toiletSize: Measure = (facts, rule) => {
 };
 
 const closets: Measure = (facts, rule) => {
-  const required = waterClosets(facts.occupants, param(rule, "perMale", 25), param(rule, "perFemale", 15));
-  const each = param(rule, "areaPerCloset", 3.2);
+  const people = sanitationPeople(facts);
+  const required = waterClosets(people, param(rule, "perMale", 25), param(rule, "perFemale", 15));
+  const counts = fixtureCounts(facts);
   const toilets = facts.rooms.filter((room) => room.k === "wc");
-  const value = toilets.reduce((sum, room) => sum + (isAccessibleToilet(room) ? 1 : Math.floor(area(room) / each + 0.05)), 0);
+  if (!counts.known) {
+    return {
+      status: "needs_input",
+      missingInputs: ["fixtures"],
+      entityIds: toilets.map((room) => room.id),
+      geometry: marks(toilets),
+      message: "Enter the confirmed WC and EWC counts from the uploaded washrooms.",
+    };
+  }
   return {
-    value,
+    value: counts.closets,
     required,
     entityIds: toilets.map((room) => room.id),
     geometry: marks(toilets),
-    message: `About ${value} water closets fit in the washroom area for ${facts.occupants} occupants.`,
+    message: `${sanitaryMessage("Water closets", counts.closets, required, people)} Counted ${counts.wc} WC and ${counts.ewc} EWC.`,
   };
 };
 
 const fixtures: Measure = (facts, rule) => {
-  const basin = Math.ceil(facts.occupants / param(rule, "perBasin", 25));
-  const water = Math.ceil(facts.occupants / param(rule, "perWater", 100));
-  const male = Math.ceil(facts.occupants / 2);
+  const people = sanitationPeople(facts);
+  const basin = Math.ceil(people / param(rule, "perBasin", 25));
+  const water = Math.ceil(people / param(rule, "perWater", 100));
+  const male = Math.ceil(people / 2);
   const urinals = male <= 6 ? 0 : male <= 20 ? 1 : male <= 45 ? 2 : male <= 70 ? 3 : male <= 100 ? 4 : 4 + Math.ceil((male - 100) / 50);
+  const counts = fixtureCounts(facts);
+  if (!counts.known && counts.basins === 0 && facts.context.fixtures?.basins === undefined) {
+    return {
+      status: "needs_input",
+      missingInputs: ["fixtures"],
+      message: `Enter the confirmed wash-basin count. NBC needs about ${basin} wash basins, ${urinals} urinals, and ${water} drinking water ${water === 1 ? "point" : "points"} for ${people} people.`,
+    };
+  }
+  const found = counts.basins;
   return {
-    status: "manual_review",
-    message: `Provide about ${basin} wash basins, ${urinals} urinals, and ${water} drinking water ${water === 1 ? "point" : "points"} for ${facts.occupants} occupants.`,
+    value: found,
+    required: basin,
+    status: found < basin ? "fail" : "pass",
+    message: `${sanitaryMessage("Wash basins", found, basin, people)} Also provide about ${urinals} urinals and ${water} drinking water ${water === 1 ? "point" : "points"}.`,
   };
 };
 

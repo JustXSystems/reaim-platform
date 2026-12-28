@@ -270,8 +270,11 @@ export function CompliancePanel({
           <NumberField label="Floor level" value={context.floorLevel} min={-5} max={150} step={1} onCommit={(floorLevel) => update({ floorLevel })} />
           <NumberField label="Ceiling height, m" value={context.ceilingHeight} min={1.5} max={20} step={0.05} onCommit={(ceilingHeight) => update({ ceilingHeight })} />
           <NumberField label="Tenant staircases" value={context.staircases} min={0} max={40} step={1} onCommit={(staircases) => update({ staircases })} />
+          <NumberField label="Confirmed WC" value={context.fixtures?.wc} min={0} max={200} step={1} onCommit={(wc) => update({ fixtures: { ...context.fixtures, wc } })} />
+          <NumberField label="Confirmed EWC" value={context.fixtures?.ewc} min={0} max={200} step={1} onCommit={(ewc) => update({ fixtures: { ...context.fixtures, ewc } })} />
+          <NumberField label="Confirmed wash basins" value={context.fixtures?.basins} min={0} max={200} step={1} onCommit={(basins) => update({ fixtures: { ...context.fixtures, basins } })} />
         </div>
-        <p className="studio-muted">Leave tenant staircases empty to count stair cores, stair exits, and rooms named Stair. Assumed door exits are not counted.</p>
+        <p className="studio-muted">Leave tenant staircases empty to count stair cores, stair exits, and rooms named Stair. Assumed door exits are not counted. Leave fixture counts empty to read WC, EWC, and basin labels from the uploaded plan.</p>
         <label className="compliance-check">
           <input type="checkbox" checked={context.airConditioned} onChange={(event) => update({ airConditioned: event.target.checked })} />
           Air-conditioned

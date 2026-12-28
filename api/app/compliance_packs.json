@@ -426,7 +426,7 @@
             "width": 2.2,
             "depth": 2.3
           },
-          "suggestion": "Add an accessible toilet of the required size."
+          "suggestion": "Ask the developer to provide an accessible toilet of the required size."
         },
         {
           "topic": "access.door.manoeuvre",
@@ -572,7 +572,7 @@
             "value": 1.1,
             "unit": "m²"
           },
-          "suggestion": "Enlarge the toilet room."
+          "suggestion": "Ask the developer to enlarge the existing toilet room."
         },
         {
           "topic": "sanitation.wc.count",
@@ -603,12 +603,12 @@
             "perFemale": 15,
             "areaPerCloset": 3.2
           },
-          "suggestion": "Enlarge the washroom, or mark toilets as shared in the building core."
+          "suggestion": "Raise the WC shortfall with the developer, or mark toilets as shared in the building core."
         },
         {
           "topic": "sanitation.fixtures",
           "title": "Wash basins, urinals, and drinking water",
-          "summary": "Other sanitary fixtures follow the occupant load.",
+          "summary": "Wash basins follow the occupant load. Urinals and drinking water stay as supporting notes.",
           "category": "sanitation",
           "severity": "mandatory",
           "source": {
@@ -619,10 +619,20 @@
           "appliesWhen": {
             "sharedToilets": false
           },
+          "limit": {
+            "op": ">=",
+            "per": {
+              "of": "occupants",
+              "factor": 0.04,
+              "ceil": true
+            },
+            "unit": "basins"
+          },
           "params": {
             "perBasin": 25,
             "perWater": 100
-          }
+          },
+          "suggestion": "Raise the wash-basin shortfall with the developer, or mark toilets as shared in the building core."
         },
         {
           "topic": "services.ventilation",
@@ -924,7 +934,7 @@
             "width": 1.5,
             "depth": 1.75
           },
-          "suggestion": "Add an accessible toilet of the required size."
+          "suggestion": "Ask the developer to provide an accessible toilet of the required size."
         },
         {
           "topic": "sanitation.wc.count",
@@ -955,7 +965,7 @@
             "perFemale": 15,
             "areaPerCloset": 3.2
           },
-          "suggestion": "Enlarge the washroom, or mark toilets as shared in the building core."
+          "suggestion": "Raise the WC shortfall with the developer, or mark toilets as shared in the building core."
         }
       ]
     },
@@ -1142,7 +1152,7 @@
             "width": 1.5,
             "depth": 1.75
           },
-          "suggestion": "Add an accessible toilet of the required size."
+          "suggestion": "Ask the developer to provide an accessible toilet of the required size."
         },
         {
           "topic": "space.ceiling.height",

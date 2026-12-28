@@ -27,13 +27,10 @@ const APPLY = new Set([
   "access.turning.space",
   "access.aisle.width",
   "access.facade.clearance",
-  "access.toilet.size",
   "space.cabin.area",
   "space.cabin.width",
   "space.cabin.exit",
-  "space.toilet.area",
   "space.pantry.area",
-  "sanitation.wc.count",
 ]);
 
 export type ApplyResult = { doc: LayoutDoc; context: BuildingContext; changes: string[] };
@@ -337,32 +334,6 @@ export function applyGuideline(source: LayoutDoc, context: BuildingContext, topi
       if (growRoom(doc, room, minW, minD, limits.core)) count += 1;
     }
     if (count) changes.push(`Enlarged ${count} ${count === 1 ? "cabin" : "cabins"} to the minimum size.`);
-  }
-
-  if (topic === "space.toilet.area" || topic === "sanitation.wc.count") {
-    const toilets = rooms().filter((room) => room.k === "wc" && !isAccessibleToilet(room));
-    const need = topic === "sanitation.wc.count" ? Math.max(limits.toiletArea, 1.1) : 1.1;
-    let count = 0;
-    if (!toilets.length && addRoom(doc, "wc", "Washroom", Math.max(2.4, Math.sqrt(need)), Math.max(2.2, need / 2.4), "s", "in", limits)) count += 1;
-    for (const room of toilets) {
-      const depth = room.d;
-      const width = Math.max(room.w, need / Math.max(depth, 0.1));
-      if (growRoom(doc, room, width, Math.max(depth, need / Math.max(width, 0.1)), limits.core)) count += 1;
-    }
-    if (count) changes.push("Enlarged the washroom for the required sanitary fixtures.");
-  }
-
-  if (topic === "access.toilet.size") {
-    const size = limits.accessibleToilet ?? { w: 2.2, d: 2.3 };
-    const named = rooms().find((room) => isAccessibleToilet(room));
-    if (named) {
-      if (growRoom(doc, named, Math.min(size.w, size.d), Math.max(size.w, size.d), limits.core) || growRoom(doc, named, Math.max(size.w, size.d), Math.min(size.w, size.d), limits.core)) {
-        named.ds = "out";
-        changes.push(`Enlarged the accessible toilet to ${size.w.toFixed(2)} × ${size.d.toFixed(2)} m.`);
-      }
-    } else if (addRoom(doc, "wc", "Accessible WC", size.w + 0.05, size.d + 0.05, "s", "out", limits)) {
-      changes.push(`Added an accessible toilet of ${size.w.toFixed(2)} × ${size.d.toFixed(2)} m.`);
-    }
   }
 
   if (topic === "space.pantry.area") {

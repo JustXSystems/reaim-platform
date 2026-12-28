@@ -441,7 +441,8 @@ describe("layout engine across floor sizes", () => {
     if (!(efficient.seats > premium.seats)) fail("32 × 16 m program", "Optimized did not plan more seats than Premium");
     if (premium.meetings.length < balanced.meetings.length) fail("32 × 16 m program", "Premium meeting mix was thinner than Balanced");
     const large = architectProgram(brief(48, 32, 40), { W: 48, D: 32, area: 1536 }, "B");
-    if (!large.wc || !large.store || !large.it) fail("48 × 32 m program", "large floor missed occupancy support rooms");
+    if (large.wc) fail("48 × 32 m program", "program still designed washrooms");
+    if (!large.store || !large.it) fail("48 × 32 m program", "large floor missed occupancy support rooms");
     const generated = generateOptions(brief32, 1);
     if (!generated.A.notes.some((note) => note.includes("m² per person"))) {
       fail("32 × 16 m option A", "architect program note was missing");

@@ -100,6 +100,12 @@ function floor(W: number, D: number, ents: LayoutDoc["ents"] = []): LayoutDoc {
   return { W, D, ents, fin: "signature", notes: [] };
 }
 
+const FIXTURE_FAILS = new Set(["sanitation.wc.count", "sanitation.fixtures", "access.toilet.size"]);
+
+function escapeFails(report: ReturnType<typeof evaluateCompliance>) {
+  return report.results.filter((result) => result.status === "fail" && !FIXTURE_FAILS.has(result.topic)).map((result) => result.topic);
+}
+
 describe("building context", () => {
   test("new studios take their jurisdiction from the project city", () => {
     const project = { name: "Office", city: "Pune", area_sqft: 4200, seats: 40, finish_level: "standard" };
@@ -293,7 +299,7 @@ describe("compliance constraints", () => {
     assert.equal(limits.pantryWidth, 1.8);
     assert.equal(limits.toiletMin, 1.1);
     assert.equal(waterClosets(54), 4);
-    assert.ok(limits.toiletArea > 0);
+    assert.equal(limits.toiletArea, 0);
     assert.equal(constraintsFor(30, 18, 40, context({ sharedToilets: true })).toiletArea, 0);
   });
 
@@ -307,13 +313,13 @@ describe("compliance constraints", () => {
     assert.ok(architectProgram(brief, measure, "A", { ...limits, roomMin: 6 }).meetings.every((room) => room.min >= 6));
   });
 
-  test("limited layouts carry door details and a washroom", () => {
+  test("limited layouts carry door details and do not add washrooms", () => {
     const brief = deriveBrief(30, 18);
     const limits = { ...constraintsFor(30, 18, brief.ws, context()), door: 1, reserve: false };
     const doc = layoutFromBrief(brief, "B", 1, limits);
     const rooms = doc.ents.filter((entity) => entity.w);
     assert.ok(rooms.every((room) => room.dw === 1));
-    assert.ok(rooms.some((room) => room.k === "wc"));
+    assert.equal(rooms.some((room) => room.k === "wc"), false);
     assert.ok(layoutFromBrief(brief, "B", 1).ents.every((entity) => entity.dw === undefined));
   });
 });
@@ -325,7 +331,8 @@ describe("compliant generation", () => {
       const options = compliantOptions(brief, 1, context());
       for (const doc of Object.values(options)) {
         const report = evaluateCompliance(doc, context());
-        assert.equal(report.counts.fail, 0, JSON.stringify(report.results.filter((result) => result.status === "fail").map((result) => result.topic)));
+        assert.deepEqual(escapeFails(report), []);
+        assert.equal(doc.ents.some((entity) => entity.k === "wc"), false);
         assert.ok((doc.exits?.length ?? 0) >= 2);
         assert.match(doc.notes.at(-1)!, /^Checked against/);
         assert.ok(doc.notes.some((note) => note.startsWith("Planned with") && note.includes("travel") && note.includes("dead-end")));
@@ -341,7 +348,7 @@ describe("compliant generation", () => {
     assert.ok(doc.ents.every((entity) => !hit(rect(entity), core, 0.05)));
     const report = evaluateCompliance(doc, building);
     assert.equal(report.assumedExits, false);
-    assert.equal(report.counts.fail, 0);
+    assert.deepEqual(escapeFails(report), []);
   });
 
   test("repair clears furniture that blocks an exit", () => {
@@ -367,6 +374,25 @@ describe("compliant generation", () => {
     assert.equal(doc.ents.find((entity) => entity.id === "e1")?.door, "s");
     assert.ok((doc.exits?.length ?? 0) >= 2);
     assert.equal(evaluateCompliance(doc, building).counts.fail, 0);
+  });
+
+  test("uploaded washrooms are kept and counted", () => {
+    const plan: LayoutDoc = {
+      ...floor(24, 16, [
+        { id: "e1", k: "meeting", x: 3, y: 2, r: 0, w: 6, d: 4, wall: "glass", door: "s" },
+        { id: "e2", k: "wc", x: 20, y: 2, r: 0, w: 3, d: 3, wall: "solid", door: "s", name: "2 WC" },
+        { id: "e3", k: "wc", x: 20, y: 6, r: 0, w: 2.4, d: 2.6, wall: "solid", door: "w", name: "EWC" },
+        { id: "e4", k: "wc", x: 20, y: 10, r: 0, w: 2.2, d: 2.2, wall: "solid", door: "w", name: "2 Basin" },
+      ]),
+      notes: ["Converted from plan.png."],
+    };
+    const building = context({ headcount: 30 });
+    const doc = compliantPlan(deriveBrief(24, 16), "B", plan, 0, building);
+    assert.ok(doc.ents.some((entity) => entity.id === "e2" && entity.k === "wc"));
+    assert.equal(doc.ents.filter((entity) => entity.k === "wc").length, 3);
+    const report = evaluateCompliance(doc, building);
+    assert.equal(report.results.find((result) => result.topic === "sanitation.wc.count")?.status, "pass");
+    assert.equal(report.results.find((result) => result.topic === "sanitation.fixtures")?.status, "pass");
   });
 
   test("new studios are generated with compliance checks", () => {
@@ -457,10 +483,30 @@ describe("interior rules", () => {
     assert.equal(check(floor(24, 12))("services.electrical").status, "manual_review");
   });
 
-  test("generated layouts include an accessible toilet", () => {
+  test("generated layouts do not add washrooms", () => {
     const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
-    const toilet = doc.ents.find((entity) => entity.name === "Accessible WC");
-    assert.equal(toilet?.ds, "out");
+    assert.equal(doc.ents.some((entity) => entity.k === "wc"), false);
+  });
+
+  test("labelled WC, EWC, and basin fixtures are counted against NBC", () => {
+    const labelled = floor(24, 12, [
+      room("e1", "wc", 4, 2.4, 2.4, { name: "2 WC" }),
+      room("e2", "wc", 8, 2.4, 2.6, { name: "EWC" }),
+      room("e3", "wc", 12, 2.2, 2.2, { name: "2 Basin" }),
+    ]);
+    const building = { exits, headcount: 30 };
+    const pass = check(labelled, building);
+    assert.equal(pass("sanitation.wc.count").status, "pass");
+    assert.match(pass("sanitation.wc.count").message, /comply|excess/i);
+    assert.equal(pass("sanitation.fixtures").status, "pass");
+    const short = check(floor(24, 12, [room("e1", "wc", 4, 2.4, 2.4, { name: "WC" })]), { exits, headcount: 60 });
+    assert.equal(short("sanitation.wc.count").status, "fail");
+    assert.match(short("sanitation.wc.count").message, /shortfall/i);
+    const unknown = check(floor(24, 12, [room("e1", "wc", 4, 3, 3, { name: "Washroom" })]), { exits, headcount: 30 });
+    assert.equal(unknown("sanitation.wc.count").status, "needs_input");
+    const confirmed = check(floor(24, 12), { exits, headcount: 30, fixtures: { wc: 2, ewc: 1, basins: 2 } });
+    assert.equal(confirmed("sanitation.wc.count").status, "pass");
+    assert.equal(confirmed("sanitation.fixtures").status, "pass");
   });
 });
 
@@ -481,7 +527,7 @@ describe("Bengaluru pack", () => {
     for (const [W, D] of [[16, 28], [30, 18], [48, 32]]) {
       const doc = compliantLayout(deriveBrief(W, D), "B", 1, building);
       const report = evaluateCompliance(doc, building);
-      assert.equal(report.counts.fail, 0, `${W}x${D} ${report.results.filter((result) => result.status === "fail").map((result) => result.topic)}`);
+      assert.deepEqual(escapeFails(report), [], `${W}x${D} ${escapeFails(report)}`);
     }
   });
 });
@@ -502,13 +548,14 @@ describe("apply a guideline", () => {
     assert.equal(canApply(evaluateCompliance(swing.doc, building).results.find((result) => result.topic === "services.electrical")!), false);
   });
 
-  test("a missing accessible toilet and a long travel route are applied", () => {
+  test("a long travel route is applied and washrooms are not designed", () => {
     const building = context({ exits: [placeExit(0, 5, 80, 10, "x1")] });
     const empty = floor(80, 10);
     const travel = applyGuideline(empty, building, "egress.travel.distance");
     assert.ok(travel.context.exits.length > building.exits.length);
     const toilets = applyGuideline(floor(24, 12, [room("e1", "meeting", 6, 3, 4, 4)]), context({ exits: [placeExit(0, 6, 24, 12, "x1"), placeExit(24, 6, 24, 12, "x2")] }), "access.toilet.size");
-    assert.ok(toilets.doc.ents.some((entity) => entity.name === "Accessible WC"));
+    assert.equal(toilets.doc.ents.some((entity) => entity.k === "wc"), false);
+    assert.equal(toilets.changes.length, 0);
   });
 
   test("a narrow escape corridor is opened", () => {
@@ -528,7 +575,7 @@ describe("apply a guideline", () => {
     const rebuilt = applyAndRebuild(doc, building, "egress.exit.count", brief, "B", 2);
     assert.ok(rebuilt.changes.some((change) => change.includes("Rebuilt")));
     assert.ok(rebuilt.context.exits.length >= 2);
-    assert.equal(evaluateCompliance(rebuilt.doc, rebuilt.context).counts.fail, 0);
+    assert.deepEqual(escapeFails(evaluateCompliance(rebuilt.doc, rebuilt.context)), []);
   });
 
   test("fix each guideline rebuilds a floor with one exit", () => {
@@ -539,6 +586,7 @@ describe("apply a guideline", () => {
     assert.ok(before > 0);
     const fixed = fixEachGuideline(doc, building, brief, "B", 3);
     assert.ok(fixed.changed);
-    assert.equal(evaluateCompliance(fixed.doc, fixed.context).counts.fail, 0);
+    assert.deepEqual(escapeFails(evaluateCompliance(fixed.doc, fixed.context)), []);
+    assert.equal(fixed.doc.ents.some((entity) => entity.k === "wc"), false);
   });
 });

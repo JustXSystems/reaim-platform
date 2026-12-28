@@ -92,6 +92,16 @@ export function sanitizeContext(value: unknown, city?: string): BuildingContext 
   if (staircases !== undefined) context.staircases = Math.round(staircases);
   const headcount = optional(input.headcount, 0, 800);
   if (headcount !== undefined) context.headcount = Math.round(headcount);
+  if (input.fixtures && typeof input.fixtures === "object") {
+    const fixtures: NonNullable<BuildingContext["fixtures"]> = {};
+    const wc = optional(input.fixtures.wc, 0, 200);
+    const ewc = optional(input.fixtures.ewc, 0, 200);
+    const basins = optional(input.fixtures.basins, 0, 200);
+    if (wc !== undefined) fixtures.wc = Math.round(wc);
+    if (ewc !== undefined) fixtures.ewc = Math.round(ewc);
+    if (basins !== undefined) fixtures.basins = Math.round(basins);
+    if (Object.keys(fixtures).length) context.fixtures = fixtures;
+  }
   return context;
 }
 

@@ -14,6 +14,7 @@ export const INPUT_LABELS: Record<InputKey, string> = {
   ceilingHeight: "ceiling height",
   exits: "exit positions",
   staircases: "tenant staircase count",
+  fixtures: "confirmed WC, EWC, and wash-basin counts",
 };
 
 export function scopeFor(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10): Scope {

@@ -139,7 +139,7 @@ function withLimits(program: ArchitectProgram, limits: LayoutLimits): ArchitectP
     meetings: program.meetings.map((meeting) => ({ ...meeting, min: room(meeting.min), target: room(meeting.target), max: room(meeting.max) })),
     cabinTarget: room(program.cabinTarget),
     pantryWidth: Math.max(room(program.pantryWidth), limits.pantryWidth),
-    wc: limits.toiletArea > 0 || program.wc,
+    wc: false,
     aisle: Math.max(program.aisle, limits.aisle),
   };
 }
@@ -218,7 +218,7 @@ function plannedProgram(brief: Brief, floor: FloorMeasure, option: OptionId): Ar
       ),
     ),
     loungeWidth: round2(Math.min(amenity(premium ? "lounge_premium_max" : "lounge_max"), Math.max(loungeMin, floor.W * amenity(`lounge_${key}_share`) * (band === "dense" ? 0.82 : band === "spacious" ? 1.18 : 1)))),
-    wc: !compact && triggered("wc", seats, floor.area),
+    wc: false,
     store: !compact && triggered("storeroom", seats, floor.area),
     it: !compact && triggered("it", seats, floor.area),
     training,
