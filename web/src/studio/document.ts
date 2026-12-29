@@ -190,7 +190,12 @@ function cleanEntity(value: unknown, index: number): Entity | null {
     if (item.dw != null && Number.isFinite(Number(item.dw))) entity.dw = clamp(Number(item.dw), 0.5, 4);
     if (item.ds === "in" || item.ds === "out" || item.ds === "slide") entity.ds = item.ds;
   } else if (item.len != null && Number.isFinite(Number(item.len))) {
-    entity.len = clamp(Number(item.len), 0.6, 20);
+    entity.len = clamp(Number(item.len), FURNITURE[kind as keyof typeof FURNITURE].mount ? 0.2 : 0.6, 20);
+  }
+  if (!(kind in ROOMS) && FURNITURE[kind as keyof typeof FURNITURE].mount) {
+    if (item.dep != null && Number.isFinite(Number(item.dep))) entity.dep = clamp(Number(item.dep), 0.1, 40);
+    if (item.z != null && Number.isFinite(Number(item.z))) entity.z = clamp(Number(item.z), 0, 3);
+    if (typeof item.on === "string" && item.on) entity.on = item.on.slice(0, 40);
   }
   return entity;
 }

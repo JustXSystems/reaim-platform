@@ -1,4 +1,4 @@
-import { clamp, FURNITURE, isRoom, ROOMS } from "@/studio/catalog";
+import { clamp, FURNITURE, isRoom, onFloor, ROOMS } from "@/studio/catalog";
 import { rect } from "@/studio/geometry";
 import type { Entity, FurnitureKind, LayoutDoc, Rect } from "@/studio/types";
 import { adjacencyRules, alloc, clearanceOf, facilityZone, frontZone } from "./rules";
@@ -124,7 +124,7 @@ export function evaluateLayout(doc: LayoutDoc): IntelligenceReport {
   });
 
   // Clearance: check the user side of each item.
-  const items = doc.ents.filter((e) => !isRoom(e));
+  const items = doc.ents.filter(onFloor);
   const itemBoxes = items.map((e) => ({ e, box: rect(e) }));
   const roomBoxes = rooms.filter((r) => r.wall !== "open").map((r) => ({ r, box: rect(r) }));
   let cMet = 0;
@@ -199,7 +199,7 @@ function overlaps(a: Rect, b: Rect) {
   return a.x < b.x + b.w - 0.05 && b.x < a.x + a.w - 0.05 && a.y < b.y + b.d - 0.05 && b.y < a.y + a.d - 0.05;
 }
 
-const LOUNGE = new Set<string>(["sofa", "arm", "coffee"]);
+const LOUNGE = new Set<string>(["sofa", "arm", "coffee", "sofa2", "sofal", "benchseat", "pouf", "sidetable", "roundcoffee"]);
 const VIEWED = new Set<string>(["display", "wboard"]);
 const TABLES = new Set<string>(["meet8", "meet4", "huddle", "high", "exec", "desk"]);
 export function paired(a: string, b: string) {

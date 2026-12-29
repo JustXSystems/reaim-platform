@@ -1,6 +1,7 @@
 import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1 } from "./catalog";
-import { doorAt, rect, solidBox } from "./geometry";
-import type { EntityKind, LayoutDoc, Look, OptionId, WalkResult } from "./types";
+import { doorAt, rect, solidBox, stretchOf } from "./geometry";
+import { iconMarkup, roomIcon } from "./icons";
+import type { Entity, EntityKind, LayoutDoc, Look, OptionId, PlanLayers, WalkResult } from "./types";
 
 function colors(look: Look) {
   return {
@@ -18,21 +19,86 @@ function colors(look: Look) {
     glass: "#9cc4d6",
     wall: "#2c3945",
     metal: "#c5ced6",
+    lamp: "#ffe58a",
+    paper: "#f7f4ea",
+    red: "#c4503b",
+    blue: "#3d6690",
+    green: "#2f8f5b",
+    rug: "#8f9aa6",
+    rug2: "#e3dccd",
+    gold: "#c9a25c",
   } as Record<string, string>;
 }
 
-export function symbolMarkup(kind: keyof typeof FURNITURE, look: Look, length?: number) {
+export function symbolMarkup(kind: keyof typeof FURNITURE, look: Look, length?: number, depth?: number, outline = 0) {
   const palette = colors(look);
-  return FURNITURE[kind].p
+  const spec = FURNITURE[kind];
+  const sx = length ? length / (spec.stretch ? spec.w : 2.4) : 1;
+  const sy = depth ? depth / spec.d : 1;
+  const line = outline ? ` stroke="#1c2836" stroke-width="${outline.toFixed(3)}"` : "";
+  return spec.p
     .filter((part) => !part[8])
     .map((part) => {
-      const width = length ? (part[5] / 2.4) * length : part[5];
+      const width = part[5] * sx;
+      const x = spec.stretch ? part[2] * sx : part[2];
       if (part[0] === "b") {
-        return `<rect x="${part[2] - width / 2}" y="${part[3] - part[6] / 2}" width="${width}" height="${part[6]}" rx="${Math.min(0.05, part[6] / 3)}" fill="${palette[part[1]]}"/>`;
+        const h = part[6] * sy;
+        return `<rect x="${n3(x - width / 2)}" y="${n3(part[3] * sy - h / 2)}" width="${n3(width)}" height="${n3(h)}" rx="${n3(Math.min(0.05, h / 3))}" fill="${palette[part[1]]}"${line}/>`;
       }
-      return `<circle cx="${part[2]}" cy="${part[3]}" r="${part[5] / 2}" fill="${palette[part[1]]}"/>`;
+      return `<circle cx="${n3(x)}" cy="${part[3]}" r="${n3(part[5] / 2)}" fill="${palette[part[1]]}"${outline ? line : ""}/>`;
     })
     .join("");
+}
+
+const n3 = (value: number) => Math.round(value * 1000) / 1000;
+
+const SERVICE_COLORS: Record<string, string> = {
+  elec: "#c77d0a", light: "#d9a400", hvac: "#2f8fb0", safety: "#c8443a", security: "#6a55b5", itav: "#2f6fb5", av: "#3c8d6d",
+};
+
+export const DEFAULT_LAYERS: PlanLayers = { kit: true, service: false };
+
+export function layerVisible(entity: Entity, layers: PlanLayers = DEFAULT_LAYERS) {
+  const layer = furnitureSpec(entity)?.layer;
+  return !layer || layers[layer];
+}
+
+/** Draws mounted items in stacking order: flat, tucked, then everything above the furniture. */
+export function mountedOrder(ents: Entity[], below: boolean, layers: PlanLayers = DEFAULT_LAYERS) {
+  const pick = (mount: string) => ents.filter((entity) => furnitureSpec(entity)?.mount === mount && layerVisible(entity, layers));
+  return below ? [...pick("mat"), ...pick("under")] : [...pick("surface"), ...pick("wall"), ...pick("opening"), ...pick("ceiling")];
+}
+
+function mountedMarkup(entity: Entity, look: Look, marked: string | null, through: boolean) {
+  const spec = furnitureSpec(entity);
+  const kind = entity.k as keyof typeof FURNITURE;
+  const box = rect(entity);
+  const [sx, sy] = stretchOf(entity);
+  const small = Math.max(box.w, box.d) < 0.4;
+  const pad = small ? 0.04 : 0.02;
+  let body: string;
+  if (spec.mount === "ceiling" && !["baffle", "linearlight", "slotdiff", "tracklight", "hangsign"].includes(entity.k)) {
+    const color = SERVICE_COLORS[spec.g] ?? "#b98a2e";
+    const r = Math.max(0.16, Math.max(box.w, box.d) / 2);
+    const ring = spec.layer === "service" && small;
+    body = ring
+      ? `<circle cx="${entity.x}" cy="${entity.y}" r="${r}" fill="${color}" fill-opacity=".9" stroke="#fff" stroke-width=".03"/><circle cx="${entity.x}" cy="${entity.y}" r=".06" fill="#fff"/>`
+      : `<circle cx="${entity.x}" cy="${entity.y}" r="${r}" fill="${entity.k === "pendant" ? "#c9a25c" : color}" fill-opacity=".12" stroke="${color}" stroke-width=".035" stroke-dasharray=".1 .07" pointer-events="none"/>`;
+    if (!ring) body += `<circle cx="${entity.x}" cy="${entity.y}" r=".09" fill="${color}" stroke="#fff" stroke-width=".02"/>`;
+    return `<g data-id="${entity.id}"${!marked && through ? ' pointer-events="none"' : ""}><title>${escapeHtml(spec.n)}</title><circle cx="${entity.x}" cy="${entity.y}" r=".14" fill="transparent"/>${body}${marked ? `<circle cx="${entity.x}" cy="${entity.y}" r="${r + 0.06}" fill="#e8a44e" fill-opacity=".25" stroke="${marked}" stroke-width=".05"/>` : ""}</g>`;
+  }
+  if ((spec.mount === "wall" && Math.max(spec.w, spec.d) < 0.5) || (spec.layer === "service" && spec.mount === "mat")) {
+    const color = SERVICE_COLORS[spec.g] ?? "#7a6a55";
+    body = `<rect x="${n3(box.x + box.w / 2 - 0.14)}" y="${n3(box.y + box.d / 2 - 0.14)}" width=".28" height=".28" rx="${spec.g === "safety" ? 0.14 : 0.05}" fill="${color}" stroke="#fff" stroke-width=".035"/>`;
+    if (entity.k === "exitsign") body = `<rect x="${entity.x - 0.42}" y="${entity.y - 0.17}" width=".84" height=".34" rx=".05" fill="#1f8a4c"/><text x="${entity.x}" y="${n3(entity.y + 0.09)}" text-anchor="middle" font-size=".25" font-weight="700" fill="#fff" font-family="Arial,sans-serif">EXIT</text>`;
+  } else {
+    const thin = spec.mount === "wall" || spec.mount === "ceiling" ? Math.max(1, 0.08 / spec.d) : 1;
+    const outline = spec.stretch || sx !== 1 || sy !== 1 ? 0 : Math.min(0.014, Math.max(spec.w, spec.d) / 18);
+    body = `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})${thin > 1 ? ` scale(1 ${n3(thin)})` : ""}"${spec.mount === "ceiling" ? ' opacity=".55"' : spec.mount === "mat" && entity.k !== "roundrug" ? ' opacity=".8"' : ""}>${symbolMarkup(kind, look, entity.len, entity.dep, outline)}</g>`;
+  }
+  const hitBox = spec.mount === "ceiling" ? "" : `<rect x="${n3(box.x - pad)}" y="${n3(box.y - pad)}" width="${n3(box.w + pad * 2)}" height="${n3(box.d + pad * 2)}" fill="transparent"/>`;
+  const mark = marked ? `<rect x="${n3(box.x - 0.06)}" y="${n3(box.y - 0.06)}" width="${n3(box.w + 0.12)}" height="${n3(box.d + 0.12)}" rx=".04" fill="#e8a44e" fill-opacity=".2" stroke="${marked}" stroke-width=".05"/>` : "";
+  return `<g data-id="${entity.id}"${!marked && through ? ' pointer-events="none"' : ""}><title>${escapeHtml(spec.n)}</title>${marked || !through ? hitBox || `<rect x="${n3(box.x - 0.05)}" y="${n3(box.y - 0.05)}" width="${n3(box.w + 0.1)}" height="${n3(box.d + 0.1)}" fill="transparent"/>` : ""}${body}${mark}</g>`;
 }
 
 function detailMarkup(kind: string, look: Look, index: number) {
@@ -122,11 +188,22 @@ export function drawPlan(
     underlay?: boolean;
     thumbnail?: boolean;
     option?: OptionId;
+    layers?: PlanLayers;
+    /** Attached accessories let clicks pass through to their host. */
+    passive?: boolean;
   } = {},
 ) {
   const clashIds = new Set(options.clashes || []);
   const { W, D } = doc;
   let markup = "";
+  const mounted = (below: boolean) => {
+    const shown = mountedOrder(doc.ents, below, options.layers ?? DEFAULT_LAYERS);
+    const chosen = doc.ents.find((entity) => entity.id === options.selected);
+    if (chosen && !shown.includes(chosen) && furnitureSpec(chosen)?.mount && ["mat", "under"].includes(furnitureSpec(chosen).mount!) === below) shown.push(chosen);
+    return shown
+      .map((entity) => mountedMarkup(entity, look, clashIds.has(entity.id) ? "#c4362b" : entity.id === options.selected || entity.id === options.extra ? "#d08a35" : null, Boolean(options.passive && entity.on)))
+      .join("");
+  };
   if (!options.thumbnail) {
     for (let x = 0, i = 0; x <= W + 0.01; x += W / 5, i += 1) {
       markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${D + 0.6}" stroke="#a9b5bf" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="#fff" stroke="#6c7b88" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="#354550">${"ABCDEF"[i]}</text>`;
@@ -193,15 +270,16 @@ export function drawPlan(
         markup += `<rect x="${box.x + box.w * 0.19}" y="${box.y + box.d * 0.14}" width="${box.w * 0.62}" height="${box.d * 0.72}" rx=".15" fill="#cfc6b4" fill-opacity=".5" stroke="#a99d85" stroke-width=".06" pointer-events="none"/>`;
       }
     }
+    markup += mounted(true);
     for (const entity of doc.ents) {
-      if (!isRoom(entity) && !furnitureSpec(entity).part) {
+      if (!isRoom(entity) && !furnitureSpec(entity).part && !furnitureSpec(entity).mount) {
         const box = solidBox(entity);
         markup += `<rect x="${box.x + 0.09}" y="${box.y + 0.11}" width="${box.w}" height="${box.d}" rx="${entity.k === "plant" ? 0.3 : 0.1}" fill="#101722" opacity=".14" pointer-events="none"/>`;
       }
     }
   }
   doc.ents.forEach((entity, index) => {
-    if (isRoom(entity)) return;
+    if (isRoom(entity) || furnitureSpec(entity).mount) return;
     const box = rect(entity);
     markup += `<g data-id="${entity.id}">`;
     if (options.thumbnail) {
@@ -214,6 +292,8 @@ export function drawPlan(
     }
     markup += "</g>";
   });
+  const above = options.thumbnail ? "" : mounted(false);
+  markup += above;
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
   if (!options.thumbnail) {
     for (let x = 0; x < 10; x += 1) markup += `<path d="M${(W * (x + 0.2)) / 10} 0h${W * 0.06}" stroke="#bfe0ec" stroke-width=".12"/>`;
@@ -229,9 +309,12 @@ export function thumbnailSvg(doc: LayoutDoc, option: OptionId, look: Look) {
 export function libraryIcon(kind: EntityKind, look: Look) {
   if (kind in ROOMS) {
     const room = ROOMS[kind as keyof typeof ROOMS];
-    return `<svg viewBox="-0.2 -0.2 ${room.w + 0.4} ${room.d + 0.4}" aria-hidden="true"><rect width="${room.w}" height="${room.d}" fill="${room.c}" stroke="#6d8494" stroke-width=".16" ${room.wall === "open" ? 'stroke-dasharray=".4 .25"' : ""}/></svg>`;
+    return roomIcon(kind, room.c, room.wall === "open", ACCENTS[look.acc]);
   }
   const spec = FURNITURE[kind as keyof typeof FURNITURE];
+  if (spec.icon) return iconMarkup(spec.icon, ACCENTS[look.acc]);
   const height = Math.max(spec.d, 0.7);
-  return `<svg viewBox="${-spec.w / 2} ${-height / 2} ${spec.w} ${height}" aria-hidden="true">${symbolMarkup(kind as keyof typeof FURNITURE, look)}</svg>`;
+  const stroke = Math.max(spec.w * 0.45, height) / 70;
+  const pad = stroke * 2;
+  return `<svg viewBox="${-spec.w / 2 - pad} ${-height / 2 - pad} ${spec.w + pad * 2} ${height + pad * 2}" aria-hidden="true"><g stroke-opacity=".6">${symbolMarkup(kind as keyof typeof FURNITURE, look, undefined, undefined, stroke)}</g></svg>`;
 }

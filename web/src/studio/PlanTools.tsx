@@ -1,8 +1,12 @@
 "use client";
 
+import type { PlanLayers } from "./types";
+
 export function PlanTools({
   walk,
   dimensions,
+  layers,
+  onLayer,
   underlay,
   onWalk,
   onDimensions,
@@ -14,6 +18,8 @@ export function PlanTools({
 }: {
   walk: boolean;
   dimensions: boolean;
+  layers?: PlanLayers;
+  onLayer?: (layer: keyof PlanLayers) => void;
   underlay: number | null;
   onWalk: () => void;
   onDimensions: () => void;
@@ -59,6 +65,16 @@ export function PlanTools({
       <button type="button" aria-pressed={walk} onClick={onWalk}>
         Walk distance
       </button>
+      {layers && onLayer ? (
+        <>
+          <button type="button" aria-pressed={layers.kit} title="Show desk accessories, equipment and decor. Zoom in to pick one." onClick={() => onLayer("kit")}>
+            Accessories
+          </button>
+          <button type="button" aria-pressed={layers.service} title="Show lighting, HVAC, electrical, fire and security points" onClick={() => onLayer("service")}>
+            Services
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }

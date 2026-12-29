@@ -1,10 +1,23 @@
 "use client";
 
-import { furnitureSpec, isRoom, ROOMS } from "./catalog";
+import { furnitureSpec, isRoom, libraryMeta, ROOMS } from "./catalog";
+import { entityName } from "./geometry";
 import type { DoorSide, DoorSwing, Entity, WallKind } from "./types";
+
+const MOUNT_LABEL = {
+  surface: "On a surface",
+  under: "Loose floor item",
+  mat: "Flat on floor",
+  wall: "Wall mounted",
+  ceiling: "Ceiling mounted",
+  opening: "In an opening",
+} as const;
 
 export function Inspector({
   entity,
+  attached = [],
+  host = null,
+  onSelect,
   onChange,
   onRotate,
   onDuplicate,
@@ -12,6 +25,9 @@ export function Inspector({
   onDelete,
 }: {
   entity: Entity;
+  attached?: Entity[];
+  host?: Entity | null;
+  onSelect?: (id: string) => void;
   onChange: (patch: Partial<Entity>) => void;
   onRotate: () => void;
   onDuplicate: () => void;
@@ -20,6 +36,12 @@ export function Inspector({
 }) {
   const room = isRoom(entity);
   const spec = room ? null : furnitureSpec(entity);
+  const groups = new Map<string, { first: Entity; count: number }>();
+  for (const item of attached) {
+    const group = groups.get(item.k);
+    if (group) group.count += 1;
+    else groups.set(item.k, { first: item, count: 1 });
+  }
 
   return (
     <div className="studio-inspector">
@@ -105,27 +127,70 @@ export function Inspector({
         </>
       ) : (
         <>
-          <strong>{spec?.n}</strong>
-          {spec?.part ? (
+          <strong>
+            {spec?.n}
+            {spec?.mount ? <span className="studio-muted" style={{ display: "block", fontWeight: 400, fontSize: 11 }}>{MOUNT_LABEL[spec.mount]} · {libraryMeta(entity.k)}</span> : null}
+          </strong>
+          {spec?.part || spec?.stretch ? (
             <label>
               Length, m
               <input
                 aria-label="Length in metres"
                 type="number"
-                min={0.6}
+                min={spec.mount ? 0.2 : 0.6}
                 max={20}
                 step={0.1}
                 value={entity.len || spec.w}
                 onChange={(event) => onChange({ len: Number(event.target.value) })}
               />
             </label>
-          ) : (
+          ) : null}
+          {spec?.stretch && spec.mount === "mat" ? (
+            <label>
+              Depth, m
+              <input
+                aria-label="Depth in metres"
+                type="number"
+                min={0.2}
+                max={40}
+                step={0.1}
+                value={entity.dep || spec.d}
+                onChange={(event) => onChange({ dep: Number(event.target.value) })}
+              />
+            </label>
+          ) : null}
+          {host && onSelect ? (
+            <button type="button" onClick={() => onSelect(host.id)}>
+              Select {entityName(host).toLowerCase()}
+            </button>
+          ) : null}
+          {spec?.part ? null : (
             <button type="button" onClick={onRotate}>
               Rotate
             </button>
           )}
         </>
       )}
+      {groups.size && onSelect ? (
+        <label>
+          Fitted items ({attached.length})
+          <select
+            aria-label="Fitted items"
+            value=""
+            onChange={(event) => {
+              if (event.target.value) onSelect(event.target.value);
+            }}
+          >
+            <option value="">Choose an item</option>
+            {[...groups.values()].map(({ first, count }) => (
+              <option key={first.k} value={first.id}>
+                {entityName(first)}
+                {count > 1 ? ` × ${count}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <button type="button" onClick={onDuplicate}>
         Duplicate
       </button>

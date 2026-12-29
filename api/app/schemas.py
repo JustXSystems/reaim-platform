@@ -1,5 +1,7 @@
+import json
 from datetime import datetime
-from typing import Literal
+from pathlib import Path
+from typing import Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -100,6 +102,14 @@ FurnitureKind = Literal[
     "psolid",
 ]
 EntityKind = RoomKind | FurnitureKind
+# Every library item has a dimensions entry in the knowledge base.
+FITOUT_KINDS = frozenset(
+    entry["key"]
+    for domain in json.loads(Path(__file__).with_name("knowledge_defaults.json").read_text(encoding="utf-8"))["domains"]
+    if domain["key"] == "dimensions"
+    for entry in domain["entries"]
+) - set(get_args(FurnitureKind))
+KNOWN_KINDS = FITOUT_KINDS | set(get_args(RoomKind)) | set(get_args(FurnitureKind))
 ApprovalStatus = Literal["pending", "approved", "changes"]
 
 
@@ -107,7 +117,7 @@ class StudioEntityIn(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str = Field(min_length=1, max_length=64)
-    k: EntityKind
+    k: EntityKind | str
     x: float
     y: float
     r: int = 0
@@ -118,6 +128,13 @@ class StudioEntityIn(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     dp: float | None = None
     len: float | None = None
+
+    @field_validator("k", mode="after")
+    @classmethod
+    def known_kind(cls, value: str) -> str:
+        if value not in KNOWN_KINDS:
+            raise ValueError(f"Unknown studio item kind: {value}")
+        return value
 
 
 class StudioLayoutIn(BaseModel):

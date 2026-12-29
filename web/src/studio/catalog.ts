@@ -1,3 +1,4 @@
+import { FITOUT, type Cover, type FitoutGroup, type FitoutSpec } from "./fitout";
 import type { AccentId, Entity, FinishId, FloorId, FurnitureKind, LightId, RoomKind } from "./types";
 
 export type Part = [string, string, number, number, number, number, number, number, number?];
@@ -66,7 +67,7 @@ export const LIGHTS: Record<LightId, string> = {
   cool: "Cool 5000K",
 };
 
-export type LibraryGroup = "rooms" | "work" | "meet" | "lounge" | "pantry" | "storage" | "support" | "fitout";
+export type LibraryGroup = "rooms" | FitoutGroup;
 
 export const LIBRARY_GROUPS: Array<{ id: LibraryGroup; n: string }> = [
   { id: "rooms", n: "Rooms" },
@@ -77,7 +78,31 @@ export const LIBRARY_GROUPS: Array<{ id: LibraryGroup; n: string }> = [
   { id: "storage", n: "Storage" },
   { id: "support", n: "Support" },
   { id: "fitout", n: "Fit-out" },
+  { id: "desk", n: "Desk accessories" },
+  { id: "av", n: "Audio visual" },
+  { id: "itav", n: "IT and network" },
+  { id: "elec", n: "Electrical" },
+  { id: "light", n: "Lighting" },
+  { id: "hvac", n: "HVAC" },
+  { id: "safety", n: "Fire and safety" },
+  { id: "security", n: "Security" },
+  { id: "signage", n: "Signage" },
+  { id: "decor", n: "Decor" },
+  { id: "hygiene", n: "Hygiene" },
+  { id: "wash", n: "Washroom" },
 ];
+
+export const COVER_LABEL: Record<Cover, string> = {
+  light: "In lighting rate",
+  hvac: "In HVAC rate",
+  elec: "In power rate",
+  fire: "In fire rate",
+  door: "In doors rate",
+  paint: "In finishes rate",
+  ceil: "In ceiling rate",
+  occupier: "Client supplied",
+  shell: "Base building",
+};
 
 export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "solid" | "open"; w: number; d: number; g: LibraryGroup }> = {
   meeting: { n: "Meeting room", c: "#dbe7e2", wall: "glass", w: 5, d: 4.2, g: "rooms" },
@@ -116,7 +141,7 @@ const plant = (x: number, y: number, s = 1): Part[] => [
   ["s", "leaf2", x + 0.1, y - 0.08, 0.75, 0.5 * s, 0.5 * s, 0.6],
 ];
 
-export type FurnitureSpec = {
+export type FurnitureSpec = Omit<FitoutSpec, "g"> & {
   n: string;
   w: number;
   d: number;
@@ -590,7 +615,49 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     solid: [0, 0, 2.4, 0.3],
     p: [["b", "wall", 0, 0, 0, 2.4, 0.12, 2.7]],
   },
+  ...(FITOUT as Record<keyof typeof FITOUT, FurnitureSpec>),
 };
+
+const EXTRA_META: Partial<Record<FurnitureKind, Pick<FurnitureSpec, "icon" | "tag">>> = {
+  desk: { tag: "table office" },
+  bench: { tag: "linear workstation cluster" },
+  task: { icon: "chair", tag: "office chair" },
+  credenza: { icon: "credenza", tag: "sideboard storage" },
+  exec: { tag: "cabin manager director" },
+  booth: { icon: "booth", tag: "pod call" },
+  sofa: { icon: "sofa", tag: "couch seating" },
+  arm: { icon: "armchair", tag: "lounge seating" },
+  recep: { icon: "reception", tag: "front desk counter" },
+  counter: { icon: "counter", tag: "kitchen" },
+  island: { icon: "counter", tag: "kitchen" },
+  stool: { icon: "stool", tag: "seating" },
+  wboard: { icon: "whiteboard", tag: "marker" },
+  display: { icon: "monitor", tag: "tv screen" },
+  acoustic: { icon: "acousticpanel", tag: "divider" },
+  fridge: { icon: "fridge", tag: "refrigerator" },
+  water: { icon: "cooler", tag: "cooler" },
+  store: { icon: "store", tag: "cabinet cupboard" },
+  locker: { icon: "locker", tag: "storage" },
+  printer: { icon: "printer", tag: "copier xerox" },
+  filing: { icon: "filing", tag: "drawers storage" },
+  lockbank: { icon: "lockbank", tag: "storage" },
+  coat: { icon: "coat", tag: "hanger" },
+  rack: { icon: "rack", tag: "it data" },
+  plant: { icon: "deskplant", tag: "green pot" },
+  pglass: { icon: "glasswall", tag: "wall" },
+  psolid: { icon: "solidwall", tag: "wall gypsum" },
+  execchair: { icon: "execchair" },
+  visitor: { icon: "visitor" },
+  tallplant: { icon: "deskplant" },
+  recepsmall: { icon: "reception" },
+  avrack: { icon: "credenza" },
+  lowwall: { icon: "lowwall" },
+  foldwall: { icon: "foldwall" },
+  column: { icon: "column" },
+  cubicle: { icon: "cubicle" },
+  workbench: { icon: "worktop" },
+};
+for (const [kind, meta] of Object.entries(EXTRA_META)) Object.assign(FURNITURE[kind as FurnitureKind], meta);
 
 export const LIBRARY: Array<FurnitureKind | RoomKind> = [
   ...(Object.keys(ROOMS) as RoomKind[]),
@@ -607,8 +674,20 @@ export function libraryMeta(kind: FurnitureKind | RoomKind) {
     return `${room.w.toFixed(1)} × ${room.d.toFixed(1)} m`;
   }
   const spec = FURNITURE[kind as FurnitureKind];
-  const size = `${spec.w.toFixed(1)} × ${spec.d.toFixed(1)} m`;
-  return spec.rate ? `${size} · ${formatInr(spec.rate)}` : size;
+  const small = Boolean(spec.mount) && Math.max(spec.w, spec.d) < 1;
+  const size = small ? `${Math.round(spec.w * 100)} × ${Math.round(spec.d * 100)} cm` : `${spec.w.toFixed(1)} × ${spec.d.toFixed(1)} m`;
+  if (spec.rate) return `${size} · ${formatInr(spec.rate)}`;
+  return spec.cover ? `${size} · ${COVER_LABEL[spec.cover]}` : size;
+}
+
+export function librarySearch(kind: FurnitureKind | RoomKind) {
+  const group = LIBRARY_GROUPS.find((item) => item.id === libraryGroup(kind))?.n ?? "";
+  return `${libraryName(kind)} ${kind} ${group} ${furnitureOf(kind)?.tag ?? ""}`.toLowerCase();
+}
+
+/** Furniture that stands on the floor and takes up space. */
+export function onFloor(entity: Entity) {
+  return !isRoom(entity) && !furnitureSpec(entity)?.mount;
 }
 
 export function libraryGroup(kind: FurnitureKind | RoomKind): LibraryGroup {

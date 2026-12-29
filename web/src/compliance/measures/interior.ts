@@ -1,4 +1,4 @@
-import { furnitureSpec, isRoom } from "@/studio/catalog";
+import { furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
 import { ACCESSIBLE_NAME, countFixtures, hasFixtures } from "@/studio/fixtures";
 import { doorAt, inside, rect, solidBox } from "@/studio/geometry";
 import type { LayoutDoc } from "@/studio/types";
@@ -173,7 +173,7 @@ const turning: Measure = (facts, _rule, required) => {
 const facadeClearance: Measure = (facts, _rule, required) => {
   const enclosed = facts.rooms.filter((room) => room.wall !== "open").map(rect);
   const items = facts.doc.ents.filter((entity) => {
-    if (isRoom(entity) || furnitureSpec(entity)?.part) return false;
+    if (!onFloor(entity) || furnitureSpec(entity)?.part) return false;
     const box = solidBox(entity);
     const x = box.x + box.w / 2;
     const y = box.y + box.d / 2;

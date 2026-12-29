@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { ACCENTS, clamp, furnitureSpec, isRoom } from "./catalog";
-import { doorAt, rect, turn } from "./geometry";
+import { ACCENTS, clamp, furnitureSpec, isRoom, onFloor } from "./catalog";
+import { doorAt, rect, stretchOf, turn } from "./geometry";
 import {
   canvasTexture,
   cityTextureCanvas,
@@ -166,6 +166,7 @@ export function populateStudioScene(
     rug: material("#8f9aa6", 1, 0, {}, interior),
     rug2: material("#cfc6b4", 1, 0, {}, interior),
     gold: material("#c9a25c", 0.32, 0.82, {}, interior),
+    green: material("#2f8f5b", 0.6, 0, {}, interior),
   };
 
   if (detailed) {
@@ -212,18 +213,21 @@ export function populateStudioScene(
   for (const entity of doc.ents) {
     if (isRoom(entity)) continue;
     const spec = furnitureSpec(entity);
+    // Overhead services would hide the floor from above.
+    if (spec.layer === "service" && spec.mount === "ceiling" && !interior) continue;
+    const [sx, sy] = stretchOf(entity);
+    const lift = spec.mount ? (entity.z ?? 0) : 0;
     for (const part of spec.p) {
-      const [x, y] = turn(part[2], part[3], entity.r);
-      const width = entity.len ? (part[5] / 2.4) * entity.len : part[5];
+      const [x, y] = turn(spec.stretch ? part[2] * sx : part[2], part[3] * sy, entity.r);
       const heightScale = !detailed && part[1] === "wall" ? 0.5 : 1;
       add(
         (part[0] === "c" || part[0] === "s" ? part[0] : "b") as Shape,
         part[1],
         entity.x + x,
         entity.y + y,
-        part[4],
-        width,
-        part[6],
+        part[4] + lift,
+        part[5] * sx,
+        part[6] * sy,
         part[7] * heightScale,
         entity.r,
       );
@@ -427,6 +431,7 @@ function addRenderDetail(
       }
       return;
     }
+    if (!onFloor(entity)) return;
     const box = rect(entity);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial.clone());
     shadow.rotation.x = -Math.PI / 2;

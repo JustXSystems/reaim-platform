@@ -97,6 +97,21 @@ def test_save_and_load_studio_document() -> None:
         assert loaded.json()["document"]["opt"]["B"]["ents"][0]["k"] == "desk"
 
 
+def test_saves_fitout_accessories_and_rejects_unknown_kinds() -> None:
+    with TestClient(app) as client:
+        project_id = client.post("/projects", json={"name": "Fit-out", "finish_level": "standard"}).json()["id"]
+        document = studio_document()
+        layout = studio_layout()
+        layout["ents"].append({"id": "f1", "k": "monitor", "x": 4, "y": 3.5, "r": 0, "z": 0.75, "on": "e1"})
+        document["opt"]["B"] = layout
+        assert client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None}).status_code == 200
+        saved = client.get(f"/projects/{project_id}/studio").json()["document"]["opt"]["B"]["ents"][1]
+        assert (saved["k"], saved["z"], saved["on"]) == ("monitor", 0.75, "e1")
+
+        document["opt"]["B"] = studio_layout("spaceship")
+        assert client.put(f"/projects/{project_id}/studio", json={"document": document, "underlay": None}).status_code == 422
+
+
 def test_rejects_studio_document_missing_options() -> None:
     with TestClient(app) as client:
         created = client.post("/projects", json={"name": "Missing options", "finish_level": "standard"})

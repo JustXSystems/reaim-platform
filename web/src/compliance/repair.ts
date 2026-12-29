@@ -1,4 +1,4 @@
-import { clone, furnitureSpec, isRoom } from "@/studio/catalog";
+import { clone, furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
 import { hit, inside, rect, solidBox } from "@/studio/geometry";
 import { doorFront, doorLane, exitApproach } from "@/studio/reserve";
 import type { DoorSide, Entity, LayoutDoc, LayoutLimits, Rect } from "@/studio/types";
@@ -8,7 +8,7 @@ import type { BuildingContext, ComplianceReport } from "./types";
 const SIDES: DoorSide[] = ["s", "n", "e", "w"];
 
 export function isMovable(entity: Entity) {
-  return !isRoom(entity) && !furnitureSpec(entity)?.part;
+  return onFloor(entity) && !furnitureSpec(entity)?.part;
 }
 const movable = isMovable;
 const snap = (value: number) => Math.round(value * 100) / 100;
@@ -21,7 +21,7 @@ export function clearFacade(doc: LayoutDoc, need: number, core: Rect[] = [], kee
   const margin = need + 0.01;
   const safe = { x: need, y: need, w: doc.W - need * 2, d: doc.D - need * 2 };
   const rooms = doc.ents.filter((room) => isRoom(room) && room.wall !== "open").map(rect);
-  const parts = doc.ents.filter((entity) => !isRoom(entity) && !movable(entity)).map(rect);
+  const parts = doc.ents.filter((entity) => onFloor(entity) && !movable(entity)).map(rect);
   const obstacles = [...rooms, ...core, ...keepOut];
   const within = (room: Rect, x: number, y: number) => x > room.x && x < room.x + room.w && y > room.y && y < room.y + room.d;
   const items = doc.ents.filter((item) => {

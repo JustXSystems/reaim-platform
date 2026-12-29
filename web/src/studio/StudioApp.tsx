@@ -17,6 +17,7 @@ import {
   FLOOR_LIMITS,
   FLOORS,
   formatInr,
+  furnitureOf,
   generateBlockReason,
   isRoom,
   LIBRARY,
@@ -28,7 +29,7 @@ import {
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
 import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, slimState, underlayVisible } from "./document";
-import { thumbnailSvg } from "./draw";
+import { DEFAULT_LAYERS, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
@@ -41,7 +42,8 @@ import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from 
 import { drawingFixtures, readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
-import { entityName, inside, rect } from "./geometry";
+import { entityName, rect } from "./geometry";
+import { carried, followHost, nearestHost, settleMount } from "./mounts";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
 import { CompliancePanel } from "@/compliance/CompliancePanel";
@@ -73,7 +75,7 @@ import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import { architectProgram } from "./program";
-import type { ApprovalStatus, Brief, LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
+import type { ApprovalStatus, Brief, LayoutDoc, OptionId, PlanLayers, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
 function convertToast(traced: { entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
   if (!traced.entities.length) return "No walls were found. Check the scale, or draw rooms from the Library.";
@@ -144,6 +146,7 @@ export function StudioApp({
   const hydrated = useRef(false);
   const hashReady = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
+  const [detail, setDetail] = useState<PlanLayers>(DEFAULT_LAYERS);
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [wide, setWide] = useState(false);
@@ -570,9 +573,17 @@ export function StudioApp({
     commit(next);
   };
 
-  const addFromLibrary = (kind: (typeof LIBRARY)[number], x = doc.W / 2, y = doc.D / 2) => {
+  const addFromLibrary = (kind: (typeof LIBRARY)[number], at?: [number, number]) => {
     const nextDoc = clone(doc);
-    const item = makeLibraryItem(kind, Math.round(x * 10) / 10, Math.round(y * 10) / 10);
+    const mount = furnitureOf(kind)?.mount;
+    const host = !at && mount === "surface" ? nearestHost(doc, doc.W / 2, doc.D / 2, selected) : null;
+    const [x, y] = at ?? (host ? [host.x, host.y] : [doc.W / 2, doc.D / 2]);
+    const steps = mount ? 50 : 10;
+    const item = makeLibraryItem(kind, Math.round(x * steps) / steps, Math.round(y * steps) / steps);
+    if (host) item.r = host.r;
+    if (mount) settleMount(nextDoc, item, at ? 1.2 : Infinity);
+    const layer = furnitureOf(kind)?.layer;
+    if (layer && !detail[layer]) setDetail({ ...detail, [layer]: true });
     nextDoc.ents.push(item);
     replaceDoc(nextDoc, true);
     setSelected(item.id);
@@ -586,17 +597,18 @@ export function StudioApp({
     }
     const mapped = planRef.current?.worldPoint(clientX, clientY);
     if (mapped) {
-      addFromLibrary(kind, mapped[0], mapped[1]);
+      addFromLibrary(kind, mapped);
       return;
     }
     window.requestAnimationFrame(() => {
       const later = planRef.current?.worldPoint(clientX, clientY);
-      if (later) addFromLibrary(kind, later[0], later[1]);
+      if (later) addFromLibrary(kind, later);
       else addFromLibrary(kind);
     });
   };
 
   const selectedEntity = doc.ents.find((item) => item.id === selected) ?? null;
+  const hasDetail = useMemo(() => doc.ents.some((item) => furnitureOf(item.k)?.layer), [doc.ents]);
 
   const updateSelected = (patch: Partial<LayoutDoc["ents"][number]>) => {
     if (!selected) return;
@@ -609,8 +621,9 @@ export function StudioApp({
       entity.d = clamp(Number.isFinite(entity.d) ? entity.d : 1.5, 1.5, 40);
       entity.name = (entity.name || "").slice(0, 30);
     } else if (entity.len != null) {
-      entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, 0.6, 20);
+      entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, furnitureOf(entity.k)?.mount ? 0.2 : 0.6, 20);
     }
+    if (!isRoom(entity) && entity.dep != null) entity.dep = clamp(Number.isFinite(entity.dep) ? entity.dep : 1, 0.2, 40);
     replaceDoc(nextDoc, true);
   };
 
@@ -618,14 +631,30 @@ export function StudioApp({
     if (!selected) return;
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
-    if (entity && !isRoom(entity)) entity.r = (entity.r + 1) & 3;
+    if (entity && !isRoom(entity)) {
+      const before = { ...entity };
+      entity.r = (entity.r + 1) & 3;
+      followHost(nextDoc, before);
+    }
     replaceDoc(nextDoc, true);
   };
 
   const deleteSelected = () => {
     if (!selected) return;
     const nextDoc = clone(doc);
-    nextDoc.ents = nextDoc.ents.filter((item) => item.id !== selected);
+    const gone = new Set([selected]);
+    // Anything without a support of its own goes with its host.
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const item of nextDoc.ents) {
+        if (item.on && gone.has(item.on) && !gone.has(item.id)) {
+          gone.add(item.id);
+          grew = true;
+        }
+      }
+    }
+    nextDoc.ents = nextDoc.ents.filter((item) => !gone.has(item.id));
     replaceDoc(nextDoc, true);
     setSelected(null);
   };
@@ -656,10 +685,12 @@ export function StudioApp({
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
     if (!entity) return;
-    const kids = isRoom(entity) ? nextDoc.ents.filter((item) => !isRoom(item) && inside(rect(item), rect(entity), 0.1)) : [];
+    const kids = carried(nextDoc, entity);
     const box = rect(entity);
     const dx = box.x + box.w * 2 <= nextDoc.W ? box.w : -box.w;
-    const copies = [entity, ...kids].map((item) => ({ ...clone(item), id: nextEntityId(), x: item.x + dx }));
+    const ids = new Map([entity, ...kids].map((item) => [item.id, nextEntityId()]));
+    const copies = [entity, ...kids].map((item) => ({ ...clone(item), id: ids.get(item.id)!, x: item.x + dx, ...(item.on ? { on: ids.get(item.on) ?? item.on } : {}) }));
+    settleMount(nextDoc, copies[0], 0);
     nextDoc.ents.push(...copies);
     replaceDoc(nextDoc, true);
     setSelected(copies[0].id);
@@ -670,11 +701,12 @@ export function StudioApp({
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
     if (!entity) return;
-    const kids = isRoom(entity) ? nextDoc.ents.filter((item) => !isRoom(item) && inside(rect(item), rect(entity), 0.1)) : [];
+    const kids = carried(nextDoc, entity);
     for (const item of [entity, ...kids]) {
       item.x = Math.round((item.x + dx) * 100) / 100;
       item.y = Math.round((item.y + dy) * 100) / 100;
     }
+    settleMount(nextDoc, entity, 0);
     replaceDoc(nextDoc, true);
   };
 
@@ -815,7 +847,7 @@ export function StudioApp({
       }
       const width = 1800;
       const height = Math.round((width * (doc.D + 5)) / (doc.W + 4.8));
-      const blob = await svgPng(planSvg(doc, state.look).replace("<svg ", `<svg width="${width}" height="${height}" `), width, height);
+      const blob = await svgPng(planSvg(doc, state.look, detail).replace("<svg ", `<svg width="${width}" height="${height}" `), width, height);
       download(`${state.meta.proj}-option-${state.cur}-plan.png`, blob);
     } catch {
       setToast("The image could not be made.");
@@ -916,7 +948,7 @@ export function StudioApp({
           onExport={(kind) => {
             if (kind === "csv") exportCsv();
             else if (kind === "xlsx") download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q, currentCompliance().report));
-            else if (kind === "svg") download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look));
+            else if (kind === "svg") download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look, detail));
             else if (kind === "blueprint") download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance()));
             else if (kind === "dxf") download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc, currentCompliance()));
             else if (kind === "compliance") download(`${state.meta.proj}-option-${state.cur}-compliance.csv`, new Blob([complianceCsv(state.meta.proj, state.cur, currentCompliance().report)], { type: "text/csv;charset=utf-8" }));
@@ -1140,6 +1172,7 @@ export function StudioApp({
               swapPick={swapPick}
               clashes={stats.X.flatMap((item) => [item[0], item[1]])}
               walk={layers.walk ? stats.W : false}
+              layers={detail}
               dimensions={layers.dim}
               underlay={showUnderlay ? state.under : null}
               onSelect={(id) => {
@@ -1151,13 +1184,15 @@ export function StudioApp({
               compliance={complianceLayer}
               onPick={placingExit && rightTab === "comp" ? pickExit : null}
               onDropItem={(kind, x, y) => {
-                if ((LIBRARY as string[]).includes(kind)) addFromLibrary(kind as (typeof LIBRARY)[number], x, y);
+                if ((LIBRARY as string[]).includes(kind)) addFromLibrary(kind as (typeof LIBRARY)[number], [x, y]);
               }}
             />
             <PlanTools
               walk={layers.walk}
               dimensions={layers.dim}
               underlay={showUnderlay && state.under ? state.under.op : null}
+              layers={hasDetail ? detail : undefined}
+              onLayer={(layer) => setDetail((current) => ({ ...current, [layer]: !current[layer] }))}
               onWalk={() => setLayers((current) => ({ ...current, walk: !current.walk }))}
               onDimensions={() => setLayers((current) => ({ ...current, dim: !current.dim }))}
               onZoomIn={() => planRef.current?.zoomIn()}
@@ -1227,6 +1262,9 @@ export function StudioApp({
         {selectedEntity && view === "plan" ? (
           <Inspector
             entity={selectedEntity}
+            attached={doc.ents.filter((item) => item.on === selectedEntity.id)}
+            host={selectedEntity.on ? (doc.ents.find((item) => item.id === selectedEntity.on) ?? null) : null}
+            onSelect={setSelected}
             onChange={updateSelected}
             onRotate={rotateSelected}
             onDuplicate={duplicateSelected}

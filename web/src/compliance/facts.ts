@@ -1,4 +1,4 @@
-import { furnitureSpec, isRoom } from "@/studio/catalog";
+import { furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
 import { doorAt, entityName, rect, solidBox } from "@/studio/geometry";
 import type { DoorSwing, Entity, LayoutDoc, Rect, RoomKind } from "@/studio/types";
 import { doorSwing, doorWidth, effectiveExits, inward } from "./context";
@@ -166,7 +166,7 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
     });
   });
   for (const entity of doc.ents) {
-    if (isRoom(entity)) continue;
+    if (!onFloor(entity)) continue;
     const box = solidBox(entity);
     const grown = { x: box.x, y: box.y, w: Math.max(box.w, g), d: Math.max(box.d, g) };
     fill(grid, grown, (c) => (grid.blocked[c] = 1));

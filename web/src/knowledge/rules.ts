@@ -89,7 +89,7 @@ export function clearanceOf(kind: FurnitureKind) {
   };
 }
 
-const FRONT_NEGATIVE = new Set<string>(["sofa", "arm", "booth"]);
+const FRONT_NEGATIVE = new Set<string>(["sofa", "arm", "booth", "meetpod", "boothseat", "sofa2", "sofal", "banquette"]);
 
 /** The strip of floor on the user side of a furniture footprint. */
 export function frontZone(box: Rect, kind: string, rotation: number, depth: number): Rect {

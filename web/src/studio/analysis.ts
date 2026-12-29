@@ -1,12 +1,20 @@
 import { kbNum } from "@/knowledge/runtime";
-import { clamp, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom } from "./catalog";
+import { clamp, COVER_LABEL, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom, onFloor, type FurnitureSpec, type LibraryGroup } from "./catalog";
 import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
 import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
 
 export function clashes(doc: LayoutDoc): Clash[] {
   const out: Clash[] = [];
   const floor = { x: 0, y: 0, w: doc.W, d: doc.D };
-  const items = doc.ents.map((entity) => ({ entity, box: rect(entity) }));
+  const items = [];
+  for (const entity of doc.ents) {
+    const box = rect(entity);
+    if (!isRoom(entity) && !onFloor(entity)) {
+      if (!inside(box, floor, 0.2)) out.push([entity.id, entity.id, `${entityName(entity)} is outside the floor`]);
+      continue;
+    }
+    items.push({ entity, box });
+  }
   for (let i = 0; i < items.length; i += 1) {
     const a = items[i];
     if (!inside(a.box, floor, 0.05)) out.push([a.entity.id, a.entity.id, `${entityName(a.entity)} is outside the floor`]);
@@ -61,7 +69,7 @@ export function walk(doc: LayoutDoc): WalkResult {
       ]) {
         fill(side, open);
       }
-    } else {
+    } else if (onFloor(entity)) {
       fill(solidBox(entity));
     }
   }
@@ -202,11 +210,38 @@ export function gstLabel() {
   return `GST ${Math.round(gstRate() * 1000) / 10}%`;
 }
 
+const BOQ_SECTIONS = ["Furniture", "Fixtures and fittings", "Equipment and technology", "Safety devices", "Decor and accessories", "Already covered or client supplied"] as const;
+const SECTION_OF: Partial<Record<LibraryGroup, (typeof BOQ_SECTIONS)[number]>> = {
+  fitout: "Fixtures and fittings",
+  light: "Fixtures and fittings",
+  signage: "Fixtures and fittings",
+  wash: "Fixtures and fittings",
+  av: "Equipment and technology",
+  itav: "Equipment and technology",
+  elec: "Equipment and technology",
+  hvac: "Equipment and technology",
+  security: "Equipment and technology",
+  safety: "Safety devices",
+  desk: "Decor and accessories",
+  decor: "Decor and accessories",
+  hygiene: "Decor and accessories",
+};
+
+function sectionOf(kind: string, spec: FurnitureSpec) {
+  if (kind === "plant") return BOQ_SECTIONS[0];
+  if (!spec.rate && spec.cover) return BOQ_SECTIONS[5];
+  if (spec.g === "pantry" && spec.mount) return BOQ_SECTIONS[2];
+  if ((spec.g === "meet" || spec.g === "work") && spec.mount) return BOQ_SECTIONS[4];
+  return SECTION_OF[spec.g] ?? BOQ_SECTIONS[0];
+}
+
 export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<string, number>): BoqResult {
   const area = doc.W * doc.D;
   const walls = wallLengths(doc);
   const multiplier = FINISHES[doc.fin].m;
-  const count = (kind: string) => doc.ents.filter((entity) => entity.k === kind).length;
+  const counts = new Map<string, number>();
+  for (const entity of doc.ents) counts.set(entity.k, (counts.get(entity.k) ?? 0) + 1);
+  const count = (kind: string) => counts.get(kind) ?? 0;
   const workstations = doc.ents.reduce((sum, entity) => {
     if (entity.k === "desk" || entity.k === "bench") return sum + (furnitureSpec(entity).seats || 1);
     return sum;
@@ -236,8 +271,15 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
     row("Services", "elec", "Power and data points", "seats", workstations, kbNum("cost", "rates", "elec"), 1),
     row("Services", "fire", "Fire detection and sprinklers", "m²", area, kbNum("cost", "rates", "fire"), 1),
     ...(Object.keys(FURNITURE) as Array<keyof typeof FURNITURE>)
-      .filter((kind) => FURNITURE[kind].rate && count(kind))
-      .map((kind) => row("Furniture", kind, FURNITURE[kind].n, "nos", count(kind), FURNITURE[kind].rate!)),
+      .filter((kind) => count(kind) && (FURNITURE[kind].rate || (FURNITURE[kind].cover && !FURNITURE[kind].part)))
+      .map((kind) => {
+        const spec = FURNITURE[kind];
+        if (!spec.rate && spec.cover) return row(sectionOf(kind, spec), kind, `${spec.n} (${COVER_LABEL[spec.cover].toLowerCase()})`, "nos", count(kind), 0, 1);
+        const section = sectionOf(kind, spec);
+        const fixed = section === "Equipment and technology" || section === "Safety devices";
+        return row(section, kind, spec.n, "nos", count(kind), spec.rate!, fixed ? 1 : multiplier);
+      })
+      .sort((a, b) => BOQ_SECTIONS.indexOf(a.g as (typeof BOQ_SECTIONS)[number]) - BOQ_SECTIONS.indexOf(b.g as (typeof BOQ_SECTIONS)[number])),
   ].filter((item) => item.q > 0);
   const sub = rows.reduce((sum, item) => sum + item.q * item.rate, 0);
   const gst = sub * kbNum("cost", "budget", "gst");
@@ -257,7 +299,7 @@ export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number
   const rooms = doc.ents.filter(isRoom);
   let used = rooms.reduce((sum, entity) => sum + entity.w * entity.d, 0);
   for (const entity of doc.ents) {
-    if (!isRoom(entity) && !rooms.some((room) => hit(rect(entity), rect(room)))) {
+    if (onFloor(entity) && !rooms.some((room) => hit(rect(entity), rect(room)))) {
       const box = rect(entity);
       used += box.w * box.d;
     }

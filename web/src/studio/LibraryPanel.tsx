@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
-import { LIBRARY, LIBRARY_GROUPS, libraryGroup, libraryMeta, libraryName } from "./catalog";
+import { LIBRARY, LIBRARY_GROUPS, libraryGroup, libraryMeta, libraryName, librarySearch } from "./catalog";
 import { libraryIcon } from "./draw";
 import type { FurnitureKind, Look, RoomKind } from "./types";
 
 export type LibraryKind = FurnitureKind | RoomKind;
+const SEARCH = new Map(LIBRARY.map((kind) => [kind, librarySearch(kind)]));
 type FilterId = "all" | (typeof LIBRARY_GROUPS)[number]["id"];
 export function LibraryPanel({
   look,
@@ -33,13 +34,19 @@ export function LibraryPanel({
   };
 
   const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return LIBRARY.filter((kind) => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = LIBRARY.filter((kind) => {
       if (group !== "all" && libraryGroup(kind) !== group) return false;
-      if (!needle) return true;
-      return libraryName(kind).toLowerCase().includes(needle) || kind.includes(needle);
+      if (!words.length) return true;
+      const text = SEARCH.get(kind) ?? "";
+      return words.every((word) => text.includes(word));
     });
+    return found;
   }, [group, query]);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(["rooms", "work", "meet"]));
+  const folded = group === "all" && !query.trim();
+  const icons = useMemo(() => new Map(matches.map((kind) => [kind, libraryIcon(kind, look)])), [matches, look]);
+  const icon = (kind: LibraryKind) => icons.get(kind) ?? libraryIcon(kind, look);
 
   const recentMatches = recent.filter((kind) => matches.includes(kind));
 
@@ -100,8 +107,8 @@ export function LibraryPanel({
   });
 
   const card = (kind: LibraryKind) => (
-    <button key={kind} type="button" {...bind(kind)}>
-      <span dangerouslySetInnerHTML={{ __html: libraryIcon(kind, look) }} />
+    <button key={kind} type="button" title={libraryName(kind)} {...bind(kind)}>
+      <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(kind) }} />
       <strong>{libraryName(kind)}</strong>
       <em>{libraryMeta(kind)}</em>
     </button>
@@ -109,12 +116,12 @@ export function LibraryPanel({
 
   return (
     <div className="studio-lib">
-      <p className="studio-muted">Drag onto the plan, or tap to add at the centre.</p>
+      <p className="studio-muted">Drag onto the plan, or tap to add. Tapped accessories go on the selected or nearest table.</p>
       <div className="studio-lib-search">
         <input
           aria-label="Search library"
           type="search"
-          placeholder="Search catalog"
+          placeholder={`Search ${LIBRARY.length} items`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -147,11 +154,29 @@ export function LibraryPanel({
       {sections.length ? (
         sections.map((section) => (
           <section key={section.id} className="studio-lib-group" data-group={section.id}>
-            <h3>
-              {section.n}
-              <span>{section.items.length}</span>
-            </h3>
-            <div className="studio-lib-grid">{section.items.map((kind) => card(kind))}</div>
+            {folded ? (
+              <button
+                type="button"
+                className="studio-lib-fold"
+                aria-expanded={open.has(section.id)}
+                onClick={() =>
+                  setOpen((current) => {
+                    const next = new Set(current);
+                    if (!next.delete(section.id)) next.add(section.id);
+                    return next;
+                  })
+                }
+              >
+                {open.has(section.id) ? "▾" : "▸"} {section.n}
+                <span>{section.items.length}</span>
+              </button>
+            ) : (
+              <h3>
+                {section.n}
+                <span>{section.items.length}</span>
+              </h3>
+            )}
+            {!folded || open.has(section.id) ? <div className="studio-lib-grid">{section.items.map((kind) => card(kind))}</div> : null}
           </section>
         ))
       ) : (
@@ -161,7 +186,7 @@ export function LibraryPanel({
         <div
           className="studio-ghost"
           style={{ left: ghost.x, top: ghost.y }}
-          dangerouslySetInnerHTML={{ __html: libraryIcon(ghost.kind, look) }}
+          dangerouslySetInnerHTML={{ __html: icon(ghost.kind) }}
         />
       ) : null}
     </div>

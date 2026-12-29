@@ -10,9 +10,17 @@ export function rect(entity: Entity): Rect {
     return { x: entity.x - entity.w / 2, y: entity.y - entity.d / 2, w: entity.w, d: entity.d };
   }
   const spec = furnitureSpec(entity);
-  const w = entity.r & 1 ? spec.d : entity.len || spec.w;
-  const d = entity.r & 1 ? entity.len || spec.w : spec.d;
+  const depth = entity.dep || spec.d;
+  const w = entity.r & 1 ? depth : entity.len || spec.w;
+  const d = entity.r & 1 ? entity.len || spec.w : depth;
   return { x: entity.x - w / 2, y: entity.y - d / 2, w, d };
+}
+
+/** Scale applied to the parts of a stretched item. Imported partitions scale from a 2.4 m module. */
+export function stretchOf(entity: Entity): [number, number] {
+  const spec = furnitureSpec(entity);
+  const sx = entity.len ? entity.len / (spec.stretch ? spec.w : 2.4) : 1;
+  return [sx, entity.dep ? entity.dep / spec.d : 1];
 }
 
 export function hit(a: Rect, b: Rect, t = 0.02) {

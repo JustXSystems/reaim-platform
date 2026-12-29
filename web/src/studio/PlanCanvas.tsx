@@ -2,10 +2,11 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type PointerEvent, type WheelEvent } from "react";
 import { ComplianceOverlay, type ComplianceLayer } from "@/compliance/ComplianceOverlay";
-import { clone, isRoom } from "./catalog";
+import { clone, furnitureSpec, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
-import { inside, rect } from "./geometry";
-import type { LayoutDoc, Look, WalkResult } from "./types";
+import { rect } from "./geometry";
+import { carried, settleMount } from "./mounts";
+import type { LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
 
 type ViewBox = { x: number; y: number; w: number; h: number; k: number };
 
@@ -27,6 +28,7 @@ export const PlanCanvas = forwardRef<
     clashes: string[];
     walk: WalkResult | false;
     dimensions: boolean;
+    layers?: PlanLayers;
     underlay?: { src: string; x: number; y: number; w: number; h: number; op: number } | null;
     onSelect: (id: string | null) => void;
     onChange: (next: LayoutDoc, commit: boolean) => void;
@@ -35,7 +37,7 @@ export const PlanCanvas = forwardRef<
     compliance?: ComplianceLayer | null;
     onPick?: ((x: number, y: number) => void) | null;
   }
->(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, underlay, onSelect, onChange, onDropItem, onSwapPick, compliance, onPick }, ref) {
+>(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, layers, underlay, onSelect, onChange, onDropItem, onSwapPick, compliance, onPick }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const viewRef = useRef<ViewBox | null>(null);
@@ -53,6 +55,8 @@ export const PlanCanvas = forwardRef<
   const [live, setLive] = useState<LayoutDoc | null>(null);
   const liveRef = useRef<LayoutDoc | null>(null);
   const shown = live ?? doc;
+  // Zoom in close to pick single accessories off their furniture.
+  const passive = (view?.k ?? 1) > 0.016;
 
   const markup = useMemo(
     () =>
@@ -61,10 +65,12 @@ export const PlanCanvas = forwardRef<
         extra,
         clashes,
         dimensions,
+        layers,
+        passive,
         walk,
         underlay: Boolean(underlay),
       }),
-    [shown, look, selected, extra, clashes, walk, dimensions, underlay],
+    [shown, look, selected, extra, clashes, walk, dimensions, underlay, layers, passive],
   );
 
   const fit = useCallback(() => {
@@ -214,10 +220,7 @@ export const PlanCanvas = forwardRef<
           }
           onSelect(id);
           const entity = doc.ents.find((item) => item.id === id);
-          const kids =
-            entity && isRoom(entity)
-              ? doc.ents.filter((item) => !isRoom(item) && inside(rect(item), rect(entity), 0.1)).map((item) => item.id)
-              : [];
+          const kids = entity ? carried(doc, entity).map((item) => item.id) : [];
           drag.current = { type: "move", x, y, start: clone(doc), ids: id ? [id, ...kids] : [], view };
         } else {
           onSelect(null);
@@ -261,11 +264,15 @@ export const PlanCanvas = forwardRef<
             entity.y = box.y + depth / 2;
           }
         } else {
-          const dx = Math.round((x - drag.current.x) * 10) / 10;
-          const dy = Math.round((y - drag.current.y) * 10) / 10;
+          const moving = new Map(next.ents.map((item) => [item.id, item]));
+          const originals = new Map(drag.current.start.ents.map((item) => [item.id, item]));
+          const lead = moving.get(drag.current.ids[0]);
+          const steps = lead && furnitureSpec(lead)?.mount ? 50 : 10;
+          const dx = Math.round((x - drag.current.x) * steps) / steps;
+          const dy = Math.round((y - drag.current.y) * steps) / steps;
           for (const id of drag.current.ids) {
-            const entity = next.ents.find((item) => item.id === id);
-            const original = drag.current.start.ents.find((item) => item.id === id);
+            const entity = moving.get(id);
+            const original = originals.get(id);
             if (entity && original) {
               entity.x = Math.round((original.x + dx) * 100) / 100;
               entity.y = Math.round((original.y + dy) * 100) / 100;
@@ -278,7 +285,12 @@ export const PlanCanvas = forwardRef<
       onPointerUp={(event) => {
         pointers.current.delete(event.pointerId);
         if (pointers.current.size < 2) pinch.current = 0;
-        if (drag.current && drag.current.type !== "pan" && liveRef.current) onChange(liveRef.current, true);
+        if (drag.current && drag.current.type !== "pan" && liveRef.current) {
+          const lead = liveRef.current.ents.find((item) => item.id === drag.current!.ids[0]);
+          const start = drag.current.start.ents.find((item) => item.id === lead?.id);
+          if (lead && start && drag.current.type === "move" && furnitureSpec(lead)?.mount && (lead.x !== start.x || lead.y !== start.y)) settleMount(liveRef.current, lead);
+          onChange(liveRef.current, true);
+        }
         liveRef.current = null;
         setLive(null);
         drag.current = null;

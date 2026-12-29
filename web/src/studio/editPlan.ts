@@ -1,4 +1,5 @@
 import { clone, isRoom } from "./catalog";
+import { carried, followHost, settleMount } from "./mounts";
 import type { LayoutDoc } from "./types";
 
 export function swapFurniture(doc: LayoutDoc, firstId: string, secondId: string): LayoutDoc | null {
@@ -6,6 +7,7 @@ export function swapFurniture(doc: LayoutDoc, firstId: string, secondId: string)
   const first = doc.ents.find((item) => item.id === firstId);
   const second = doc.ents.find((item) => item.id === secondId);
   if (!first || !second || isRoom(first) || isRoom(second)) return null;
+  if (carried(doc, first).includes(second) || carried(doc, second).includes(first)) return null;
   const next = clone(doc);
   const left = next.ents.find((item) => item.id === firstId)!;
   const right = next.ents.find((item) => item.id === secondId)!;
@@ -16,5 +18,8 @@ export function swapFurniture(doc: LayoutDoc, firstId: string, secondId: string)
   right.x = place.x;
   right.y = place.y;
   right.r = place.r;
+  followHost(next, first);
+  followHost(next, second);
+  for (const item of [left, right]) settleMount(next, item, 0);
   return next;
 }

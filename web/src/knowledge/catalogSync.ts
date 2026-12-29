@@ -21,12 +21,15 @@ function syncCatalog() {
       spec.solid = [...base.solid];
       spec.p = base.p.map((part) => [...part] as Part);
     } else {
+      const tops = base.p.map((part) => part[4] + part[7]);
+      const low = Math.min(...base.p.map((part) => part[4]));
+      const anchor = base.mount === "ceiling" ? Math.max(...tops) : base.mount === "wall" ? low : 0;
       spec.solid = [base.solid[0] * sx, base.solid[1] * sy, base.solid[2] * sx, base.solid[3] * sy];
       spec.p = base.p.map((part) => {
         const next = [...part] as Part;
         next[2] *= sx;
         next[3] *= sy;
-        next[4] *= sz;
+        next[4] = anchor + (next[4] - anchor) * sz;
         next[5] *= sx;
         next[6] *= sy;
         next[7] *= sz;

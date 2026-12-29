@@ -1,17 +1,18 @@
 import { complianceNotes } from "@/compliance/export";
 import type { ComplianceReport, ExitPoint } from "@/compliance/types";
-import { FURNITURE, furnitureSpec, isRoom, OPTIONS } from "./catalog";
+import { FURNITURE, furnitureSpec, isRoom, onFloor, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
-import { doorAt, rect } from "./geometry";
-import type { FurnitureKind, LayoutDoc, Look, OptionId } from "./types";
+import { doorAt, rect, stretchOf } from "./geometry";
+import type { Entity, FurnitureKind, LayoutDoc, Look, OptionId, PlanLayers } from "./types";
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 function lineSymbol(kind: FurnitureKind, length?: number) {
-  return FURNITURE[kind].p
-    .filter((part) => part[1] !== "dark")
+  const parts = FURNITURE[kind].p;
+  const light = parts.filter((part) => part[1] !== "dark");
+  return (light.length ? light : parts.slice(0, 1))
     .map((part) => {
       const width = length ? (part[5] / 2.4) * length : part[5];
       if (part[0] === "b") {
@@ -20,6 +21,27 @@ function lineSymbol(kind: FurnitureKind, length?: number) {
       return `<circle cx="${part[2]}" cy="${part[3]}" r="${part[5] / 2}"/>`;
     })
     .join("");
+}
+
+const onSheet = (entity: Entity) => onFloor(entity) || (Boolean(furnitureSpec(entity)?.mount) && !furnitureSpec(entity).layer);
+
+/** Sheet furniture, with flat and fastened items drawn as single outlines behind it. */
+function sheetItems(doc: LayoutDoc, paper: string, ink: string, width: number) {
+  const items = doc.ents.filter((entity) => !isRoom(entity) && onSheet(entity));
+  let markup = "";
+  for (const entity of items) {
+    if (onFloor(entity)) continue;
+    const box = rect(entity);
+    markup += furnitureSpec(entity).mount === "mat"
+      ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${width * 0.7}" stroke-dasharray=".15 .1"/>`
+      : `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90}) scale(${stretchOf(entity).join(" ")})" fill="${paper}" stroke="${ink}" stroke-width="${width}">${lineSymbol(entity.k as FurnitureKind)}</g>`;
+  }
+  for (const entity of items) {
+    if (!onFloor(entity)) continue;
+    const stretched = entity.len && furnitureSpec(entity).stretch;
+    markup += `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})${stretched ? ` scale(${stretchOf(entity)[0]} 1)` : ""}" fill="${paper}" stroke="${ink}" stroke-width="${width}">${lineSymbol(entity.k as FurnitureKind, stretched ? undefined : entity.len)}</g>`;
+  }
+  return markup;
 }
 
 export type SheetCompliance = { report: ComplianceReport; exits: ExitPoint[] };
@@ -118,10 +140,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     if (room.wall === "open") continue;
     drawing += doorMarkup(room, paper, ink, 0.2 / k);
   }
-  for (const entity of doc.ents) {
-    if (isRoom(entity) || !furnitureSpec(entity)) continue;
-    drawing += `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})" fill="${paper}" stroke="${ink}" stroke-width="${0.15 / k}">${lineSymbol(entity.k as FurnitureKind, entity.len)}</g>`;
-  }
+  drawing += sheetItems(doc, paper, ink, 0.15 / k);
   drawing += `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".25"/>`;
 
   let labels = "";
@@ -142,8 +161,18 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     labels += `<text x="${X(exit.x) + dx}" y="${Y(exit.y) + dy}" font-size="2.4" fill="${accent}" text-anchor="middle" font-weight="700">EXIT ${index + 1}</text>`;
   });
 
-  const kinds = (Object.keys(FURNITURE) as FurnitureKind[]).filter((kind) => doc.ents.some((entity) => entity.k === kind));
+  const counts = new Map<string, number>();
+  let fittings = 0;
+  for (const entity of doc.ents) {
+    if (isRoom(entity)) continue;
+    if (onSheet(entity)) counts.set(entity.k, (counts.get(entity.k) ?? 0) + 1);
+    else fittings += 1;
+  }
+  // The key holds five columns; the rest stay in the bill of quantities.
+  const kinds = (Object.keys(FURNITURE) as FurnitureKind[]).filter((kind) => counts.has(kind)).slice(0, 25);
   let key = `<text x="12" y="234" font-size="4.2" fill="${ink}" font-weight="600">Furniture key</text>`;
+  if (counts.size > kinds.length) key += `<text x="46" y="234" font-size="2.7" fill="${muted}">+${counts.size - kinds.length} more in the BOQ</text>`;
+  if (fittings) key += `<text x="296" y="234" font-size="2.7" fill="${muted}" text-anchor="end">${fittings} accessories and service points listed in the BOQ</text>`;
   kinds.forEach((kind, index) => {
     const column = Math.floor(index / 5);
     const x = 12 + column * 56;
@@ -151,7 +180,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     const fit = 7.2 / Math.max(FURNITURE[kind].w * 0.62, FURNITURE[kind].d);
     key += `<g transform="translate(${x + 6} ${y}) scale(${fit})" fill="${paper}" stroke="${ink}" stroke-width="${0.16 / fit}">${lineSymbol(kind)}</g>`;
     key += `<text x="${x + 14}" y="${y + 1.2}" font-size="2.8" fill="${ink}">${escapeHtml(FURNITURE[kind].n)}</text>`;
-    key += `<text x="${x + 52}" y="${y + 1.2}" font-size="2.8" fill="${ink}" text-anchor="end" font-weight="600">${doc.ents.filter((entity) => entity.k === kind).length}</text>`;
+    key += `<text x="${x + 52}" y="${y + 1.2}" font-size="2.8" fill="${ink}" text-anchor="end" font-weight="600">${counts.get(kind)}</text>`;
   });
 
   const checked = compliance ? complianceNotes(compliance.report).flatMap((note) => wrap(note)) : [];
@@ -255,8 +284,8 @@ export async function sheetPdf(svg: string) {
   );
 }
 
-export function planSvg(doc: LayoutDoc, look: Look) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: true })}</svg>`;
+export function planSvg(doc: LayoutDoc, look: Look, layers?: PlanLayers) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: true, layers })}</svg>`;
 }
 
 export async function svgPng(svg: string, width: number, height: number) {
@@ -302,10 +331,7 @@ export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
     if (room.wall === "open") continue;
     markup += doorMarkup(room, paper, ink, ".04");
   }
-  for (const entity of doc.ents) {
-    if (isRoom(entity) || !furnitureSpec(entity)) continue;
-    markup += `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})" fill="${paper}" stroke="${ink}" stroke-width=".03">${lineSymbol(entity.k as FurnitureKind, entity.len)}</g>`;
-  }
+  markup += sheetItems(doc, paper, ink, 0.03);
   markup += `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".22"/>`;
   const window = (from: number, to: number, across: number, horizontal: boolean) => {
     const count = Math.max(1, Math.round((to - from) / 3));

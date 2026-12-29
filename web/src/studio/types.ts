@@ -1,4 +1,5 @@
 import type { BuildingContext, ComplianceReport } from "@/compliance/types";
+import type { FitoutKind } from "./fitout";
 
 export type OptionId = "A" | "B" | "C";
 export type FinishId = "essential" | "signature" | "premium";
@@ -63,7 +64,8 @@ export type FurnitureKind =
   | "rack"
   | "plant"
   | "pglass"
-  | "psolid";
+  | "psolid"
+  | FitoutKind;
 
 export type RoomKind =
   | "meeting"
@@ -94,8 +96,17 @@ export type Entity = {
   dp?: number;
   dw?: number;
   ds?: DoorSwing;
+  /** Stretched length along the item's width. */
   len?: number;
+  /** Stretched depth of a rug or other flat item. */
+  dep?: number;
+  /** Height of the surface an accessory rests on. */
+  z?: number;
+  /** Id of the furniture or room this item moves with. */
+  on?: string;
 };
+
+export type PlanLayers = { kit: boolean; service: boolean };
 
 export type LayoutDoc = {
   W: number;
