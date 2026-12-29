@@ -55,6 +55,7 @@ import { complianceCsv } from "@/compliance/export";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixAllLayouts, fixEachGuideline, repairCompliant, type FixOutcome } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
+import { DEFAULT_VERIFY_VIEWS, verifyMarks, type VerifyViews } from "@/compliance/verifyOverlay";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
 import { swapFurniture } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
@@ -120,6 +121,7 @@ export function StudioApp({
   const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
   const [rightTab, setRightTab] = useState<"ins" | "comp" | "meas" | "ver">("ins");
   const [focusedRule, setFocusedRule] = useState<string | null>(null);
+  const [verifyViews, setVerifyViews] = useState<VerifyViews>(DEFAULT_VERIFY_VIEWS);
   const [placingExit, setPlacingExit] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [fixed, setFixed] = useState<{ opt: StudioState["opt"]; outcomes: FixOutcome[] } | null>(null);
@@ -171,9 +173,11 @@ export function StudioApp({
             core: building.core,
             focus: compliance.results.find((result) => result.topic === focusedRule) ?? null,
             issues: failures(compliance),
+            views: verifyViews,
+            marks: verifyMarks(checkedDoc, building, compliance),
           }
         : null,
-    [rightTab, exits, building.core, compliance, focusedRule],
+    [rightTab, exits, compliance, focusedRule, verifyViews, checkedDoc, building],
   );
   const plannedBrief = state.brief;
   const plannedLimits = constraintsFor(plannedBrief.W, plannedBrief.D, plannedBrief.ws, building);
@@ -1419,6 +1423,8 @@ export function StudioApp({
               outcomes={outcomes}
               onCloseOutcomes={() => setFixed(null)}
               onHeadcount={generateFor}
+              views={verifyViews}
+              onViews={setVerifyViews}
             />
           ) : rightTab === "meas" ? (
             <MeasurementsPanel

@@ -92,7 +92,7 @@ describe("automatic compliance fixes", () => {
     assert.equal(run.context, context);
     assert.equal(run.outcome.after, 1);
     assert.ok(run.outcome.solved.length >= 4);
-    assert.deepEqual(run.outcome.remaining.map((item) => [item.topic, item.building]), [["egress.stair.capacity", true]]);
+    assert.deepEqual(run.outcome.remaining.map((item) => [item.topic, item.building]), [["egress.stair.capacity", true], ["space.lobby.area", true], ["space.stair.room", true], ["space.sitout.area", true]]);
     assert.deepEqual(run.doc.ents.map((entity) => entity.id), ["e1", "e2", "e3"]);
     assert.equal(run.doc.notes.filter((note) => note.startsWith("Checked against")).length, 1);
   });
@@ -105,7 +105,7 @@ describe("automatic compliance fixes", () => {
       const after = find(run.doc, before.id)!;
       assert.deepEqual([rect(after), after.door], [rect(before), before.door]);
     }
-    assert.ok(run.outcome.remaining.every((item) => !item.building));
+    assert.ok(run.outcome.remaining.filter((item) => !["space.lobby.area", "space.stair.room", "space.sitout.area", "access.walking.clearance"].includes(item.topic)).every((item) => !item.building));
   });
 
   test("all options share the exits added by auto-fix", () => {

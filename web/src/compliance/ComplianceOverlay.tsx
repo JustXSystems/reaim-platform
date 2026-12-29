@@ -5,12 +5,15 @@ import type { LayoutDoc } from "@/studio/types";
 import { inward } from "./context";
 import { STATUS_COLORS } from "./present";
 import type { CoreArea, ExitPoint, RuleResult } from "./types";
+import type { VerifyMarks, VerifyViews } from "./verifyOverlay";
 
 export type ComplianceLayer = {
   exits: ExitPoint[];
   core: CoreArea[];
   focus: RuleResult | null;
   issues: RuleResult[];
+  views?: VerifyViews;
+  marks?: VerifyMarks;
 };
 
 export function ComplianceOverlay({ doc, layer }: { doc: LayoutDoc; layer: ComplianceLayer }) {
@@ -19,6 +22,31 @@ export function ComplianceOverlay({ doc, layer }: { doc: LayoutDoc; layer: Compl
   const boxes = new Map(doc.ents.map((entity) => [entity.id, entity]));
   return (
     <g className="compliance-overlay" pointerEvents="none">
+      {layer.views?.free
+        ? layer.marks?.free.map((box, index) => <rect key={`free-${index}`} x={box.x} y={box.y} width={box.w} height={box.d} fill="#d9902b" fillOpacity={0.28} />)
+        : null}
+      {layer.views?.paths
+        ? layer.marks?.paths.map((points, index) => (
+            <polyline key={`path-${index}`} points={points.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="#1f6f9f" strokeWidth={0.16 * scale} strokeLinecap="round" strokeLinejoin="round" />
+          ))
+        : null}
+      {layer.views?.sizes
+        ? layer.marks?.sizes.map((box, index) => (
+            <g key={`size-${index}`}>
+              <rect x={box.x} y={box.y} width={box.w} height={box.d} fill="none" stroke={box.short ? "#d64545" : "#3d8bd9"} strokeWidth={0.06 * scale} />
+              <text x={box.x + 0.12} y={box.y + 0.38} fontSize={0.28 * scale} fill={box.short ? "#d64545" : "#1c4e72"}>
+                {box.label}
+              </text>
+            </g>
+          ))
+        : null}
+      {layer.views?.widths
+        ? layer.marks?.widths.map((mark, index) => (
+            <text key={`width-${index}`} x={mark.x} y={mark.y} fontSize={0.26 * scale} textAnchor="middle" fill="#8a4b12">
+              {mark.width.toFixed(1)}
+            </text>
+          ))
+        : null}
       {layer.core.map((area) => (
         <g key={area.id}>
           <rect x={area.x} y={area.y} width={area.w} height={area.d} fill="#5b6878" fillOpacity={0.35} stroke="#3f4d5b" strokeWidth={0.08 * scale} strokeDasharray={`${0.3 * scale} ${0.2 * scale}`} />

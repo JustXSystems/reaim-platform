@@ -4,7 +4,7 @@ Layout Studio plans and checks every layout against building guidelines. Open **
 
 ## Using the Compliance panel
 
-1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, ceiling height, and tenant staircase count.
+1. Choose the ruleset at the top of the Compliance panel, then enter occupancy, construction type, height, floor level, sprinklers, ceiling height, and tenant staircase count. Turn on Free space, Walking paths, Room sizes, and Clear widths to check those layers on the 2D plan.
 2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid. Tenant staircases are checked at about 150 persons each; assumed door exits are not counted as stairs.
 3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan.
 4. Use **Auto-fix this layout** to settle every issue the layout can change. **Fix all options** and the matching button on Compare do the same for A, B, and C together. **Apply and rebuild** fixes one guideline. **Repair in place** only edits the current drawing, and **Regenerate** draws new architect schemes.
@@ -33,7 +33,7 @@ Results update after every edit. Compare shows the results for options A, B, and
 
 ## What is checked
 
-NBC 2016 rules cover exits, travel distance, dead ends, escape capacity, corridor and door widths, cabin size, the 18.5 m route from the farthest point in a cabin, ceiling height, and compartmentation. Karnataka and Bengaluru packs tighten some of these.
+NBC 2016 rules cover exits, travel distance, dead ends, escape capacity, corridor and door widths, cabin size, the 18.5 m route from the farthest point in a cabin, ceiling height, compartmentation, and separate men's and women's washrooms. Karnataka and Bengaluru packs tighten some of these. The same panel also checks pantry size, accessible toilets, lift lobby, stairwell, sit-out, free walking space, and walking-path width.
 
 Three checks come from workplace planning practice and are cited that way: about 150 persons per tenant staircase (a 1.5 m stair at the NBC rate of 10 mm per person), 1.2 m secondary passages (NBC requires 0.75 m), and 650 mm along the facade. They are enforced like mandatory rules.
 

@@ -47,7 +47,7 @@ describe("compliance rule packs", () => {
 
   test("a published pack version keeps its content", () => {
     // Existing databases ignore edits to a published version. Give a changed pack a new version and a later date.
-    const published: Record<string, string> = { "in@2026.1": "230f62deff27a7f9", "in-ka@2026.1": "ae852c96460eb35b", "in-ka-bengaluru@2026.1": "fd26f2b214ce3351" };
+    const published: Record<string, string> = { "in@2026.2": "2aa4d81639d24b8f", "in-ka@2026.1": "ae852c96460eb35b", "in-ka-bengaluru@2026.1": "fd26f2b214ce3351" };
     for (const pack of BUNDLED_PACKS) {
       const key = `${pack.id}@${pack.version}`;
       assert.equal(createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16), published[key], `${key} changed without a new version`);
@@ -59,7 +59,7 @@ describe("compliance rule packs", () => {
   });
 
   test("planning rules of thumb are not cited as NBC clauses", () => {
-    for (const topic of ["egress.stair.capacity", "access.aisle.width", "access.facade.clearance"]) {
+    for (const topic of ["egress.stair.capacity", "access.aisle.width", "access.facade.clearance", "space.lobby.area", "space.stair.room", "space.sitout.area", "space.free.area", "access.walking.clearance"]) {
       assert.doesNotMatch(BUNDLED_PACKS[0].rules.find((rule) => rule.topic === topic)!.source.code, /^NBC/);
     }
   });
@@ -515,6 +515,19 @@ describe("interior rules", () => {
     const large = evaluateCompliance(floor(60, 40), context()).results.find((result) => result.topic === "fire.compartment.area")!;
     assert.equal(large.status, "manual_review");
     assert.equal(check(floor(24, 12))("services.electrical").status, "manual_review");
+  });
+
+  test("verification checks washrooms, free space, and walking paths", () => {
+    const emptyDoc = floor(30, 18);
+    const empty = (topic: string) => evaluateCompliance(emptyDoc, context({ exits: [{ id: "x1", x: 0, y: 9, width: 1.2, kind: "door", swing: "out" }, { id: "x2", x: 30, y: 9, width: 1.2, kind: "door", swing: "out" }] })).results.find((result) => result.topic === topic)!;
+    assert.equal(empty("space.washroom.program").status, "fail");
+    assert.equal(empty("space.free.area").status, "pass");
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const result = (topic: string) => evaluateCompliance(doc, context()).results.find((item) => item.topic === topic)!;
+    assert.equal(result("space.washroom.program").status, "pass");
+    assert.equal(result("access.walking.clearance").status, "pass");
+    assert.equal(result("space.pantry.area").status === "fail", false);
+    assert.ok(result("access.toilet.size").status === "pass" || result("access.toilet.size").status === "needs_input");
   });
 
   test("generated layouts add men's and women's washrooms", () => {

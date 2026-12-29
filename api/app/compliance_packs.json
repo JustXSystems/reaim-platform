@@ -3,11 +3,11 @@
     {
       "id": "in",
       "name": "India · NBC 2016",
-      "version": "2026.1",
+      "version": "2026.2",
       "jurisdiction": {
         "country": "IN"
       },
-      "effectiveFrom": "2026-12-01",
+      "effectiveFrom": "2026-12-29",
       "status": "published",
       "rules": [
         {
@@ -687,6 +687,130 @@
             "clause": "Sections 1 and 2"
           },
           "measure": "manual"
+        },
+        {
+          "topic": "space.washroom.program",
+          "title": "Men's and women's washrooms",
+          "summary": "A tenant floor provides separate men's and women's washrooms unless the building core shares toilets.",
+          "category": "sanitation",
+          "severity": "mandatory",
+          "source": {
+            "code": "NBC 2016 Part 9 Section 2",
+            "clause": "4.2"
+          },
+          "measure": "space.washroomProgram",
+          "appliesWhen": {
+            "sharedToilets": false,
+            "minArea": 100
+          },
+          "limit": {
+            "op": ">=",
+            "value": 2,
+            "unit": "washrooms"
+          },
+          "suggestion": "Add a men's washroom and a women's washroom, or mark toilets as shared in the building core."
+        },
+        {
+          "topic": "space.lobby.area",
+          "title": "Lift lobby",
+          "summary": "A commercial floor keeps a lift lobby of at least 8 m².",
+          "category": "space",
+          "severity": "recommended",
+          "source": {
+            "code": "Workplace planning practice",
+            "clause": "Arrival and core"
+          },
+          "measure": "space.lobbyArea",
+          "appliesWhen": {
+            "minArea": 120
+          },
+          "limit": {
+            "op": ">=",
+            "value": 8,
+            "unit": "m²"
+          },
+          "suggestion": "Place a lift lobby of at least 8 m² beside the core."
+        },
+        {
+          "topic": "space.stair.room",
+          "title": "Tenant stairwell",
+          "summary": "A tenant stairwell of at least 8 m² is drawn, or the building stair cores are marked.",
+          "category": "fire",
+          "severity": "recommended",
+          "source": {
+            "code": "Workplace planning practice",
+            "clause": "Tenant stairs"
+          },
+          "measure": "space.stairRoom",
+          "appliesWhen": {
+            "minArea": 140
+          },
+          "limit": {
+            "op": ">=",
+            "value": 8,
+            "unit": "m²"
+          },
+          "suggestion": "Place a stairwell or mark the building stair cores."
+        },
+        {
+          "topic": "space.sitout.area",
+          "title": "Sit-out",
+          "summary": "Larger floors keep a sit-out of at least 6 m².",
+          "category": "space",
+          "severity": "recommended",
+          "source": {
+            "code": "Workplace planning practice",
+            "clause": "Amenity"
+          },
+          "measure": "space.sitoutArea",
+          "appliesWhen": {
+            "minArea": 180
+          },
+          "limit": {
+            "op": ">=",
+            "value": 6,
+            "unit": "m²"
+          },
+          "suggestion": "Add a sit-out of at least 6 m² on the facade."
+        },
+        {
+          "topic": "space.free.area",
+          "title": "Free walking space",
+          "summary": "At least 28% of the floor stays free for walking and furniture clearance.",
+          "category": "space",
+          "severity": "recommended",
+          "source": {
+            "code": "Workplace planning practice",
+            "clause": "Circulation"
+          },
+          "measure": "space.freeArea",
+          "limit": {
+            "op": ">=",
+            "value": 0.28,
+            "unit": "share"
+          },
+          "params": {
+            "clearance": 0.6
+          },
+          "suggestion": "Clear furniture from tight pockets so walking space stays open."
+        },
+        {
+          "topic": "access.walking.clearance",
+          "title": "Walking path width",
+          "summary": "The longest walking path keeps a clear width of at least 1.2 m.",
+          "category": "access",
+          "severity": "mandatory",
+          "source": {
+            "code": "Workplace planning practice",
+            "clause": "Walking path"
+          },
+          "measure": "access.walkingClearance",
+          "limit": {
+            "op": ">=",
+            "value": 1.2,
+            "unit": "m"
+          },
+          "suggestion": "Widen the walking path or move furniture off the route."
         }
       ]
     },

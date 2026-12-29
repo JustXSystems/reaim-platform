@@ -8,6 +8,7 @@ import type { FixOutcome } from "./generate";
 import { checkedCount, groupResults, hasHighlight, sourceText, STATUS_COLORS, STATUS_LABELS, STATUS_ORDER, valueText } from "./present";
 import { jurisdictions } from "./resolve";
 import type { BuildingContext, ComplianceReport, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy, RuleResult, Source, Status } from "./types";
+import { DEFAULT_VERIFY_VIEWS, type VerifyViews } from "./verifyOverlay";
 
 const CORE_KINDS: Record<CoreKind, string> = { core: "Core", stair: "Stair", lift: "Lift", shaft: "Shaft", column: "Column" };
 
@@ -153,6 +154,8 @@ export function CompliancePanel({
   outcomes = [],
   onCloseOutcomes,
   onHeadcount,
+  views = DEFAULT_VERIFY_VIEWS,
+  onViews,
 }: {
   report: ComplianceReport;
   context: BuildingContext;
@@ -174,6 +177,8 @@ export function CompliancePanel({
   outcomes?: FixOutcome[];
   onCloseOutcomes: () => void;
   onHeadcount: (count: number) => void;
+  views?: VerifyViews;
+  onViews?: (views: VerifyViews) => void;
 }) {
   const open = report.results.filter(canApply).length;
   const limits = report.results.filter((result) => result.status === "fail" && isBuildingLimit(result)).length;
@@ -229,10 +234,36 @@ export function CompliancePanel({
             </button>
           ))}
         </div>
+        <label>
+          Ruleset
+          <select value={context.jurisdiction} onChange={(event) => update({ jurisdiction: event.target.value })}>
+            {jurisdictions().map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <small className="studio-muted">
           {report.packs.map((pack) => `${pack.name} ${pack.version}`).join(" → ")}
           {offline ? " · Rule service offline; using built-in rules." : ""}
         </small>
+        {onViews ? (
+          <div className="compliance-chips" aria-label="Plan checks">
+            {(
+              [
+                ["free", "Free space"],
+                ["paths", "Walking paths"],
+                ["sizes", "Room sizes"],
+                ["widths", "Clear widths"],
+              ] as const
+            ).map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={views[key]} onClick={() => onViews({ ...views, [key]: !views[key] })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="compliance-auto">
           <p className="studio-muted">
             {open ? `${open} ${open === 1 ? "issue" : "issues"} can be fixed automatically.` : "Nothing here needs an automatic fix."}
