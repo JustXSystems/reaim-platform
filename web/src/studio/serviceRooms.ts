@@ -2,6 +2,7 @@ import { defaultContext } from "@/compliance/context";
 import { genderSplit, urinalsFor, waterClosets } from "@/compliance/measures/interior";
 import { occupantLoad } from "@/compliance/facts";
 import type { BuildingContext } from "@/compliance/types";
+import { facilityOn } from "@/knowledge/rules";
 import { furnitureSpec, isRoom, onFloor, ROOMS } from "./catalog";
 import { hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
@@ -58,17 +59,17 @@ function sanitary(W: number, D: number, context: BuildingContext, seats: number)
 export function plannedServiceRooms(W: number, D: number, context: BuildingContext, seats: number, converted = false): Spec[] {
   const area = W * D;
   const rooms: Spec[] = [];
-  if (!converted && area >= 140 && Math.min(W, D) >= 12) {
+  if (!converted && facilityOn("staircase") && area >= 140 && Math.min(W, D) >= 12) {
     const people = occupantLoad(area, Math.max(seats, context.headcount ?? 0));
     const stairs = Math.max(1, Math.ceil(people / 150));
     for (let i = 0; i < stairs; i += 1) {
       rooms.push({ k: "staircase", name: stairs > 1 ? `Stairwell ${i + 1}` : "Stairwell", w: Math.min(3, Math.max(2.4, W * 0.18)), d: Math.min(4.6, Math.max(3.6, D * 0.28)), wall: "solid", door: "s" });
     }
   }
-  if (!converted && area >= 180) {
+  if (!converted && facilityOn("fireexit") && area >= 180) {
     rooms.push({ k: "fireexit", name: "Emergency exit", w: 2.4, d: Math.min(3, Math.max(2.4, D * 0.18)), wall: "solid", door: "s", ds: "out", dw: 1.2 });
   }
-  if (!converted && area >= 120) {
+  if (!converted && facilityOn("lobby") && area >= 120) {
     rooms.push({ k: "lobby", name: "Lift lobby", w: Math.min(4.2, Math.max(3.2, W * 0.16)), d: Math.min(3.2, Math.max(2.8, D * 0.2)), wall: "open", door: "s" });
   }
   if (!context.sharedToilets && area >= 100) {
@@ -80,10 +81,10 @@ export function plannedServiceRooms(W: number, D: number, context: BuildingConte
     rooms.push({ k: "womenwc", name: `${plan.womenClosets} WC, ${plan.womenBasins} WB`, w: womenW, d: depth, wall: "solid", door: "s" });
     rooms.push({ k: "accessible", name: "Accessible WC", w: 2.2, d: 2.3, wall: "solid", door: "s", ds: "out", dw: 0.9 });
   }
-  if (!converted && area >= 160) rooms.push({ k: "housekeep", name: "Housekeeping", w: 2, d: 2, wall: "solid", door: "s" });
-  if (!converted && area >= 160) rooms.push({ k: "electrical", name: "Electrical room", w: 2.4, d: 2.4, wall: "solid", door: "s" });
-  if (!converted && area >= 180) rooms.push({ k: "sitout", name: "Sit-out", w: Math.min(4.6, Math.max(3.2, W * 0.16)), d: Math.min(3, Math.max(2.4, D * 0.16)), wall: "open", door: "s" });
-  if (!converted && area >= 280) rooms.push({ k: "wellness", name: "Wellness room", w: 3.4, d: 3.4, wall: "solid", door: "s" });
+  if (!converted && facilityOn("housekeep") && area >= 160) rooms.push({ k: "housekeep", name: "Housekeeping", w: 2, d: 2, wall: "solid", door: "s" });
+  if (!converted && facilityOn("electrical") && area >= 160) rooms.push({ k: "electrical", name: "Electrical room", w: 2.4, d: 2.4, wall: "solid", door: "s" });
+  if (!converted && facilityOn("sitout") && area >= 180) rooms.push({ k: "sitout", name: "Sit-out", w: Math.min(4.6, Math.max(3.2, W * 0.16)), d: Math.min(3, Math.max(2.4, D * 0.16)), wall: "open", door: "s" });
+  if (!converted && facilityOn("wellness") && area >= 280) rooms.push({ k: "wellness", name: "Wellness room", w: 3.4, d: 3.4, wall: "solid", door: "s" });
   return rooms;
 }
 

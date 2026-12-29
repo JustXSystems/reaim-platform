@@ -1,5 +1,6 @@
 import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
+import { completeFacilities } from "@/studio/facilities";
 import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import { hasPlanGeometry, layoutFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
@@ -92,12 +93,13 @@ function reserved(limits: LayoutLimits, context: BuildingContext, plate: Plate |
   return plate && !keepDoors ? withServiceReserve(limits, plate.W, plate.D, context, plate.seats) : limits;
 }
 
-function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate) {
+function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate, program?: { brief: Brief; option: OptionId }) {
   const hold = reserved(limits, context, plate, keepDoors);
   const draw = (bound: LayoutLimits) => {
     const next = reserved(bound, context, plate, keepDoors);
     const drawn = build(next);
-    const fitted = fitServiceRooms(drawn, context, plate?.seats ?? Math.max(deskSeats(drawn), 0), next.corridor);
+    const seats = plate?.seats ?? Math.max(deskSeats(drawn), 0);
+    const fitted = fitServiceRooms(drawn, context, seats, next.corridor);
     if (keepDoors) return fitted;
     const exits = context.exits.length ? context.exits : fitted.exits ?? [];
     return pullFarCabins(fitted, exits, next.cabinTravel + 4.2);
@@ -116,6 +118,18 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
       if (!fixable(chosen.report).length) break;
     }
   }
+  if (program && !keepDoors && plate) {
+    const seats = plate.seats;
+    const escape = (report: ComplianceReport) => report.results.filter((result) => result.status === "fail" && ["egress.corridor.width", "access.route.width", "access.walking.clearance", "egress.reachability", "access.turning.space"].includes(result.topic)).length;
+    for (const modest of [false, true]) {
+      const completed = completeFacilities(chosen.doc, program.brief, program.option, context, seats, hold.corridor, modest);
+      const finished = settle(completed, context, hold, keepDoors);
+      if (escape(finished.report) <= escape(chosen.report) && penalty(finished.report) <= penalty(chosen.report) + 8) {
+        chosen = finished;
+        break;
+      }
+    }
+  }
   return annotate(chosen.doc, chosen.report);
 }
 
@@ -129,7 +143,7 @@ export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defau
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
   const planning = withPlanningHeadcount(context, brief.ws);
-  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws });
+  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws }, { brief, option });
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
