@@ -98,10 +98,17 @@ function asDocs(built: LayoutDoc | LayoutDoc[]) {
   return Array.isArray(built) ? built : [built];
 }
 
+function programCover(doc: LayoutDoc) {
+  return doc.ents.filter((entity) => isRoom(entity) && ["cabin", "meeting", "board", "focus", "storeroom", "it", "training"].includes(entity.k)).length;
+}
+
 function preferSettled(next: Settled, current: Settled) {
   const nextPenalty = penalty(next.report);
   const currentPenalty = penalty(current.report);
   if (nextPenalty !== currentPenalty) return nextPenalty < currentPenalty;
+  const nextCover = programCover(next.doc);
+  const currentCover = programCover(current.doc);
+  if (nextCover !== currentCover) return nextCover > currentCover;
   return designReview(next.doc).score > designReview(current.doc).score;
 }
 

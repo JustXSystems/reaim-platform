@@ -448,15 +448,16 @@ function placeOn(doc: LayoutDoc, spec: Spec, context: BuildingContext, corridor:
     sides[0].spots.push([x, spec.d / 2 + margin]);
     sides[1].spots.push([x, doc.D - spec.d / 2 - margin]);
   }
-  for (let y = spec.d / 2 + margin; y <= doc.D - spec.d / 2 - margin; y += 0.4) {
-    sides[2].spots.push([spec.w / 2 + margin, y]);
-    sides[3].spots.push([doc.W - spec.w / 2 - margin, y]);
+  for (let y = spec.w / 2 + margin; y <= doc.D - spec.w / 2 - margin; y += 0.4) {
+    sides[2].spots.push([spec.d / 2 + margin, y]);
+    sides[3].spots.push([doc.W - spec.d / 2 - margin, y]);
   }
   const order = spec.k === "sitout" || spec.k === "lobby" ? [1, 2, 3, 0] : [0, 2, 3, 1];
   for (const index of order) {
     const side = sides[index];
     for (const [x, y] of side.spots) {
-      const placed = tryPlace(doc, spec, x, y, side.door, context, corridor);
+      const oriented = side.door === "e" || side.door === "w" ? { ...spec, w: spec.d, d: spec.w } : spec;
+      const placed = tryPlace(doc, oriented, x, y, side.door, context, corridor);
       if (placed) return placed;
     }
   }
@@ -558,7 +559,6 @@ export function fitServiceRooms(doc: LayoutDoc, context: BuildingContext = defau
       if (spec.k === "menwc" || spec.k === "womenwc") {
         if ([...next.ents].some((entity) => isWashroomKind(entity.k) && entity.k !== "wc" && entity.k !== "accessible")) continue;
       }
-      if (bay && spec.k !== "sitout" && spec.k !== "wellness") continue;
       const room = placeOn(next, spec, context, corridor, bay);
       if (room) added.push(room.name ?? ROOMS[spec.k].n);
     }

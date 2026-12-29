@@ -575,9 +575,12 @@ describe("interior rules", () => {
     for (const kind of ["reception", "pantry", "lounge", "storeroom", "it", "menwc", "womenwc", "accessible", "lobby", "staircase", "fireexit"] as const) {
       assert.ok(doc.ents.some((entity) => entity.k === kind), kind);
     }
-    assert.ok(doc.ents.some((entity) => entity.k === "focus" || entity.k === "housekeep" || entity.k === "electrical" || entity.k === "sitout"));
-    assert.ok(doc.ents.some((entity) => entity.k === "meeting" || entity.k === "board"));
-    assert.ok(doc.ents.filter((entity) => entity.k === "cabin").length >= 2);
+    assert.ok(doc.ents.some((entity) => entity.k === "housekeep"));
+    assert.ok(doc.ents.some((entity) => entity.k === "electrical"));
+    assert.ok(doc.ents.filter((entity) => entity.k === "meeting" || entity.k === "board").length >= 2);
+    assert.ok(doc.ents.filter((entity) => entity.k === "cabin").length >= 3);
+    assert.ok(doc.ents.some((entity) => entity.k === "focus"));
+    assert.ok(doc.ents.some((entity) => entity.k === "sitout"));
     assert.ok(doc.ents.some((entity) => entity.k === "booth"));
     assert.ok(doc.ents.some((entity) => entity.k === "water"));
     const large = compliantLayout(deriveBrief(48, 32), "B", 1, context());
@@ -585,8 +588,9 @@ describe("interior rules", () => {
       assert.ok(large.ents.some((entity) => entity.k === kind), kind);
     }
     assert.ok(large.ents.filter((entity) => entity.k === "water").length >= 2);
+    assert.ok(large.ents.some((entity) => entity.k === "focus"));
     const deep = compliantLayout(deriveBrief(16, 28), "B", 1, context());
-    assert.ok(deep.ents.some((entity) => entity.k === "cabin"));
+    assert.ok(deep.ents.filter((entity) => entity.k === "cabin").length >= 2);
     assert.ok(deep.ents.some((entity) => entity.k === "meeting" || entity.k === "board"));
     assert.ok(deep.ents.some((entity) => entity.k === "storeroom"));
   });
@@ -596,8 +600,8 @@ describe("interior rules", () => {
     const rooms = doc.ents.filter((entity) => entity.w);
     assert.ok(rooms.some((room) => room.k === "reception"));
     assert.ok(rooms.some((room) => room.k === "pantry"));
-    assert.ok(rooms.some((room) => room.k === "meeting" || room.k === "board"));
-    assert.ok(rooms.filter((room) => room.k === "cabin").length >= 2);
+    assert.ok(rooms.filter((room) => room.k === "meeting" || room.k === "board").length >= 2);
+    assert.ok(rooms.filter((room) => room.k === "cabin").length >= 3);
     assert.ok(rooms.some((room) => room.k === "lobby"));
     assert.ok(rooms.some((room) => room.k === "staircase"));
     assert.ok(rooms.some((room) => room.k === "menwc"));

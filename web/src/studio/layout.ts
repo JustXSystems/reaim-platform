@@ -907,8 +907,10 @@ function layoutFacing(brief: Brief, option: OptionId, floor: Floor, notes: strin
     placeBand(entities, ordered(cabins), north + gap, east ? W - side / 2 : side / 2, sideSpan, side, false, east ? "w" : "e", option, W, D);
   }
 
-  const x0 = wrap && !east ? side + gap : facade();
-  const x1 = W - (wrap && east ? side + gap : facade());
+  const westUsed = wrap && !east;
+  const eastUsed = wrap && east;
+  const x0 = westUsed ? side + gap : facade();
+  const x1 = W - (eastUsed ? side + gap : facade());
   const y0 = north + gap;
   const y1 = D - south - gap;
   const want = seatTarget();
@@ -1456,9 +1458,13 @@ function bounded<T>(next: LayoutLimits | undefined, run: () => T): T {
   }
 }
 
+function programCover(doc: LayoutDoc) {
+  return doc.ents.filter((entity) => isRoom(entity) && ["cabin", "meeting", "board", "focus", "storeroom", "it", "training"].includes(entity.k)).length;
+}
+
 function rankLayout(doc: LayoutDoc) {
   const seats = doc.ents.filter((entity) => entity.k === "desk" || entity.k === "bench").length;
-  return designReview(doc).score * 100 + seats * 0.02;
+  return programCover(doc) * 8 + designReview(doc).score * 100 + seats * 0.02;
 }
 
 function drawCandidates(brief: Brief, option: OptionId, variation: number) {

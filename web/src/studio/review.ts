@@ -86,16 +86,23 @@ export function designReview(doc: LayoutDoc, intelligence: IntelligenceReport = 
   const arrival = reception
     ? clamp((reception.y / doc.D - 0.45) / 0.4) * (meetings.length ? mean(meetings.map((room) => clamp(1 - Math.abs(room.y - reception.y) / (doc.D * 0.55)))) : 1)
     : 0.4;
+  const commercial = doc.W * doc.D >= 160;
   const privacy = cabins.length && reception
     ? mean(cabins.map((room) => clamp((reception.y - room.y) / Math.max(4, doc.D * 0.28))))
     : cabins.length
       ? mean(cabins.map((room) => depth(room, doc.D)))
-      : 1;
+      : commercial
+        ? 0.42
+        : 1;
   const loud = [pantry, lounge, reception].filter(Boolean) as Entity[];
   const quiet = rooms.filter((room) => room.k === "cabin" || room.k === "focus" || room.k === "wellness");
   const acoustics = quiet.length && loud.length
     ? mean(quiet.flatMap((room) => loud.map((source) => clamp(gap(rect(room), rect(source)) / 3.2))))
-    : 1;
+    : quiet.length
+      ? 1
+      : commercial
+        ? 0.5
+        : 1;
   const daylightRooms = rooms.filter((room) => room.wall !== "open" && !["menwc", "womenwc", "accessible", "storeroom", "it", "electrical", "housekeep", "staircase"].includes(room.k));
   const daylight = daylightRooms.length ? daylightRooms.filter((room) => onFacade(room, doc.W, doc.D)).length / daylightRooms.length : 1;
   const wetCluster = wet.length > 1 ? mean(wet.map((room) => clamp(1 - Math.min(...wet.filter((other) => other.id !== room.id).map((other) => gap(rect(room), rect(other)))) / 8))) : 1;
@@ -113,7 +120,9 @@ export function designReview(doc: LayoutDoc, intelligence: IntelligenceReport = 
       }))
     : cabins.length
       ? 0.7
-      : 1;
+      : commercial
+        ? 0.5
+        : 1;
   const proportion = rooms.length
     ? mean(rooms.map((room) => {
         const ratio = Math.min(room.w ?? 1, room.d ?? 1) / Math.max(room.w ?? 1, room.d ?? 1);

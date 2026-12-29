@@ -132,21 +132,23 @@ function occupied(doc: LayoutDoc, wall: Wall): Array<[number, number]> {
 
 function placeNeed(doc: LayoutDoc, need: Need, context: BuildingContext, corridor: number): Entity | null {
   for (const wall of WALLS) {
-    const length = wall.side === "s" || wall.side === "n" ? doc.W : doc.D;
+    const alongX = wall.side === "s" || wall.side === "n";
+    const along = alongX ? need.w : need.d;
+    const length = alongX ? doc.W : doc.D;
     const taken = occupied(doc, wall);
     let cursor = 0.12;
     const tryAt = (at: number) => tryRoom(doc, need, wall, at, context, corridor);
     for (const [a, b] of taken) {
-      if (a - cursor >= need.w + 0.04) {
-        for (let at = cursor; at + need.w <= a - 0.04; at += 0.2) {
+      if (a - cursor >= along + 0.04) {
+        for (let at = cursor; at + along <= a - 0.04; at += 0.2) {
           const placed = tryAt(at);
           if (placed) return placed;
         }
       }
       cursor = Math.max(cursor, b + 0.12);
     }
-    if (length - 0.12 - cursor >= need.w) {
-      for (let at = cursor; at + need.w <= length - 0.12; at += 0.2) {
+    if (length - 0.12 - cursor >= along) {
+      for (let at = cursor; at + along <= length - 0.12; at += 0.2) {
         const placed = tryAt(at);
         if (placed) return placed;
       }
@@ -299,32 +301,95 @@ function fillWater(doc: LayoutDoc, seats: number, context: BuildingContext, corr
 function pendingNeeds(doc: LayoutDoc, brief: Brief, option: OptionId, context: BuildingContext, seats: number, modest: boolean): Need[] {
   const programNeeds = missingProgram(doc, brief, option);
   const rooms = doc.ents.filter(isRoom);
-  const hasCabin = rooms.some((room) => room.k === "cabin");
-  const hasMeeting = rooms.some((room) => room.k === "meeting" || room.k === "board");
   const anchors = programNeeds.filter((need) => need.k === "reception" || need.k === "pantry" || need.k === "lounge");
   const meetings = programNeeds.filter((need) => need.k === "meeting" || need.k === "board");
   const cabins = programNeeds.filter((need) => need.k === "cabin");
   const support = programNeeds.filter((need) => need.k === "storeroom" || need.k === "it" || need.k === "training");
   const focus = programNeeds.filter((need) => need.k === "focus");
   const services = missingServices(doc, context, seats).filter((need) => !modest || !["sitout", "wellness"].includes(need.k));
+  const core = services.filter((need) => need.k === "staircase" || need.k === "fireexit" || need.k === "lobby");
+  const sitout = services.filter((need) => need.k === "sitout");
+  const wellness = services.filter((need) => need.k === "wellness");
+  const rest = services.filter((need) => !["staircase", "fireexit", "lobby", "sitout", "wellness"].includes(need.k));
+  const cabinCount = rooms.filter((room) => room.k === "cabin").length;
+  const meetingCount = rooms.filter((room) => room.k === "meeting" || room.k === "board").length;
+  const neededCabins = cabins.slice(0, Math.max(0, 3 - cabinCount));
+  const neededMeetings = meetings.slice(0, Math.max(0, 2 - meetingCount));
   return [
     ...anchors,
-    ...(hasCabin ? [] : cabins.slice(0, 1)),
-    ...(hasMeeting || modest ? [] : meetings.slice(0, 1)),
+    ...core,
+    ...neededCabins,
+    ...neededMeetings,
     ...support,
-    ...services,
-    ...(hasCabin ? cabins : cabins.slice(1)),
-    ...(modest ? [] : hasMeeting ? meetings : meetings.slice(1)),
-    ...(modest ? [] : focus),
+    ...rest,
+    ...focus.slice(0, 1),
+    ...sitout,
+    ...wellness,
+    ...cabins.filter((need) => !neededCabins.includes(need)),
+    ...meetings.filter((need) => !neededMeetings.includes(need)),
+    ...focus.slice(1),
   ];
+}
+
+function shiftWithRoom(doc: LayoutDoc, room: Entity, dx: number) {
+  if (Math.abs(dx) < 0.01) return;
+  const before = rect(room);
+  room.x = round2(room.x + dx);
+  for (const entity of doc.ents) {
+    if (entity.id === room.id || isRoom(entity)) continue;
+    if (entity.on === room.id || inside(rect(entity), before, 0.2)) entity.x = round2(entity.x + dx);
+  }
+}
+
+function packBand(doc: LayoutDoc, side: "n" | "s", fromRight: boolean, limit: number) {
+  const rooms = doc.ents.filter(isRoom).filter((room) => {
+    const box = rect(room);
+    return side === "n" ? box.y + box.d >= doc.D - 0.35 : box.y <= 0.35;
+  }).sort((a, b) => a.x - b.x);
+  if (!rooms.length) return;
+  if (fromRight) {
+    let cursor = limit;
+    for (const room of [...rooms].reverse()) {
+      const width = room.w ?? 0;
+      const next = cursor - width / 2;
+      if (next > room.x) shiftWithRoom(doc, room, next - room.x);
+      cursor = room.x - width / 2 - 0.12;
+    }
+    return;
+  }
+  let cursor = limit;
+  for (const room of rooms) {
+    const width = room.w ?? 0;
+    const next = cursor + width / 2;
+    if (next < room.x) shiftWithRoom(doc, room, next - room.x);
+    cursor = room.x + width / 2 + 0.12;
+  }
+}
+
+function freeSideStrip(doc: LayoutDoc) {
+  const strip = 4.4;
+  const eastRooms = doc.ents.filter((entity) => isRoom(entity) && rect(entity).x + (entity.w ?? 0) >= doc.W - 0.35).length;
+  const westRooms = doc.ents.filter((entity) => isRoom(entity) && rect(entity).x <= 0.35).length;
+  const east = eastRooms <= westRooms;
+  if (east) {
+    packBand(doc, "n", false, 0.08);
+    packBand(doc, "s", false, 0.08);
+    const overflow = doc.ents.filter(isRoom).filter((room) => rect(room).x + (room.w ?? 0) > doc.W - strip && (rect(room).y <= 0.35 || rect(room).y + (room.d ?? 0) >= doc.D - 0.35));
+    for (const room of overflow) shiftWithRoom(doc, room, doc.W - strip - (room.w ?? 0) / 2 - room.x);
+  } else {
+    packBand(doc, "n", true, doc.W - 0.08);
+    packBand(doc, "s", true, doc.W - 0.08);
+    const overflow = doc.ents.filter(isRoom).filter((room) => rect(room).x < strip && (rect(room).y <= 0.35 || rect(room).y + (room.d ?? 0) >= doc.D - 0.35));
+    for (const room of overflow) shiftWithRoom(doc, room, strip + (room.w ?? 0) / 2 - room.x);
+  }
 }
 
 function fitNeed(doc: LayoutDoc, need: Need, context: BuildingContext, corridor: number) {
   const min = roomWidth(need.k).min || need.w;
   return (
-    placeNeed(doc, need, context, corridor) ??
     placeNeed(doc, { ...need, w: Math.min(need.w, min) }, context, corridor) ??
-    placeNeed(doc, { ...need, w: Math.min(need.w, min), d: round2(Math.max(2.2, need.d - 0.6)) }, context, corridor)
+    placeNeed(doc, need, context, corridor) ??
+    placeNeed(doc, { ...need, w: Math.min(need.w, min), d: round2(Math.max(2, need.d - 0.6)) }, context, corridor)
   );
 }
 
@@ -333,12 +398,14 @@ export function completeFacilities(doc: LayoutDoc, brief: Brief, option: OptionI
   if (doc.notes.some((note) => note.startsWith("Converted from"))) return doc;
   const next: LayoutDoc = { ...doc, ents: doc.ents.map((entity) => ({ ...entity })), notes: [...doc.notes] };
   const added: string[] = [];
-  if (!isCompact(next.W, next.D)) {
-    for (const need of pendingNeeds(next, brief, option, context, seats, modest)) {
-      if (!facilityOn(need.k) && need.k !== "fireexit" && need.k !== "staircase" && need.k !== "lobby") continue;
-      const room = fitNeed(next, need, context, corridor);
-      if (room) added.push(room.name ?? ROOMS[need.k].n);
-    }
+  const compact = isCompact(next.W, next.D);
+  const compactKeep = new Set(["reception", "pantry", "lounge", "lobby", "staircase", "fireexit", "menwc", "womenwc", "accessible", "housekeep", "electrical"]);
+  if (!compact && next.W >= next.D * 1.25 && !context.core.length && !context.exits.length) freeSideStrip(next);
+  for (const need of pendingNeeds(next, brief, option, context, seats, modest || compact)) {
+    if (compact && !compactKeep.has(need.k)) continue;
+    if (!facilityOn(need.k) && need.k !== "fireexit" && need.k !== "staircase" && need.k !== "lobby") continue;
+    const room = fitNeed(next, need, context, corridor);
+    if (room) added.push(room.name ?? ROOMS[need.k].n);
   }
   const program = architectProgram(brief, { W: next.W, D: next.D, area: next.W * next.D }, option);
   fillBooths(next, program.booths, context, corridor);
