@@ -6,6 +6,7 @@ import { defaultLook, densitySqftOf, deriveBrief, topo } from "@/knowledge/rules
 import { studioFloorFromArea } from "@/lib/api";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
+import { ensureFitted, fitAll, fitFor, fitOut } from "./outfit";
 import type {
   ApprovalStatus,
   Brief,
@@ -88,7 +89,8 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
   }
   if (regenerate && !next.under) next.opt = compliantOptions(next.brief, 0, next.building);
   for (const option of ["A", "B", "C"] as OptionId[]) {
-    next.opt[option] = { ...next.opt[option], fin: finish };
+    const doc = { ...next.opt[option], fin: finish };
+    next.opt[option] = doc.fit === undefined || state.opt[option].fin !== finish ? fitOut(doc, fitFor(next)) : doc;
   }
   return next;
 }
@@ -115,23 +117,27 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
       building: sanitizeContext(saved.building, project?.city),
     } satisfies StudioState;
     rememberIds([...Object.values(state.opt), ...state.vers.map((version) => version.doc)].flatMap((doc) => doc.ents.map((entity) => entity.id)));
+    const fitting = fitFor(state);
+    state.opt = { A: ensureFitted(state.opt.A, fitting), B: ensureFitted(state.opt.B, fitting), C: ensureFitted(state.opt.C, fitting) };
     if (project?.name) state.meta = { ...state.meta, proj: project.name.slice(0, 40) };
     return state;
   }
 
   const brief = project ? briefFromProject(project) : defaultBrief();
   const building = defaultContext(project?.city);
-  const opt = compliantOptions(brief, 0, building);
+  const drawn = compliantOptions(brief, 0, building);
   if (project) {
     const finish = finishFromProject(project.finish_level);
-    opt.A.fin = finish;
-    opt.B.fin = finish;
-    opt.C.fin = finish;
+    drawn.A.fin = finish;
+    drawn.B.fin = finish;
+    drawn.C.fin = finish;
   }
+  const look = defaultLook();
+  const opt = fitAll(drawn, { building, budget: brief.budget, look });
   rememberIds(Object.values(opt).flatMap((doc) => doc.ents.map((entity) => entity.id)));
   return {
     brief,
-    look: defaultLook(),
+    look,
     rates: {},
     opt,
     cur: "B",
@@ -209,6 +215,7 @@ export function sanitizeDoc(value: unknown): LayoutDoc {
     ents: doc.ents.map(cleanEntity).filter((entity): entity is Entity => Boolean(entity)),
     fin: asFinish(doc.fin),
     notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 40) : [],
+    ...(typeof doc.fit === "number" && Number.isFinite(doc.fit) ? { fit: clamp(Math.round(doc.fit), 0, 3) } : {}),
     ...(Array.isArray(doc.exits) && doc.exits.length
       ? {
           exits: doc.exits

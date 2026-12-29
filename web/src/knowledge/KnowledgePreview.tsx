@@ -9,6 +9,7 @@ import { constraintsFor } from "@/compliance/constraints";
 import { defaultContext } from "@/compliance/context";
 import { compliantLayout } from "@/compliance/generate";
 import { analyzeFloor } from "@/studio/layout";
+import { fitOut } from "@/studio/outfit";
 import { architectProgram } from "@/studio/program";
 import type { OptionId } from "@/studio/types";
 import { activateKnowledge } from "./catalogSync";
@@ -35,8 +36,8 @@ export function KnowledgePreview({ base }: { base: KnowledgeBase }) {
       const building = defaultContext();
       const program = architectProgram(brief, floor, option, constraintsFor(width, depth, brief.ws, building));
       resetIds(1);
-      const doc = compliantLayout(brief, option, 0, building);
       const look = defaultLook();
+      const doc = fitOut(compliantLayout(brief, option, 0, building), { building, budget: brief.budget, look });
       return {
         brief,
         floor,

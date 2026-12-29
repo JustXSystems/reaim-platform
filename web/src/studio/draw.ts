@@ -69,8 +69,30 @@ export function mountedOrder(ents: Entity[], below: boolean, layers: PlanLayers 
   return below ? [...pick("mat"), ...pick("under")] : [...pick("surface"), ...pick("wall"), ...pick("opening"), ...pick("ceiling")];
 }
 
-function mountedMarkup(entity: Entity, look: Look, marked: string | null, through: boolean) {
+const symbols = new WeakMap<object, { acc: string; markup: string }>();
+function cachedSymbol(kind: keyof typeof FURNITURE, look: Look, outline: number) {
+  const parts = FURNITURE[kind].p;
+  const known = symbols.get(parts);
+  if (known && known.acc === look.acc) return known.markup;
+  const markup = symbolMarkup(kind, look, undefined, undefined, outline);
+  symbols.set(parts, { acc: look.acc, markup });
+  return markup;
+}
+
+/** One shape per accessory, for zoomed-out views of crowded floors. */
+function simpleMarkup(entity: Entity, palette: Record<string, string>) {
+  const parts = furnitureSpec(entity).p.filter((part) => !part[8]);
+  const main = parts.reduce((a, b) => (b[5] * b[6] > a[5] * a[6] ? b : a), parts[0]);
+  const fill = palette[main[1]];
+  if (main[0] !== "b") return `<circle cx="${entity.x}" cy="${entity.y}" r="${n3(main[5] / 2)}" fill="${fill}"/>`;
+  const w = entity.r & 1 ? main[6] : main[5];
+  const d = entity.r & 1 ? main[5] : main[6];
+  return `<rect x="${n3(entity.x - w / 2)}" y="${n3(entity.y - d / 2)}" width="${w}" height="${d}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
+}
+
+function mountedMarkup(entity: Entity, look: Look, marked: string | null, through: boolean, simple?: Record<string, string>) {
   const spec = furnitureSpec(entity);
+  if (simple && through && !marked && !spec.stretch && (spec.mount === "surface" || spec.mount === "under") && Math.max(spec.w, spec.d) < 1.2) return simpleMarkup(entity, simple);
   const kind = entity.k as keyof typeof FURNITURE;
   const box = rect(entity);
   const [sx, sy] = stretchOf(entity);
@@ -94,23 +116,21 @@ function mountedMarkup(entity: Entity, look: Look, marked: string | null, throug
   } else {
     const thin = spec.mount === "wall" || spec.mount === "ceiling" ? Math.max(1, 0.08 / spec.d) : 1;
     const outline = spec.stretch || sx !== 1 || sy !== 1 ? 0 : Math.min(0.014, Math.max(spec.w, spec.d) / 18);
-    body = `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})${thin > 1 ? ` scale(1 ${n3(thin)})` : ""}"${spec.mount === "ceiling" ? ' opacity=".55"' : spec.mount === "mat" && entity.k !== "roundrug" ? ' opacity=".8"' : ""}>${symbolMarkup(kind, look, entity.len, entity.dep, outline)}</g>`;
+    body = `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})${thin > 1 ? ` scale(1 ${n3(thin)})` : ""}"${spec.mount === "ceiling" ? ' opacity=".55"' : spec.mount === "mat" && entity.k !== "roundrug" ? ' opacity=".8"' : ""}>${entity.len || entity.dep ? symbolMarkup(kind, look, entity.len, entity.dep, outline) : cachedSymbol(kind, look, outline)}</g>`;
   }
   const hitBox = spec.mount === "ceiling" ? "" : `<rect x="${n3(box.x - pad)}" y="${n3(box.y - pad)}" width="${n3(box.w + pad * 2)}" height="${n3(box.d + pad * 2)}" fill="transparent"/>`;
   const mark = marked ? `<rect x="${n3(box.x - 0.06)}" y="${n3(box.y - 0.06)}" width="${n3(box.w + 0.12)}" height="${n3(box.d + 0.12)}" rx=".04" fill="#e8a44e" fill-opacity=".2" stroke="${marked}" stroke-width=".05"/>` : "";
   return `<g data-id="${entity.id}"${!marked && through ? ' pointer-events="none"' : ""}><title>${escapeHtml(spec.n)}</title>${marked || !through ? hitBox || `<rect x="${n3(box.x - 0.05)}" y="${n3(box.y - 0.05)}" width="${n3(box.w + 0.1)}" height="${n3(box.d + 0.1)}" fill="transparent"/>` : ""}${body}${mark}</g>`;
 }
 
-function detailMarkup(kind: string, look: Look, index: number) {
+/** Details built into the furniture itself. Loose objects are separate library items. */
+function detailMarkup(kind: string, look: Look) {
   const palette = colors(look);
   const box = (x: number, y: number, w: number, h: number, fill: string) =>
     `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx=".015" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
   const dot = (x: number, y: number, r: number, fill: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
   const arms = (x: number, y: number) => box(x - 0.28, y, 0.06, 0.32, palette.dark) + box(x + 0.28, y, 0.06, 0.32, palette.dark);
-  const laptop = (x: number, y: number) => box(x, y, 0.34, 0.24, palette.metal) + box(x, y - 0.11, 0.32, 0.03, palette.scr);
-  if (kind === "bench") {
-    return [-2.1, -0.7, 0.7, 2.1].map((x) => arms(x, 0.32) + laptop(x, -0.28)).join("");
-  }
+  if (kind === "bench") return [-2.1, -0.7, 0.7, 2.1].map((x) => arms(x, 0.32)).join("");
   if (kind === "task") return arms(0, 0);
   if (kind === "credenza") return box(-0.45, 0, 0.7, 0.28, "none") + box(0.45, 0, 0.7, 0.28, "none");
   if (kind === "locker") return box(0, 0, 0.32, 0.36, "none") + dot(0.12, 0.08, 0.03, palette.dark);
@@ -119,33 +139,14 @@ function detailMarkup(kind: string, look: Look, index: number) {
   if (kind === "lockbank") return [-0.6, 0, 0.6].map((x) => box(x, 0, 0.5, 0.36, "none")).join("");
   if (kind === "coat") return box(0, 0, 0.36, 0.03, palette.dwood) + box(0, 0, 0.03, 0.36, palette.dwood);
   if (kind === "rack") return box(0, 0.28, 0.5, 0.04, palette.scr);
-  if (kind === "desk") {
-    return (
-      arms(0, 0.32) +
-      box(0.3, -0.27, 0.07, 0.11, palette.white) +
-      dot(index % 2 ? 0.52 : -0.52, -0.3, 0.045, index % 3 ? "#b4503f" : "#3d6690") +
-      (index % 2 ? box(-0.46, -0.52, 0.2, 0.27, "#fff") : "") +
-      (index % 3 === 0 ? dot(0.53, -0.6, 0.08, palette.leaf) + dot(0.55, -0.62, 0.045, palette.leaf2) : "")
-    );
-  }
-  if (kind === "exec") return arms(0, -0.85) + laptop(-0.35, -0.1) + dot(0.75, 0, 0.05, "#b4503f") + box(0.66, -0.4, 0.22, 0.3, "#3d6690");
-  if (kind === "meet8") return [-0.9, 0, 0.9].map((x) => box(x, -0.32, 0.21, 0.28, "#fff") + box(x, 0.32, 0.21, 0.28, "#fff") + dot(x + 0.24, 0.32, 0.045, "#fff") + dot(x + 0.24, -0.32, 0.045, "#fff")).join("") + laptop(0.45, 0);
-  if (kind === "meet4") return laptop(0, 0.2) + dot(0.3, -0.15, 0.05, "#fff");
-  if (kind === "huddle") return laptop(0, 0.12) + dot(0.22, -0.16, 0.04, "#fff");
-  if (kind === "high") return laptop(0, 0) + dot(0.4, 0.12, 0.04, "#fff");
+  if (kind === "desk") return arms(0, 0.32);
+  if (kind === "exec") return arms(0, -0.85);
   if (kind === "acoustic") return box(0, 0, 1.4, 0.03, palette.fab);
-  if (kind === "wboard") return box(-0.35, 0, 0.4, 0.02, "#3d6690") + box(0.2, 0.01, 0.28, 0.02, "#b4503f");
   if (kind === "display") return box(0, 0, 1.1, 0.03, "#6f97bf");
-  if (kind === "recep") return laptop(-0.7, 0.35) + dot(1.1, 0.35, 0.13, palette.leaf2);
-  if (kind === "sofa") return box(-0.45, 0, 0.86, 0.56, "none") + box(0.45, 0, 0.86, 0.56, "none") + box(-0.6, 0.18, 0.4, 0.2, palette.amb) + box(0.6, 0.18, 0.4, 0.2, palette.amb);
-  if (kind === "coffee") return box(-0.2, 0, 0.24, 0.3, "#b4503f") + dot(0.25, 0.05, 0.05, "#fff");
-  if (kind === "cafe") return dot(0.18, 0.1, 0.06, "#fff") + dot(-0.2, -0.08, 0.06, "#fff");
-  if (kind === "counter") return dot(-0.3, -0.1, 0.07, "#fff") + dot(-0.12, -0.1, 0.07, "#b4503f") + box(1.1, 0, 0.35, 0.42, palette.metal);
+  if (kind === "sofa") return box(-0.45, 0, 0.86, 0.56, "none") + box(0.45, 0, 0.86, 0.56, "none");
   if (kind === "fridge") return box(0, 0.18, 0.42, 0.03, palette.metal) + box(0, -0.16, 0.42, 0.03, palette.metal);
   if (kind === "water") return dot(0, 0, 0.1, palette.glass);
-  if (kind === "island") return box(0.4, 0, 0.4, 0.28, palette.metal) + dot(-0.4, 0, 0.08, "#fff");
   if (kind === "stool") return dot(0, 0, 0.08, palette.dark);
-  if (kind === "dining") return [-0.55, 0.55].map((x) => dot(x, 0.22, 0.05, "#fff") + dot(x, -0.22, 0.05, "#fff")).join("");
   if (kind === "plant") return [0, 1, 2, 3, 4, 5].map((n) => `<ellipse cx=".17" rx=".15" ry=".07" fill="${n % 2 ? palette.leaf : palette.leaf2}" transform="rotate(${n * 60})"/>`).join("") + dot(0, 0, 0.05, palette.dwood);
   return "";
 }
@@ -196,12 +197,13 @@ export function drawPlan(
   const clashIds = new Set(options.clashes || []);
   const { W, D } = doc;
   let markup = "";
+  const simple = options.passive && doc.ents.length > 1200 ? colors(look) : undefined;
   const mounted = (below: boolean) => {
     const shown = mountedOrder(doc.ents, below, options.layers ?? DEFAULT_LAYERS);
     const chosen = doc.ents.find((entity) => entity.id === options.selected);
     if (chosen && !shown.includes(chosen) && furnitureSpec(chosen)?.mount && ["mat", "under"].includes(furnitureSpec(chosen).mount!) === below) shown.push(chosen);
     return shown
-      .map((entity) => mountedMarkup(entity, look, clashIds.has(entity.id) ? "#c4362b" : entity.id === options.selected || entity.id === options.extra ? "#d08a35" : null, Boolean(options.passive && entity.on)))
+      .map((entity) => mountedMarkup(entity, look, clashIds.has(entity.id) ? "#c4362b" : entity.id === options.selected || entity.id === options.extra ? "#d08a35" : null, Boolean(options.passive && (entity.on || (doc.fit !== undefined && /^f\d+$/.test(entity.id) && furnitureSpec(entity).layer)))), simple)
       .join("");
   };
   if (!options.thumbnail) {
@@ -264,12 +266,6 @@ export function drawPlan(
   }
   if (!options.thumbnail) {
     markup += floorPattern(W, D, look);
-    for (const entity of doc.ents) {
-      if (isRoom(entity) && (entity.k === "lounge" || entity.k === "reception")) {
-        const box = rect(entity);
-        markup += `<rect x="${box.x + box.w * 0.19}" y="${box.y + box.d * 0.14}" width="${box.w * 0.62}" height="${box.d * 0.72}" rx=".15" fill="#cfc6b4" fill-opacity=".5" stroke="#a99d85" stroke-width=".06" pointer-events="none"/>`;
-      }
-    }
     markup += mounted(true);
     for (const entity of doc.ents) {
       if (!isRoom(entity) && !furnitureSpec(entity).part && !furnitureSpec(entity).mount) {
@@ -278,20 +274,20 @@ export function drawPlan(
       }
     }
   }
-  doc.ents.forEach((entity, index) => {
-    if (isRoom(entity) || furnitureSpec(entity).mount) return;
+  for (const entity of doc.ents) {
+    if (isRoom(entity) || furnitureSpec(entity).mount) continue;
     const box = rect(entity);
     markup += `<g data-id="${entity.id}">`;
     if (options.thumbnail) {
       markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${entity.k === "desk" ? OPTION_COLORS[options.option || "B"] : entity.k === "plant" ? "#7fb39b" : "#c4a47a"}" stroke="#fff" stroke-width=".12"/>`;
     } else {
-      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look, index)}</g>`;
+      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look)}</g>`;
     }
     if (clashIds.has(entity.id) || options.selected === entity.id || options.extra === entity.id) {
       markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" rx=".06" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
     }
     markup += "</g>";
-  });
+  }
   const above = options.thumbnail ? "" : mounted(false);
   markup += above;
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;

@@ -116,6 +116,8 @@ export type LayoutDoc = {
   notes: string[];
   /** Exit positions the generator assumed when none were placed. */
   exits?: Array<{ x: number; y: number; width: number }>;
+  /** Richness (0-3) of the fittings placed automatically. Absent on layouts made before fittings. */
+  fit?: number;
 };
 
 export type VersionRecord = {

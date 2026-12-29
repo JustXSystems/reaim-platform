@@ -168,9 +168,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
       ["b", "dark", -0.62, -0.4, 0, 0.05, 0.6, 0.71],
       ["b", "dark", 0.62, -0.4, 0, 0.05, 0.6, 0.71],
       ["b", "fab", 0, -0.735, 0.7, 1.36, 0.03, 0.42],
-      ["b", "dark", 0, -0.56, 0.75, 0.05, 0.05, 0.15],
-      ["b", "scr", 0, -0.55, 0.88, 0.62, 0.04, 0.36],
-      ["b", "white", 0, -0.28, 0.75, 0.42, 0.14, 0.02],
       ...chair(0, 0.32),
     ],
   },
@@ -187,7 +184,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
       ["b", "dark", x - 0.6, -0.4, 0, 0.05, 0.6, 0.71],
       ["b", "dark", x + 0.6, -0.4, 0, 0.05, 0.6, 0.71],
       ["b", "fab", x, -0.735, 0.7, 1.32, 0.03, 0.42],
-      ["b", "scr", x, -0.55, 0.88, 0.52, 0.04, 0.32],
       ...chair(x, 0.32),
     ]),
   },
@@ -225,7 +221,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
       ["b", "dwood", 0, -0.2, 0.7, 1.8, 0.85, 0.06],
       ["b", "dwood", -0.8, -0.2, 0, 0.08, 0.8, 0.7],
       ["b", "dwood", 0.8, -0.2, 0, 0.08, 0.8, 0.7],
-      ["b", "scr", 0.3, -0.15, 0.8, 0.6, 0.04, 0.36],
       ...chair(0, -0.85, 2),
       ...chair(-0.45, 0.75),
       ...chair(0.45, 0.75),
@@ -404,7 +399,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
       ["b", "dwood", 0, 0.35, 0, 2.8, 0.6, 1.05],
       ["b", "white", 0, 0.35, 1.05, 2.8, 0.66, 0.04],
       ["b", "amb", 0, 0.66, 0.2, 2.4, 0.02, 0.1],
-      ["b", "scr", 0.4, 0.15, 1.1, 0.5, 0.04, 0.3],
       ...chair(-0.5, -0.4, 2),
     ],
   },
@@ -418,8 +412,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     p: [
       ["b", "dwood", 0, 0, 0, 3, 0.66, 0.86],
       ["b", "white", 0, 0, 0.86, 3, 0.7, 0.04],
-      ["b", "dark", -0.9, 0, 0.9, 0.4, 0.4, 0.4],
-      ["b", "metal", 0.6, 0, 0.905, 0.6, 0.4, 0.01],
     ],
   },
   fridge: {
@@ -458,7 +450,6 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     p: [
       ["b", "dwood", 0, 0, 0, 2.2, 0.86, 0.9],
       ["b", "white", 0, 0, 0.9, 2.24, 0.9, 0.04],
-      ["b", "metal", 0.4, 0, 0.94, 0.5, 0.36, 0.01],
     ],
   },
   stool: {

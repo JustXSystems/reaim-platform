@@ -28,6 +28,7 @@ import {
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
+import { bareLayout, ensureFitted, fitAll, fitFor, fitItem, fitOut, isFitted, refitAfter } from "./outfit";
 import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, slimState, underlayVisible } from "./document";
 import { DEFAULT_LAYERS, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
@@ -275,7 +276,11 @@ export function StudioApp({
     else setState(next);
   };
 
-  const updateBuilding = (next: BuildingContext) => commit({ ...state, building: next });
+  const updateBuilding = (next: BuildingContext) => {
+    const services = (c: BuildingContext) => JSON.stringify([c.exits, c.core, c.airConditioned, c.sprinklered !== false]);
+    const opt = services(building) === services(next) ? state.opt : (Object.fromEntries((["A", "B", "C"] as OptionId[]).map((o) => [o, fitOut(state.opt[o], fitFor(state, next), true)])) as StudioState["opt"]);
+    commit({ ...state, building: next, opt });
+  };
 
   const pickExit = (x: number, y: number) => {
     setPlacingExit(false);
@@ -290,12 +295,12 @@ export function StudioApp({
 
   const applyCurrent = (topic: string) => {
     generateSerial.current += 1;
-    const applied = applyAndRebuild(doc, building, topic, state.brief, state.cur, generateSerial.current);
+    const applied = applyAndRebuild(bareLayout(doc), building, topic, state.brief, state.cur, generateSerial.current);
     if (!applied.changes.length) {
       setToast("This guideline needs a drawing change or a building detail.");
       return;
     }
-    const next = { ...state, building: applied.context, opt: { ...state.opt, [state.cur]: applied.doc } };
+    const next = { ...state, building: applied.context, opt: { ...state.opt, [state.cur]: refitAfter(doc, applied.doc, fitFor(state, applied.context), applied.rebuilt) } };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
@@ -312,11 +317,13 @@ export function StudioApp({
         const variation = generateSerial.current;
         let result: { opt: StudioState["opt"]; building: BuildingContext | undefined; outcomes: FixOutcome[]; changed: boolean };
         if (all) {
-          const run = fixAllLayouts(state.opt, building, state.brief, variation, state.cur);
-          result = { opt: run.options, building: run.context, outcomes: run.outcomes, changed: run.changed };
+          const shell = { A: bareLayout(state.opt.A), B: bareLayout(state.opt.B), C: bareLayout(state.opt.C) };
+          const run = fixAllLayouts(shell, building, state.brief, variation, state.cur);
+          const opt = Object.fromEntries((["A", "B", "C"] as OptionId[]).map((o) => [o, run.options[o] === shell[o] ? state.opt[o] : refitAfter(state.opt[o], run.options[o], fitFor(state, run.context))])) as StudioState["opt"];
+          result = { opt, building: run.context, outcomes: run.outcomes, changed: run.changed };
         } else {
-          const run = fixEachGuideline(doc, building, state.brief, state.cur, variation);
-          result = { opt: { ...state.opt, [state.cur]: run.doc }, building: run.context, outcomes: [run.outcome], changed: run.changed };
+          const run = fixEachGuideline(bareLayout(doc), building, state.brief, state.cur, variation);
+          result = { opt: { ...state.opt, [state.cur]: run.changed ? refitAfter(doc, run.doc, fitFor(state, run.context)) : doc }, building: run.context, outcomes: [run.outcome], changed: run.changed };
         }
         if (!result.changed) {
           setFixed({ opt: state.opt, outcomes: result.outcomes });
@@ -337,12 +344,12 @@ export function StudioApp({
   };
 
   const repairCurrent = () => {
-    const repaired = repairCompliant(doc, building);
+    const repaired = repairCompliant(bareLayout(doc), building);
     if (!repaired.changed) {
       setToast("No automatic repair helps here. Adjust the layout or regenerate it.");
       return;
     }
-    replaceDoc(repaired.doc, true);
+    replaceDoc(refitAfter(doc, repaired.doc, fitFor(state), false), true);
     setToast("Layout repaired.");
   };
 
@@ -366,6 +373,7 @@ export function StudioApp({
       ...(state.building && ws !== state.brief.ws ? { building: withPlanningHeadcount(state.building, brief.ws) } : {}),
       opt: keepPlan ? compliantOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation, state.building) : compliantOptions(brief, variation, state.building),
     };
+    next.opt = fitAll(next.opt, fitFor(next));
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
@@ -420,7 +428,7 @@ export function StudioApp({
         };
         next.brief = brief;
         next.opt = traced.entities.some(isRoom)
-          ? compliantOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building)
+          ? fitAll(compliantOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building), fitFor(next))
           : {
               ...next.opt,
               [next.cur]: planDoc,
@@ -457,7 +465,7 @@ export function StudioApp({
         notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`],
       };
       next.opt = traced.entities.some(isRoom)
-        ? compliantOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building)
+        ? fitAll(compliantOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building), fitFor(next))
         : { ...next.opt, [next.cur]: planDoc };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
       rememberStudioIds(Object.values(next.opt), next.vers);
@@ -480,7 +488,7 @@ export function StudioApp({
     const furnished = compliantPlan(planBrief(doc.W, doc.D, state.brief), state.cur, doc, generateSerial.current, state.building);
     const next = clone(state);
     next.brief = planBrief(doc.W, doc.D, state.brief);
-    next.opt[next.cur] = furnished;
+    next.opt[next.cur] = fitOut(furnished, fitFor(next));
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
@@ -552,7 +560,11 @@ export function StudioApp({
       else if (change.W || change.D) next.opt = compliantOptions(next.brief, 0, next.building);
       else next.opt[next.cur] = compliantLayout(next.brief, next.cur, 0, next.building);
     }
+    const refinish = Boolean(change.finish && change.finish !== state.opt[state.cur].fin);
+    if (refinish) delete next.opt[next.cur].fit;
     if (change.finish) next.opt[next.cur].fin = change.finish;
+    const all = next.brief.budget !== state.brief.budget;
+    for (const o of ["A", "B", "C"] as OptionId[]) next.opt[o] = all ? fitOut(next.opt[o], fitFor(next)) : ensureFitted(next.opt[o], fitFor(next));
     const changed =
       geometry ||
       Boolean(change.light || change.floor || change.accent || change.finish) ||
@@ -585,7 +597,7 @@ export function StudioApp({
     const layer = furnitureOf(kind)?.layer;
     if (layer && !detail[layer]) setDetail({ ...detail, [layer]: true });
     nextDoc.ents.push(item);
-    replaceDoc(nextDoc, true);
+    replaceDoc(fitItem(nextDoc, item, building), true);
     setSelected(item.id);
     setView("plan");
   };
@@ -608,6 +620,7 @@ export function StudioApp({
   };
 
   const selectedEntity = doc.ents.find((item) => item.id === selected) ?? null;
+  const fitted = useMemo(() => doc.ents.some(isFitted), [doc.ents]);
   const hasDetail = useMemo(() => doc.ents.some((item) => furnitureOf(item.k)?.layer), [doc.ents]);
 
   const updateSelected = (patch: Partial<LayoutDoc["ents"][number]>) => {
@@ -624,7 +637,7 @@ export function StudioApp({
       entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, furnitureOf(entity.k)?.mount ? 0.2 : 0.6, 20);
     }
     if (!isRoom(entity) && entity.dep != null) entity.dep = clamp(Number.isFinite(entity.dep) ? entity.dep : 1, 0.2, 40);
-    replaceDoc(nextDoc, true);
+    replaceDoc(isRoom(entity) && ("wall" in patch || "door" in patch) ? fitOut(nextDoc, fitFor(state), true) : nextDoc, true);
   };
 
   const rotateSelected = () => {
@@ -1130,7 +1143,7 @@ export function StudioApp({
                   value={doc.fin}
                   onChange={(event) => {
                     const next = clone(state);
-                    next.opt[next.cur].fin = event.target.value as typeof doc.fin;
+                    next.opt[next.cur] = fitOut({ ...next.opt[next.cur], fin: event.target.value as typeof doc.fin }, fitFor(next));
                     commit(next);
                   }}
                 >
@@ -1141,6 +1154,21 @@ export function StudioApp({
                   ))}
                 </select>
               </label>
+              <button
+                type="button"
+                title="Place accessories and services again around the current furniture"
+                onClick={() => {
+                  const refitted = fitOut(doc, fitFor(state));
+                  replaceDoc(refitted, true);
+                  setSelected(null);
+                  setToast(`${refitted.ents.filter(isFitted).length} accessories and service points fitted. Items you placed are kept.`);
+                }}
+              >
+                Refit accessories and services
+              </button>
+              {fitted && doc.fit !== undefined && doc.fit < ({ essential: 1, signature: 2, premium: 3 } as const)[doc.fin] ? (
+                <p className="studio-muted">Option {state.cur} uses a leaner set of accessories to stay within budget.</p>
+              ) : null}
               <button type="button" className="studio-go" onClick={generate}>
                 Generate layouts
               </button>
@@ -1411,7 +1439,7 @@ export function StudioApp({
               }}
               onRestore={(version) => {
                 const next = clone(state);
-                next.opt[version.opt] = clone(version.doc);
+                next.opt[version.opt] = ensureFitted(clone(version.doc), fitFor(next));
                 next.cur = version.opt;
                 rememberStudioIds(Object.values(next.opt), next.vers);
                 commit(next);

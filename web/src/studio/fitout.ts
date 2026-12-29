@@ -422,7 +422,7 @@ export const FITOUT = {
   rollerblind: wall("fitout", "Roller blind", 2.4, 0.08, 0.9, 1.6, 7500, "blind", "metal", "paper", { stretch: true, p: [B("metal", 0, 0, 2.46, 2.4, 0.08, 0.08), B("paper", 0, 0.02, 1.7, 2.34, 0.03, 0.76)], tag: "curtain shade window" }),
   curtain: wall("fitout", "Acoustic curtain", 2.4, 0.12, 2.6, 0.05, 18000, "curtain", "dark", "fab", { stretch: true, tag: "drape" }),
   acousticpanel: wall("fitout", "Acoustic wall panel", 1.2, 0.06, 1.2, 0.9, 9500, "acousticpanel", "fab", "rug", { tag: "sound absorption pet" }),
-  baffle: ceil("fitout", "Acoustic ceiling baffle", 0.1, 2.0, 0, "baffle", [B("dwood", 0, 0, 2.55, 0.08, 2.0, 0.25)], { cover: "ceil", layer: "kit", tag: "raft sound" }),
+  baffle: ceil("fitout", "Acoustic ceiling baffle", 0.1, 2.0, 0, "baffle", [B("dwood", 0, 0, 2.55, 0.08, 2.0, 0.25)], { cover: "ceil", tag: "raft sound" }),
   column: floor("fitout", "Structural column", 0.6, 0.6, 0, [B("wall", 0, 0, 0, 0.6, 0.6, 2.8)], { cover: "shell", front: 0, tag: "pillar" }),
   featurewall: wall("fitout", "Fluted feature wall", 2.4, 0.08, 2.7, 0, 48000, "fluted", "dwood", "wood", { stretch: true, p: [B("dwood", 0, -0.01, 0, 2.4, 0.05, 2.7), ...row(16, 2.4).map((x) => B("wood", x, 0.02, 0, 0.08, 0.04, 2.7))], tag: "cladding panelling louvre" }),
   lowwall: floor("fitout", "Half-height partition", 2.4, 0.15, 16000, [B("wall", 0, 0, 0, 2.4, 0.15, 1.2), B("wood", 0, 0, 1.2, 2.4, 0.2, 0.04)], { stretch: true, front: 0, tag: "divider" }),

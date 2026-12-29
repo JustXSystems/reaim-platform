@@ -210,13 +210,28 @@ export function populateStudioScene(
   };
 
   const height = 2.8;
+  const fitted = new Set(doc.fit !== undefined ? doc.ents.filter((e) => /^f\d+$/.test(e.id)).map((e) => e.id) : []);
+  const roomWall = new Map(doc.ents.filter(isRoom).map((e) => [e.id, e.wall]));
+  const lowered = new Set<string>();
   for (const entity of doc.ents) {
     if (isRoom(entity)) continue;
+    if (entity.on !== undefined && lowered.has(entity.on)) continue;
     const spec = furnitureSpec(entity);
     // Overhead services would hide the floor from above.
     if (spec.layer === "service" && spec.mount === "ceiling" && !interior) continue;
     const [sx, sy] = stretchOf(entity);
     const lift = spec.mount ? (entity.z ?? 0) : 0;
+    if (spec.mount === "wall" && fitted.has(entity.id)) {
+      // Items would float where the cutaway view lowers their wall.
+      const behind = [entity.y, doc.W - entity.x, doc.D - entity.y, entity.x][entity.r & 3];
+      const facade = behind < 0.3;
+      const low = facade && !(interior || topRender) && (entity.r === 1 || entity.r === 2);
+      const cutaway = !detailed && !facade && entity.on !== undefined && roomWall.get(entity.on) === "solid";
+      if ((low || cutaway) && Math.max(...spec.p.map((p) => p[4] + p[7])) > (low ? 0.4 : 1.35)) {
+        lowered.add(entity.id);
+        continue;
+      }
+    }
     for (const part of spec.p) {
       const [x, y] = turn(spec.stretch ? part[2] * sx : part[2], part[3] * sy, entity.r);
       const heightScale = !detailed && part[1] === "wall" ? 0.5 : 1;
@@ -311,9 +326,6 @@ export function populateStudioScene(
 
   if (interior) {
     add("b", "ceil", doc.W / 2, doc.D / 2, height, doc.W + 0.4, doc.D + 0.4, 0.1);
-    for (let y = 1.6; y < doc.D; y += 2.4) {
-      for (let x = 2; x < doc.W - 1; x += 3.6) add("b", "lamp", x + 0.6, y, height - 0.03, 2.2, 0.1, 0.03);
-    }
   }
 
   if (detailed) addRenderDetail(doc, add, scene, mats, interior, keep);
@@ -423,15 +435,8 @@ function addRenderDetail(
   const shadowMap = keep(canvasTexture(contactShadowCanvas()));
   const shadowMaterial = new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, opacity: 0.38, depthWrite: false });
 
-  doc.ents.forEach((entity, index) => {
-    if (isRoom(entity)) {
-      if (entity.k === "lounge" || entity.k === "reception") {
-        const box = rect(entity);
-        add("b", entity.k === "lounge" ? "rug" : "rug2", entity.x, entity.y, 0.002, box.w * 0.62, box.d * 0.72, 0.012);
-      }
-      return;
-    }
-    if (!onFloor(entity)) return;
+  for (const entity of doc.ents) {
+    if (!onFloor(entity)) continue;
     const box = rect(entity);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial.clone());
     shadow.rotation.x = -Math.PI / 2;
@@ -443,18 +448,6 @@ function addRenderDetail(
       const [u, v] = turn(x, y, entity.r);
       add(shape, materialName, entity.x + u, entity.y + v, base, width, depth, height, entity.r);
     };
-    const mug = (x: number, y: number, materialName = "red", base = 0.75) => {
-      at("c", materialName, x, y, base, 0.08, 0.08, 0.1);
-      at("c", "dark", x, y, base + 0.095, 0.065, 0.065, 0.008);
-    };
-    const laptop = (x: number, y: number) => {
-      at("b", "metal", x, y, 0.752, 0.34, 0.24, 0.015);
-      at("b", "scr", x, y - 0.12, 0.765, 0.34, 0.015, 0.22);
-    };
-    const book = (x: number, y: number, base: number, materialName: string) => {
-      at("b", materialName, x, y, base, 0.22, 0.3, 0.035);
-      at("b", "paper", x, y, base + 0.035, 0.2, 0.28, 0.012);
-    };
     const chairX = (x: number, y: number) => {
       for (const offset of [-0.27, 0.27]) {
         at("b", "dark", x + offset, y, 0.5, 0.04, 0.04, 0.17);
@@ -465,74 +458,10 @@ function addRenderDetail(
         at("c", "dark", x + Math.cos(angle) * 0.25, y + Math.sin(angle) * 0.25, 0, 0.07, 0.07, 0.06);
       }
     };
-    const pendant = (x: number, y: number) => {
-      at("c", "dark", x, y, 2.2, 0.012, 0.012, 0.6);
-      at("c", "gold", x, y, 2.02, 0.46, 0.46, 0.18);
-      at("c", "lamp", x, y, 2.005, 0.36, 0.36, 0.015);
-    };
-
-    if (entity.k === "desk") {
-      at("b", "dark", 0, -0.55, 0.75, 0.22, 0.14, 0.015);
-      at("b", "white", 0.3, -0.27, 0.75, 0.07, 0.11, 0.028);
-      chairX(0, 0.32);
-      mug(index % 2 ? 0.52 : -0.52, -0.3, index % 3 ? "red" : "blue");
-      if (index % 2) book(-0.48, -0.52, 0.752, index % 4 > 1 ? "blue" : "amb");
-      if (index % 3 === 0) {
-        at("c", "pot", 0.54, -0.58, 0.75, 0.13, 0.13, 0.12);
-        at("s", "leaf", 0.54, -0.58, 0.84, 0.2, 0.2, 0.22);
-      } else {
-        at("c", "dark", 0.55, -0.6, 0.75, 0.09, 0.09, 0.12);
-        at("c", "gold", 0.56, -0.6, 0.84, 0.015, 0.015, 0.13);
-      }
-    }
-    if (entity.k === "exec") {
-      laptop(-0.35, -0.1);
-      mug(0.75, 0);
-      book(0.65, -0.4, 0.76, "blue");
-      chairX(0, -0.85);
-    }
-    if (entity.k === "meet8") {
-      for (const x of [-0.9, 0, 0.9]) {
-        for (const y of [-0.32, 0.32]) {
-          at("b", "paper", x, y, 0.752, 0.21, 0.29, 0.006);
-          mug(x + 0.24, y, "white");
-        }
-      }
-      laptop(0.45, 0);
-      for (const x of [-0.7, 0.7]) pendant(x, 0);
-    }
-    if (entity.k === "meet4") {
-      laptop(0, 0.2);
-      mug(0.3, -0.15, "white");
-      pendant(0, 0);
-    }
+    if (entity.k === "desk") chairX(0, 0.32);
+    if (entity.k === "exec") chairX(0, -0.85);
     if (entity.k === "recep") {
-      laptop(-0.7, 0.35);
-      at("c", "pot", 1.1, 0.35, 1.09, 0.18, 0.18, 0.2);
-      at("s", "leaf2", 1.1, 0.35, 1.25, 0.36, 0.36, 0.38);
-      for (const x of [-0.8, 0.8]) pendant(x, 0.45);
       for (let k = 0; k < 24; k += 1) at("b", "wood", -1.35 + k * 0.117, 0.663, 0.05, 0.045, 0.02, 0.95);
-    }
-    if (entity.k === "coffee") {
-      book(-0.2, 0, 0.38, "red");
-      mug(0.25, 0.05, "white", 0.38);
-    }
-    if (entity.k === "sofa") {
-      for (const x of [-0.6, 0.6]) at("b", "amb", x, 0.2, 0.43, 0.42, 0.14, 0.32);
-    }
-    if (entity.k === "cafe") {
-      mug(0.18, 0.1, "white", 0.74);
-      mug(-0.2, -0.08, "blue", 0.74);
-      pendant(0, 0);
-    }
-    if (entity.k === "counter") {
-      for (let k = 0; k < 5; k += 1) at("c", k % 2 ? "white" : "red", -0.3 + k * 0.14, -0.15, 0.9, 0.08, 0.08, 0.11);
-      at("b", "metal", 1.1, 0, 0.9, 0.35, 0.4, 0.26);
-      at("b", "wood", 0, -0.22, 1.5, 2.8, 0.24, 0.04);
-      for (let k = 0; k < 9; k += 1) at("c", ["paper", "amb", "leaf"][k % 3], -1.2 + k * 0.3, -0.22, 1.54, 0.13, 0.13, 0.2);
-    }
-    if (entity.k === "store") {
-      for (let k = 0; k < 11; k += 1) at("b", ["red", "blue", "amb", "paper", "leaf"][k % 5], -0.6 + k * 0.075, 0, 1.13, 0.055, 0.26, 0.24 + (k % 3) * 0.04);
     }
     if (entity.k === "plant") {
       for (let k = 0; k < 22; k += 1) {
@@ -541,23 +470,9 @@ function addRenderDetail(
         at("s", k % 2 ? "leaf" : "leaf2", Math.cos(angle) * radius, Math.sin(angle) * radius, 0.6 + (k % 7) * 0.13, 0.2, 0.2, 0.13);
       }
     }
-  });
+  }
 
-  add("b", "dark", doc.W / 2, 0.015, 0, doc.W, 0.03, 0.08);
-  add("b", "dark", 0.015, doc.D / 2, 0, 0.03, doc.D, 0.08);
-  for (let k = 0; k < 6; k += 1) {
-    add("b", "white", doc.W / 2, 0.03, 2.45 - k * 0.06, doc.W, 0.05, 0.012);
-    add("b", "white", 0.03, doc.D / 2, 2.45 - k * 0.06, 0.05, doc.D, 0.012);
-  }
-  for (let x = 3, k = 0; x < doc.W - 1; x += 3, k += 1) {
-    add("b", "dwood", x, 0.04, 1.15, 0.8, 0.05, 1);
-    add("b", ["paper", "rug2", "blue"][k % 3], x, 0.072, 1.21, 0.68, 0.012, 0.88);
-    add("s", ["amb", "red", "leaf"][k % 3], x, 0.08, 1.5, 0.32, 0.02, 0.32);
-  }
   if (!interior) return;
-  for (let x = 1.8; x < doc.W - 1; x += 3.6) {
-    for (let y = 2.8; y < doc.D; y += 4.8) add("b", "dwood", x, y, 2.55, 0.08, 2, 0.22);
-  }
   const city = keep(canvasTexture(cityTextureCanvas()));
   const radius = Math.hypot(doc.W, doc.D) + 12;
   const skyline = new THREE.Mesh(

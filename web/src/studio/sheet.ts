@@ -23,6 +23,7 @@ function lineSymbol(kind: FurnitureKind, length?: number) {
     .join("");
 }
 
+const SHEET_SCREENS = new Set<string>(["monitor", "dualmonitor"]);
 const onSheet = (entity: Entity) => onFloor(entity) || (Boolean(furnitureSpec(entity)?.mount) && !furnitureSpec(entity).layer);
 
 /** Sheet furniture, with flat and fastened items drawn as single outlines behind it. */
@@ -40,6 +41,14 @@ function sheetItems(doc: LayoutDoc, paper: string, ink: string, width: number) {
     if (!onFloor(entity)) continue;
     const stretched = entity.len && furnitureSpec(entity).stretch;
     markup += `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})${stretched ? ` scale(${stretchOf(entity)[0]} 1)` : ""}" fill="${paper}" stroke="${ink}" stroke-width="${width}">${lineSymbol(entity.k as FurnitureKind, stretched ? undefined : entity.len)}</g>`;
+  }
+  // Screens show which way each desk faces.
+  for (const entity of doc.ents) {
+    if (!SHEET_SCREENS.has(entity.k)) continue;
+    const box = rect(entity);
+    const w = entity.r & 1 ? 0.05 : box.w;
+    const d = entity.r & 1 ? box.d : 0.05;
+    markup += `<rect x="${(entity.x - w / 2).toFixed(2)}" y="${(entity.y - d / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${d.toFixed(2)}" fill="${ink}"/>`;
   }
   return markup;
 }
