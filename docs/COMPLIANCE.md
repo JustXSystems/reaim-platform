@@ -41,7 +41,7 @@ Compare marks each option **NBC compliant** or **Does not comply with NBC** and 
 
 ## Washrooms and service rooms
 
-When toilets are not shared with the building core, generated layouts reserve a compact service core and place men's and women's washrooms, an accessible toilet, a stairwell, a lift lobby, an emergency exit, and support rooms such as housekeeping. Rooms sit with their long side along the wall, and a second row keeps a 1.5 m walk so every door opens onto a clear route. The reserve is applied once so reception, pantry, meetings, cabins, and the work floor stay in the plan. After that draw, any remaining brief or knowledge-base rooms — meetings, cabins, focus, store, IT, training, sit-out, wellness — are fitted onto free walls without blocking exits or door walks, with drinking-water points at the NBC rate. Fixture counts follow NBC 2016 Part 9 Table 1. Uploaded plans keep their drawn washrooms; empty washrooms are furnished with cubicles, WCs, urinals, and basins.
+When toilets are not shared with the building core, generated layouts reserve a compact service core and place men's and women's washrooms, an accessible toilet, a stairwell, a lift lobby, an emergency exit, and support rooms such as housekeeping. Rooms sit with their long side along the wall, and a second row keeps a walk at the active corridor width so every door opens onto a clear route. The reserve is applied once so reception, pantry, meetings, cabins, and the work floor stay in the plan. After that draw, any remaining brief or knowledge-base rooms — meetings, cabins, focus, store, IT, training, sit-out, wellness — are fitted onto free walls without blocking exits or door walks. Accessible toilets take width and depth from the resolved NBC, Karnataka, or BBMP rule. Washrooms grow with occupant load, gender split, and WC, urinal, and basin counts. Drinking-water points follow the pack rate. Karnataka keeps a 1.5 m accessible route and Bengaluru keeps a 1.8 m route while the floor is drawn. Fixture counts follow NBC 2016 Part 9 Table 1. Uploaded plans keep their drawn washrooms; empty washrooms are furnished with cubicles, WCs, urinals, and basins.
 
 The studio still counts WC, EWC, wash-basin, and accessible-toilet labels across an uploaded drawing, including forms such as `4 EWC`, `WB: 3`, and named fixture blocks in DXF files.
 
@@ -55,7 +55,7 @@ The studio still counts WC, EWC, wash-basin, and accessible-toilet labels across
 - `resolve.ts` chains the packs for a jurisdiction and merges rules that share a topic.
 - `facts.ts` measures the layout once: occupants, exits, doors, and walking distances on a grid.
 - `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
-- `constraints.ts` converts every measurable rule into limits for the layout generator.
+- `constraints.ts` converts every measurable rule into limits for the layout generator, including corridor, exit, accessible-toilet, and fixture rates from the active pack.
 - `web/src/studio/layout.ts` plans like a civil architect: exits, travel, dead-end corridors, escape width, accessibility, cabin size, and pantry size are set before rooms are drawn.
 - `generate.ts` checks the drawn layout, tightens those limits if a fixable guideline fails, and redraws. `repair.ts` clears blocked routes in place. `apply.ts` holds the candidate fixes for each guideline.
 

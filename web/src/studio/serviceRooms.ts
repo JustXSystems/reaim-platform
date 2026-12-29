@@ -1,4 +1,5 @@
 import { defaultContext } from "@/compliance/context";
+import { fixtureRates } from "@/compliance/constraints";
 import { genderSplit, urinalsFor, waterClosets } from "@/compliance/measures/interior";
 import { occupantLoad } from "@/compliance/facts";
 import type { BuildingContext } from "@/compliance/types";
@@ -42,17 +43,26 @@ function clear(doc: LayoutDoc, box: Rect) {
 }
 
 function sanitary(W: number, D: number, context: BuildingContext, seats: number) {
+  const rates = fixtureRates(W, D, Math.max(seats, context.headcount ?? 0), context);
   const people = occupantLoad(W * D, Math.max(seats, context.headcount ?? 0));
   const { men, women } = genderSplit(people, context.femaleShare ?? 50);
   return {
     people,
-    menClosets: Math.max(1, Math.ceil(men / 25)),
-    womenClosets: Math.max(1, Math.ceil(women / 15)),
-    menBasins: Math.max(1, Math.ceil(men / 25)),
-    womenBasins: Math.max(1, Math.ceil(women / 25)),
+    rates,
+    menClosets: Math.max(1, Math.ceil(men / rates.perMale)),
+    womenClosets: Math.max(1, Math.ceil(women / rates.perFemale)),
+    menBasins: Math.max(1, Math.ceil(men / rates.perBasin)),
+    womenBasins: Math.max(1, Math.ceil(women / rates.perBasin)),
     urinals: urinalsFor(men),
-    closets: waterClosets(people, 25, 15, context.femaleShare ?? 50),
+    closets: waterClosets(people, rates.perMale, rates.perFemale, context.femaleShare ?? 50),
   };
+}
+
+function washroomWidth(closets: number, basins: number, urinals: number, depth: number, areaPerCloset: number) {
+  const fixtures = 1.1 + closets * 1.05 + urinals * 0.7;
+  const basinRun = 0.5 + basins * 0.7;
+  const area = (Math.max(1, closets) * areaPerCloset) / Math.max(depth, 0.1);
+  return round2(Math.max(2.8, fixtures, basinRun, area));
 }
 
 /** Service rooms a commercial floor should hold when toilets are not in the building core. */
@@ -74,12 +84,14 @@ export function plannedServiceRooms(W: number, D: number, context: BuildingConte
   }
   if (!context.sharedToilets && area >= 100) {
     const plan = sanitary(W, D, context, seats);
-    const menW = round2(Math.max(2.8, 1.1 + plan.menClosets * 1.05 + (plan.urinals ? 0.7 : 0)));
-    const womenW = round2(Math.max(2.8, 1.1 + plan.womenClosets * 1.05));
-    const depth = Math.min(3.6, Math.max(2.8, D * 0.28));
+    const depth = Math.min(3.6, Math.max(2.8, D * 0.28, plan.rates.accessible?.d ?? 0));
+    const menW = washroomWidth(plan.menClosets, plan.menBasins, plan.urinals, depth, plan.rates.areaPerCloset);
+    const womenW = washroomWidth(plan.womenClosets, plan.womenBasins, 0, depth, plan.rates.areaPerCloset);
     rooms.push({ k: "menwc", name: `${plan.menClosets} WC${plan.urinals ? `, ${plan.urinals} UR` : ""}, ${plan.menBasins} WB`, w: menW, d: depth, wall: "solid", door: "s" });
     rooms.push({ k: "womenwc", name: `${plan.womenClosets} WC, ${plan.womenBasins} WB`, w: womenW, d: depth, wall: "solid", door: "s" });
-    rooms.push({ k: "accessible", name: "Accessible WC", w: 2.2, d: 2.3, wall: "solid", door: "s", ds: "out", dw: 0.9 });
+    if (plan.rates.accessible) {
+      rooms.push({ k: "accessible", name: "Accessible WC", w: plan.rates.accessible.w, d: plan.rates.accessible.d, wall: "solid", door: "s", ds: "out", dw: 0.9 });
+    }
   }
   if (!converted && facilityOn("housekeep") && area >= 160) rooms.push({ k: "housekeep", name: "Housekeeping", w: 2, d: 2, wall: "solid", door: "s" });
   if (!converted && facilityOn("electrical") && area >= 160) rooms.push({ k: "electrical", name: "Electrical room", w: 2.4, d: 2.4, wall: "solid", door: "s" });
@@ -92,24 +104,25 @@ function runLength(specs: Spec[]) {
   return specs.reduce((sum, spec) => sum + spec.w, 0) + Math.max(0, specs.length - 1) * 0.12 + 0.3;
 }
 
-function minDepth(kind: RoomKind) {
-  if (kind === "accessible") return 2.2;
-  if (kind === "housekeep") return 2;
-  if (kind === "electrical") return 2.2;
-  if (kind === "staircase") return 2.4;
-  if (kind === "lobby") return 2.8;
-  if (kind === "fireexit") return 2.4;
+function minDepth(spec: Spec) {
+  if (spec.k === "accessible") return Math.min(spec.w, spec.d);
+  if (spec.k === "housekeep") return 2;
+  if (spec.k === "electrical") return 2.2;
+  if (spec.k === "staircase") return 2.4;
+  if (spec.k === "lobby") return 2.8;
+  if (spec.k === "fireexit") return 2.4;
   return 2.8;
 }
 
 /** Keep the long side along the wall so a core stays shallow enough for a door walk. */
 function compactSpec(spec: Spec): Spec {
-  if (spec.d > spec.w + 0.05 && spec.w + 1e-6 >= minDepth(spec.k)) return { ...spec, w: spec.d, d: spec.w };
+  if (spec.d > spec.w + 0.05 && spec.w + 1e-6 >= minDepth(spec)) return { ...spec, w: spec.d, d: spec.w };
   return spec;
 }
 
 function bayDepth(specs: Spec[]) {
-  return Math.max(...specs.map((spec) => spec.d), 2.3);
+  const accessible = specs.find((spec) => spec.k === "accessible");
+  return Math.max(...specs.map((spec) => spec.d), accessible ? Math.min(accessible.w, accessible.d) : 2.3);
 }
 
 function clusterSpan(W: number, D: number, side: DoorSide) {
@@ -202,7 +215,7 @@ function fitSpecs(specs: Spec[], span: number): Spec[] {
       next.splice(next.findIndex((spec) => spec.k === kind), 1);
       continue;
     }
-    const floor = (kind: RoomKind) => (kind === "lobby" ? 3.2 : kind === "staircase" ? 2.4 : kind === "accessible" ? 2.2 : 2.6);
+    const floor = (kind: RoomKind) => (kind === "lobby" ? 3.2 : kind === "staircase" ? 2.4 : kind === "accessible" ? Math.min(...next.filter((spec) => spec.k === "accessible").map((spec) => Math.max(spec.w, spec.d)), 2.2) : 2.6);
     const shrink = next.find((spec) => spec.w > floor(spec.k) && spec.k !== "accessible");
     if (!shrink) break;
     shrink.w = round2(Math.max(floor(shrink.k), shrink.w - 0.2));

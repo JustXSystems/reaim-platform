@@ -43,7 +43,11 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
   const per = corridorRule?.limit?.per;
   const corridor = per ? Math.max(per.min ?? 0, (occupants / exitCount) * per.factor) : limit("egress.corridor.width", 1.5);
 
-  const accessibleToilet = null;
+  const toiletRule = find("access.toilet.size");
+  const accessibleToilet =
+    toiletRule && matches(toiletRule.appliesWhen, scope)
+      ? { w: round2(param(toiletRule, "width", 2.2)), d: round2(param(toiletRule, "depth", 2.3)) }
+      : null;
 
   return {
     corridor: round2(Math.max(corridor, limit("access.route.width", 0))),
@@ -65,5 +69,26 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
     exits: context.exits.map(({ x, y, width }) => ({ x, y, width })),
     core: context.core.map(({ x, y, w, d }) => ({ x, y, w, d })),
     reserve: true,
+  };
+}
+
+/** Fixture rates and accessible-toilet size from the active jurisdiction pack. */
+export function fixtureRates(W: number, D: number, seats: number, context: BuildingContext, packs: RulePack[] = activePacks()) {
+  const area = W * D;
+  const occupants = occupantLoad(area, seats);
+  const scope: Scope = { context, area, occupants };
+  const rules = resolveRules(scope, packs);
+  const find = (topic: string) => rules.rules.find((rule) => rule.topic === topic && matches(rule.appliesWhen, scope));
+  const closets = find("sanitation.wc.count");
+  const fixtures = find("sanitation.fixtures");
+  const toilet = find("access.toilet.size");
+  return {
+    occupants,
+    perMale: closets ? param(closets, "perMale", 25) : 25,
+    perFemale: closets ? param(closets, "perFemale", 15) : 15,
+    perBasin: fixtures ? param(fixtures, "perBasin", 25) : 25,
+    perWater: fixtures ? param(fixtures, "perWater", 100) : 100,
+    areaPerCloset: closets ? param(closets, "areaPerCloset", 3.2) : 3.2,
+    accessible: toilet ? { w: round2(param(toilet, "width", 2.2)), d: round2(param(toilet, "depth", 2.3)) } : null,
   };
 }

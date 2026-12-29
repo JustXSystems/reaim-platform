@@ -7,7 +7,7 @@ import { complianceCsv, sanitizeReport } from "../src/compliance/export";
 import { metrics } from "../src/studio/analysis";
 import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
 import { sheetSvg } from "../src/studio/sheet";
-import { constraintsFor, waterClosets } from "../src/compliance/constraints";
+import { constraintsFor, fixtureRates, waterClosets } from "../src/compliance/constraints";
 import { applyGuideline, canApply } from "../src/compliance/apply";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantPlan, fixEachGuideline, repairCompliant } from "../src/compliance/generate";
 import { groupResults, nbcCompliance, summaryText, valueText } from "../src/compliance/present";
@@ -325,7 +325,38 @@ describe("compliance constraints", () => {
     assert.equal(limits.toiletMin, 1.1);
     assert.equal(waterClosets(54), 4);
     assert.equal(limits.toiletArea, 0);
+    assert.deepEqual(limits.accessibleToilet, { w: 2.2, d: 2.3 });
     assert.equal(constraintsFor(30, 18, 40, context({ sharedToilets: true })).toiletArea, 0);
+    assert.equal(constraintsFor(30, 18, 40, context({ sharedToilets: true })).accessibleToilet, null);
+  });
+
+  test("generated rooms take sizes from the active jurisdiction", () => {
+    const india = constraintsFor(30, 18, 40, context({ jurisdiction: "in" }));
+    const karnataka = constraintsFor(30, 18, 40, context());
+    const bengaluru = constraintsFor(30, 18, 40, context({ jurisdiction: "in-ka-bengaluru" }));
+    assert.deepEqual(india.accessibleToilet, { w: 2.2, d: 2.3 });
+    assert.deepEqual(karnataka.accessibleToilet, { w: 2.2, d: 2.3 });
+    assert.equal(karnataka.corridor, 1.5);
+    assert.equal(bengaluru.corridor, 1.8);
+    const rates = fixtureRates(30, 18, 40, context());
+    assert.equal(rates.perMale, 25);
+    assert.equal(rates.perFemale, 15);
+    assert.equal(rates.perWater, 100);
+    const fits = (room: Entity, size: { w: number; d: number }) => Math.min(room.w ?? 0, room.d ?? 0) + 1e-6 >= Math.min(size.w, size.d) && Math.max(room.w ?? 0, room.d ?? 0) + 1e-6 >= Math.max(size.w, size.d);
+    const modest = compliantLayout(deriveBrief(16, 28), "B", 1, context());
+    const large = compliantLayout(deriveBrief(48, 32), "B", 1, context());
+    const modestAccess = modest.ents.find((entity) => entity.k === "accessible")!;
+    const largeAccess = large.ents.find((entity) => entity.k === "accessible")!;
+    assert.ok(fits(modestAccess, karnataka.accessibleToilet!));
+    assert.ok(fits(largeAccess, karnataka.accessibleToilet!));
+    const modestMen = modest.ents.find((entity) => entity.k === "menwc")!;
+    const largeMen = large.ents.find((entity) => entity.k === "menwc")!;
+    assert.ok(Math.max(largeMen.w ?? 0, largeMen.d ?? 0) > Math.max(modestMen.w ?? 0, modestMen.d ?? 0));
+    assert.match(largeMen.name ?? "", /\d+ WC/);
+    assert.ok(large.ents.filter((entity) => entity.k === "water").length >= Math.ceil(fixtureRates(48, 32, deriveBrief(48, 32).ws, context()).occupants / rates.perWater));
+    const city = compliantLayout(deriveBrief(30, 18), "B", 1, context({ jurisdiction: "in-ka-bengaluru" }));
+    assert.match(city.notes.find((note) => note.startsWith("Planned with")) ?? "", /1\.8 m escape corridors/);
+    assert.ok(fits(city.ents.find((entity) => entity.k === "accessible")!, bengaluru.accessibleToilet!));
   });
 
   test("the program keeps the stricter value", () => {

@@ -1,4 +1,5 @@
 import { facilityKit, facilityOn, facilityWall, isCompact, roomWidth } from "@/knowledge/rules";
+import { fixtureRates } from "@/compliance/constraints";
 import { occupantLoad } from "@/compliance/facts";
 import type { BuildingContext } from "@/compliance/types";
 import { FURNITURE, furnitureSpec, isRoom, onFloor, ROOMS } from "./catalog";
@@ -273,7 +274,7 @@ function fillBooths(doc: LayoutDoc, want: number, context: BuildingContext, corr
 
 function fillWater(doc: LayoutDoc, seats: number, context: BuildingContext, corridor: number) {
   const people = occupantLoad(doc.W * doc.D, Math.max(seats, context.headcount ?? 0));
-  const want = Math.max(1, Math.ceil(people / 100));
+  const want = Math.max(1, Math.ceil(people / fixtureRates(doc.W, doc.D, Math.max(seats, context.headcount ?? 0), context).perWater));
   let have = doc.ents.filter((entity) => entity.k === "water").length;
   const pantry = doc.ents.find((entity) => entity.k === "pantry");
   while (have < want) {
