@@ -470,7 +470,72 @@ function trace1(canvas: HTMLCanvasElement, W: number, D: number, single: boolean
   return { entities, rooms, walls: wallsAdded };
 }
 
-function wallMask(canvas: HTMLCanvasElement) {
+function cadLike(canvas: HTMLCanvasElement) {
+  const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+  let white = 0;
+  let dark = 0;
+  let n = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    const lum = (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10;
+    if (lum > 220) white += 1;
+    if (lum < 110) dark += 1;
+    n += 1;
+  }
+  return n > 0 && white / n >= 0.62 && dark / n >= 0.01;
+}
+
+function dilate(mask: Uint8Array, w: number, h: number, radius: number) {
+  const horizontal = new Uint8Array(mask.length);
+  for (let y = 0; y < h; y += 1) {
+    let run = 0;
+    for (let x = 0; x < w; x += 1) {
+      if (mask[y * w + x]) run = radius + 1;
+      if (run) {
+        horizontal[y * w + x] = 1;
+        run -= 1;
+      }
+    }
+    run = 0;
+    for (let x = w - 1; x >= 0; x -= 1) {
+      if (mask[y * w + x]) run = radius + 1;
+      if (run) {
+        horizontal[y * w + x] = 1;
+        run -= 1;
+      }
+    }
+  }
+  const out = new Uint8Array(mask.length);
+  for (let x = 0; x < w; x += 1) {
+    let run = 0;
+    for (let y = 0; y < h; y += 1) {
+      if (horizontal[y * w + x]) run = radius + 1;
+      if (run) {
+        out[y * w + x] = 1;
+        run -= 1;
+      }
+    }
+    run = 0;
+    for (let y = h - 1; y >= 0; y -= 1) {
+      if (horizontal[y * w + x]) run = radius + 1;
+      if (run) {
+        out[y * w + x] = 1;
+        run -= 1;
+      }
+    }
+  }
+  return out;
+}
+
+function erode(mask: Uint8Array, w: number, h: number, radius: number) {
+  const inverted = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) inverted[i] = mask[i] ? 0 : 1;
+  const grown = dilate(inverted, w, h, radius);
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) out[i] = grown[i] ? 0 : 1;
+  return out;
+}
+
+function wallMask(canvas: HTMLCanvasElement, radius = 2, closeDoors = false) {
   const ink = inkMap(canvas);
   const w = ink.w;
   const h = ink.h;
@@ -483,20 +548,15 @@ function wallMask(canvas: HTMLCanvasElement) {
     const lum = (r * 3 + g * 6 + b) / 10;
     if (lum < 196 || ink.O[i]) mask[i] = 1;
   }
-  const closed = new Uint8Array(mask);
-  for (let y = 2; y < h - 2; y += 1) {
-    for (let x = 2; x < w - 2; x += 1) {
-      if (!mask[y * w + x]) continue;
-      for (let oy = -2; oy <= 2; oy += 1) {
-        for (let ox = -2; ox <= 2; ox += 1) closed[(y + oy) * w + x + ox] = 1;
-      }
-    }
-  }
+  const closed = closeDoors ? erode(dilate(mask, w, h, radius), w, h, Math.max(2, radius - 2)) : dilate(mask, w, h, Math.max(2, radius));
   return { w, h, closed };
 }
 
 function traceInterior(canvas: HTMLCanvasElement, W: number, D: number) {
-  const { w, h, closed } = wallMask(canvas);
+  const cad = cadLike(canvas);
+  const scale = canvas.width / Math.max(W, 0.001);
+  const { w, h, closed } = wallMask(canvas, cad ? Math.max(5, Math.round(0.5 * scale)) : 2, cad);
+  const fill = cad ? 0.28 : 0.72;
   const mark = new Int32Array(w * h);
   const flood = (start: number, id: number, blocked: (index: number) => boolean) => {
     const queue = [start];
@@ -549,7 +609,7 @@ function traceInterior(canvas: HTMLCanvasElement, W: number, D: number) {
     const boxW = (region.x1 - region.x0) / scaleX;
     const boxH = (region.y1 - region.y0) / scaleY;
     if (area < 1.2 || area > W * D * 0.98 || boxW < 0.8 || boxH < 0.8) continue;
-    if (region.n < 0.72 * (region.x1 - region.x0) * (region.y1 - region.y0)) continue;
+    if (region.n < fill * (region.x1 - region.x0) * (region.y1 - region.y0)) continue;
     const x = round2(region.x0 / scaleX);
     const y = round2(region.y0 / scaleY);
     const rw = round2(boxW);
@@ -592,6 +652,10 @@ export function tracePlan(canvas: HTMLCanvasElement, W: number, D: number) {
   const interiorRooms = interior.entities.filter((entity) => (entity.w || 0) >= 1.6 && (entity.d || 0) >= 1.6);
   const wallRooms = walls.entities.filter((entity) => (entity.w || 0) >= 1.6 && (entity.d || 0) >= 1.6);
   const slivers = interior.rooms - interiorRooms.length;
+  const giantWallRoom = wallRooms.some((room) => (room.w || 0) * (room.d || 0) > 0.45 * W * D);
+  if (cadLike(canvas) && interiorRooms.length >= 4 && (giantWallRoom || interiorRooms.length >= wallRooms.length + 4)) {
+    return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
+  }
   if (interiorRooms.length >= 2 && slivers <= 3 && interiorRooms.length >= wallRooms.length) {
     return { entities: interiorRooms, rooms: interiorRooms.length, walls: 0 };
   }

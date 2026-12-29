@@ -9,7 +9,7 @@ import { defaultBrief } from "../src/studio/document";
 import { nameAndFurnish } from "../src/studio/furnishPlan";
 import { generateOptionsFromPlan } from "../src/studio/layout";
 import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readImageSize, readPdfLabels, readPdfSize } from "../src/studio/planLabels";
-import { dxfFromDwg } from "../src/studio/importDwg";
+import { readDwg } from "../src/studio/importDwg";
 import { readDxf } from "../src/studio/importDxf";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 import { readFileSync } from "node:fs";
@@ -204,9 +204,46 @@ describe("title block size", () => {
 
   test("DWG compact suite still reports the compact suite width", async () => {
     const bytes = readFileSync(join(root, "public/samples/dwg/dwg-compact-suite.dwg"));
-    const drawing = readDxf(await dxfFromDwg(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+    const drawing = await readDwg(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     assert.ok(Math.abs(drawing.widthMetres - 12) < 0.3, `DWG width ${drawing.widthMetres}`);
     assert.ok(drawing.labels.some((label) => /RECEPTION/i.test(label.text)));
+  });
+
+  test("partition layers keep the whole labelled floor instead of one room cluster", () => {
+    const dxf = [
+      "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES",
+      "0", "LINE", "8", "N-WALL-150", "10", "100000", "20", "20000", "11", "155000", "21", "20000",
+      "0", "LINE", "8", "N-WALL-150", "10", "155000", "20", "20000", "11", "155000", "21", "56000",
+      "0", "LINE", "8", "N-WALL-150", "10", "155000", "20", "56000", "11", "100000", "21", "56000",
+      "0", "LINE", "8", "N-WALL-150", "10", "100000", "20", "56000", "11", "100000", "21", "20000",
+      "0", "LINE", "8", "N-PRTN-GYP", "10", "100000", "20", "38000", "11", "155000", "21", "38000",
+      "0", "LINE", "8", "N-PRTN-GYP", "10", "128000", "20", "20000", "11", "128000", "21", "56000",
+      "0", "LINE", "8", "N-PRTN-GYP", "10", "300000", "20", "-40000", "11", "318000", "21", "-40000",
+      "0", "TEXT", "8", "N-TEXT-ROOM", "10", "108000", "20", "28000", "40", "800", "1", "GENTS TOILET",
+      "0", "TEXT", "8", "N-TEXT-ROOM", "10", "140000", "20", "42000", "40", "800", "1", "CAFETERIA",
+      "0", "TEXT", "8", "N-TEXT-ROOM", "10", "148000", "20", "24000", "40", "800", "1", "TRAINING ROOM",
+      "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    const drawing = readDxf(dxf);
+    assert.ok(Math.abs(drawing.widthMetres - 55) < 2, `partition floor width ${drawing.widthMetres}`);
+    assert.ok(drawing.labels.some((label) => /TOILET/i.test(label.text)));
+    assert.ok(drawing.labels.some((label) => /CAFETERIA/i.test(label.text)));
+    assert.ok(drawing.labels.some((label) => /TRAINING/i.test(label.text)));
+  });
+
+  test("CAD room names drop leftover MTEXT codes", () => {
+    const dxf = [
+      "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES",
+      "0", "LINE", "8", "WALL", "10", "0", "20", "0", "11", "12000", "21", "0",
+      "0", "LINE", "8", "WALL", "10", "12000", "20", "0", "11", "12000", "21", "8000",
+      "0", "LINE", "8", "WALL", "10", "12000", "20", "8000", "11", "0", "21", "8000",
+      "0", "LINE", "8", "WALL", "10", "0", "20", "8000", "11", "0", "21", "0",
+      "0", "MTEXT", "8", "TEXT", "10", "4000", "20", "4000", "40", "400", "1", "\\pi61.59621;RECEPTION",
+      "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    assert.ok(readDxf(dxf).labels.some((label) => label.text === "RECEPTION"));
   });
 
   test("coordinated CAD sheets keep the floor plate instead of stray xref extents", () => {

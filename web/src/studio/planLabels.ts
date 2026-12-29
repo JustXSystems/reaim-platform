@@ -77,7 +77,9 @@ export function applyPlanLabels(entities: Entity[], labels: PlanLabel[], underla
       })
       .filter((item) => item.classified && Math.abs(item.x - room.x) <= room.w / 2 + 0.2 && Math.abs(item.y - room.y) <= room.d / 2 + 0.2)
       .sort((left, right) => Math.hypot(left.x - room.x, left.y - room.y) - Math.hypot(right.x - room.x, right.y - room.y));
-    const hit = hits.find((item) => !used.has(`${item.label.text}@${item.label.x},${item.label.y}`));
+    const openName = (text: string) => /cafe|cafeteria|lobby|reception|training|recreation|atrium/i.test(text);
+    const ranked = room.w * room.d >= 80 && hits.some((item) => openName(item.label.text)) ? hits.filter((item) => openName(item.label.text) || item.classified?.kind === "reception" || item.classified?.kind === "training" || item.classified?.kind === "lounge") : hits;
+    const hit = ranked.find((item) => !used.has(`${item.label.text}@${item.label.x},${item.label.y}`)) ?? hits.find((item) => !used.has(`${item.label.text}@${item.label.x},${item.label.y}`));
     if (!hit?.classified) continue;
     const fixtures = hits.filter((item) => item.classified!.kind === "wc");
     if (hit.classified.kind === "wc" && fixtures.length > 1) {

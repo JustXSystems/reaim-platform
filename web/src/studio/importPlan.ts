@@ -1,4 +1,4 @@
-import { dxfFromDwg } from "./importDwg";
+import { readDwg } from "./importDwg";
 import { readDxf } from "./importDxf";
 import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
@@ -128,7 +128,7 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   if (file.size > 40_000_000) throw new Error("This file is over 40 MB. Export a smaller PDF, DWG, DXF, or image.");
   if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
   if (/\.dwg$/.test(name) || file.type === "image/vnd.dwg" || file.type === "application/acad") {
-    const drawing = readDxf(await dxfFromDwg(await file.arrayBuffer()));
+    const drawing = await readDwg(await file.arrayBuffer());
     const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
     return withCrop(
       {

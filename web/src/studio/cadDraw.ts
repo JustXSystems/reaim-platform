@@ -1,0 +1,393 @@
+import { countFixtures, FIXTURE_KINDS, fixtureForBlock } from "./fixtures";
+import { classifyLabel } from "./planLabels";
+
+export type Point = [number, number];
+export type CadPath = Point[] & { wl?: boolean; layer?: string; kind?: "wall" | "open" | "fine" };
+export type CadLabel = [Point, number, string, string];
+export type CadSymbol = [Point, string];
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+export type Vertex = [number, number, number];
+
+export const CAD_UNITS: Record<number, number> = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+
+const WALL_LAYER = /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing/i;
+const WALL_SKIP = /hatch|patt|text|name|tag|dim|area|furn|light/i;
+const PRIMARY_WALL = /(?:^|[-_$])A-WALL(?:$|[-_./])|(?:^|[-_])WALL(?:$|[-_./0-9])/i;
+const OCCUPY_LAYER = /wall|door|partn|prtn|part-gyp|partition|glaz|col(?:umn)?|existing/i;
+const OCCUPY_SKIP = /hatch|patt|legend|detail|furn|text|name|tag|dim|area|light/i;
+const OPEN_LAYER = /door|glaz|glass/i;
+const CLUTTER_LAYER =
+  /light|lite|sprinkl|hvac|vrf|elect|cable|legend|ceil|grid|detector|speaker|furn|busbar|power.?point|switch.?board|patt|hatch|detail|finish|schedule|coding|door type|title|railing|ovhd|anno|note|^symbol$|^dim$|^ll$|plant|human|char|signage|plnt|wks|elev/i;
+
+export function isClutterLayer(name: string) {
+  return CLUTTER_LAYER.test(name);
+}
+
+export function isWallLayer(name: string) {
+  return WALL_LAYER.test(name) && !WALL_SKIP.test(name) && !isClutterLayer(name);
+}
+
+export function isOccupyLayer(name: string) {
+  return OCCUPY_LAYER.test(name) && !OCCUPY_SKIP.test(name) && !isClutterLayer(name);
+}
+
+export function isOpenLayer(name: string) {
+  return OPEN_LAYER.test(name) && !isClutterLayer(name);
+}
+
+export function isDoorLayer(name: string) {
+  return /door/i.test(name) && !isClutterLayer(name);
+}
+
+export function cleanCadText(text: string) {
+  return text
+    .replace(/\\P/gi, " ")
+    .replace(/\\~/g, " ")
+    .replace(/\\[Ff][^;]*;/g, "")
+    .replace(/\\[A-Za-z][^;\\]*;?/g, "")
+    .replace(/(?:^|[\s{;])(?:\\)?p?[it]-?\d+(?:\.\d+)?;/gi, " ")
+    .replace(/[{}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+}
+
+export function pathFrom(vertices: Vertex[], closed: boolean): Point[] {
+  if (vertices.length < 2) return [];
+  const points: Point[] = [[vertices[0][0], vertices[0][1]]];
+  const last = vertices.length + (closed ? 1 : 0);
+  for (let index = 1; index < last; index += 1) {
+    const start = vertices[index - 1];
+    const end = vertices[index % vertices.length];
+    points.push(...bulgePoints(start, end));
+  }
+  return points;
+}
+
+export function arcPoints(cx: number, cy: number, radius: number, start: number, end: number, radians: boolean): Point[] {
+  let from = start;
+  let to = end;
+  if (!radians) {
+    from = (start * Math.PI) / 180;
+    to = (end * Math.PI) / 180;
+  }
+  if (to <= from) to += Math.PI * 2;
+  return Array.from({ length: 33 }, (_, step) => {
+    const angle = from + ((to - from) * step) / 32;
+    return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)] as Point;
+  });
+}
+
+function bulgePoints(start: Vertex, end: Vertex): Point[] {
+  const bulge = start[2];
+  if (!bulge) return [[end[0], end[1]]];
+  const theta = 4 * Math.atan(bulge);
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const length = Math.hypot(dx, dy);
+  if (!length) return [[end[0], end[1]]];
+  const offset = (1 - bulge * bulge) / (4 * bulge);
+  const cx = (start[0] + end[0]) / 2 - dy * offset;
+  const cy = (start[1] + end[1]) / 2 + dx * offset;
+  const angle = Math.atan2(start[1] - cy, start[0] - cx);
+  const radius = Math.hypot(start[0] - cx, start[1] - cy);
+  return Array.from({ length: 12 }, (_, index) => [
+    cx + radius * Math.cos(angle + (theta * (index + 1)) / 12),
+    cy + radius * Math.sin(angle + (theta * (index + 1)) / 12),
+  ]);
+}
+
+function blank(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function percentile(sorted: number[], share: number) {
+  if (!sorted.length) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * share)))];
+}
+
+export function spanOf(points: Point[]): Box | null {
+  if (!points.length) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+function plateBox(points: Point[]): Box | null {
+  const full = spanOf(points);
+  if (!full || points.length < 8) return full;
+  const xs = points.map((point) => point[0]).sort((left, right) => left - right);
+  const ys = points.map((point) => point[1]).sort((left, right) => left - right);
+  const core = {
+    x0: percentile(xs, 0.02),
+    y0: percentile(ys, 0.02),
+    x1: percentile(xs, 0.98),
+    y1: percentile(ys, 0.98),
+  };
+  const padX = Math.max((core.x1 - core.x0) * 0.04, 0.001);
+  const padY = Math.max((core.y1 - core.y0) * 0.04, 0.001);
+  const inliers = points.filter(
+    ([x, y]) => x >= core.x0 - padX && x <= core.x1 + padX && y >= core.y0 - padY && y <= core.y1 + padY,
+  );
+  const boxed = spanOf(inliers.length >= 8 ? inliers : points) ?? core;
+  const fullW = full.x1 - full.x0;
+  const fullH = full.y1 - full.y0;
+  const boxW = Math.max(boxed.x1 - boxed.x0, 0.001);
+  const boxH = Math.max(boxed.y1 - boxed.y0, 0.001);
+  if (fullW <= boxW * 1.18 && fullH <= boxH * 1.18) return full;
+  return boxed;
+}
+
+function overlaps(path: CadPath, box: Box, pad: number) {
+  return path.some(([x, y]) => x >= box.x0 - pad && x <= box.x1 + pad && y >= box.y0 - pad && y <= box.y1 + pad);
+}
+
+function clusterPoints(points: Point[], join: number) {
+  const used = new Set<number>();
+  const clusters: Point[][] = [];
+  for (let index = 0; index < points.length; index += 1) {
+    if (used.has(index)) continue;
+    const stack = [index];
+    const cluster = [points[index]];
+    used.add(index);
+    while (stack.length) {
+      const current = stack.pop()!;
+      for (let other = 0; other < points.length; other += 1) {
+        if (used.has(other)) continue;
+        if (Math.hypot(points[current][0] - points[other][0], points[current][1] - points[other][1]) > join) continue;
+        used.add(other);
+        stack.push(other);
+        cluster.push(points[other]);
+      }
+    }
+    clusters.push(cluster);
+  }
+  return clusters.sort((left, right) => right.length - left.length);
+}
+
+function occupyRun(points: Point[], seed: Box, metre: number): Box | null {
+  if (points.length < 8) return spanOf(points);
+  const bin = Math.max(metre, 0.001);
+  const counts = new Map<number, number>();
+  for (const [x] of points) {
+    const key = Math.floor(x / bin);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const peak = Math.max(...counts.values(), 1);
+  const dense = [...counts.entries()]
+    .filter(([, count]) => count >= Math.max(4, peak * 0.02))
+    .map(([key]) => key)
+    .sort((left, right) => left - right);
+  const xs = points.map(([x]) => x);
+  const spanBins = Math.max(1, Math.ceil((Math.max(...xs) - Math.min(...xs)) / bin));
+  if (!dense.length || dense.length <= 6 || dense.length < spanBins * 0.28) return spanOf(points);
+  const runs: Array<{ x0: number; x1: number; n: number }> = [];
+  let start = dense[0];
+  let prev = dense[0];
+  let n = counts.get(dense[0]) ?? 0;
+  for (let index = 1; index < dense.length; index += 1) {
+    if (dense[index] - prev <= 3) {
+      prev = dense[index];
+      n += counts.get(dense[index]) ?? 0;
+      continue;
+    }
+    runs.push({ x0: start * bin, x1: (prev + 1) * bin, n });
+    start = prev = dense[index];
+    n = counts.get(dense[index]) ?? 0;
+  }
+  runs.push({ x0: start * bin, x1: (prev + 1) * bin, n });
+  const overlapping = runs.filter((run) => run.x1 >= seed.x0 - bin * 2 && run.x0 <= seed.x1 + bin * 2);
+  const chosen = (overlapping.length ? overlapping : runs).sort((left, right) => right.n - left.n)[0];
+  const kept = points.filter(([x]) => x >= chosen.x0 - bin && x <= chosen.x1 + bin);
+  return spanOf(kept.length >= 8 ? kept : points);
+}
+
+function pathSpan(path: CadPath) {
+  return spanOf(path);
+}
+
+function pathsNearSeed(paths: CadPath[], seed: Box, padX: number) {
+  return paths.filter((path) => {
+    const box = pathSpan(path);
+    return Boolean(box && box.x1 >= seed.x0 - padX && box.x0 <= seed.x1 + padX);
+  });
+}
+
+function inside(point: Point, box: Box, pad: number) {
+  return point[0] >= box.x0 - pad && point[0] <= box.x1 + pad && point[1] >= box.y0 - pad && point[1] <= box.y1 + pad;
+}
+
+function unionBox(left: Box, right: Box): Box {
+  return {
+    x0: Math.min(left.x0, right.x0),
+    y0: Math.min(left.y0, right.y0),
+    x1: Math.max(left.x1, right.x1),
+    y1: Math.max(left.y1, right.y1),
+  };
+}
+
+function covers(inner: Box, outer: Box, share: number) {
+  return inner.x1 - inner.x0 >= (outer.x1 - outer.x0) * share && inner.y1 - inner.y0 >= (outer.y1 - outer.y0) * share;
+}
+
+function floorPlate(wallPaths: CadPath[], occupyPaths: CadPath[], seeds: Point[], metre: number): Box | null {
+  const wallPoints = wallPaths.flatMap((path) => path);
+  const structural = wallPoints.length >= 8 ? plateBox(wallPoints) : spanOf(wallPoints);
+  const onPlate = structural ? seeds.filter((point) => inside(point, structural, 8 * metre)) : seeds;
+  const used = onPlate.length ? onPlate : seeds;
+  if (used.length) {
+    const join = Math.max(12 * metre, structural ? Math.max(structural.x1 - structural.x0, structural.y1 - structural.y0) * 0.28 : 12 * metre);
+    const main = clusterPoints(used, join)[0];
+    const seed = spanOf(main);
+    if (seed) {
+      const padX = Math.max(12 * metre, (seed.x1 - seed.x0) * 0.2);
+      const nearby = pathsNearSeed(wallPaths, seed, padX).flatMap((path) => path);
+      const band = spanOf(nearby.length >= 4 ? nearby : main) ?? seed;
+      const yPad = 4 * metre;
+      const occupy = occupyPaths
+        .filter((path) => {
+          const box = pathSpan(path);
+          return Boolean(box && box.y1 >= band.y0 - yPad && box.y0 <= band.y1 + yPad);
+        })
+        .flatMap((path) => path);
+      const run = occupyRun(occupy.length >= 4 ? occupy : nearby, seed, metre);
+      if (run && run.x1 - run.x0 >= 2 * metre && run.y1 - run.y0 >= 2 * metre) {
+        if (structural && covers(seed, structural, 0.62) && !covers(run, structural, 0.88)) return unionBox(run, structural);
+        return run;
+      }
+    }
+  }
+  return structural ?? (wallPoints.length >= 8 ? plateBox(wallPoints) : spanOf(wallPoints));
+}
+
+function plateSource(wallPaths: CadPath[]) {
+  const primary = wallPaths.filter((path) => PRIMARY_WALL.test(path.layer || ""));
+  if (primary.length < 4) return wallPaths;
+  const primaryBox = spanOf(primary.flatMap((path) => path));
+  const allBox = spanOf(wallPaths.flatMap((path) => path));
+  if (primaryBox && allBox && covers(primaryBox, allBox, 0.85)) return primary;
+  return wallPaths;
+}
+
+function strokeKind(path: CadPath): "wall" | "open" | "fine" {
+  if (path.kind) return path.kind;
+  if (path.wl) return "wall";
+  if (isOpenLayer(path.layer || "")) return "open";
+  return "fine";
+}
+
+export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number) {
+  if (!paths.length) {
+    throw new Error("No lines were found in this drawing. Export the plan view from model space and import it again.");
+  }
+
+  const wallPaths = paths.filter((path) => path.wl);
+  const occupyPaths = paths.filter((path) => isOccupyLayer(path.layer || ""));
+  const raw = spanOf(paths.flatMap((path) => path))!;
+  const rawWidth = Math.max(raw.x1 - raw.x0, 0.001);
+  const unitScale = CAD_UNITS[unit] ?? (rawWidth > 1000 ? 0.001 : 1);
+  const metre = 1 / Math.max(unitScale, 1e-9);
+  const seeds = labels
+    .filter(([, , label]) => {
+      const found = label.length <= 36 ? classifyLabel(label) : null;
+      return Boolean(found && found.kind !== "other");
+    })
+    .map(([point]) => point);
+  const source = plateSource(wallPaths);
+  const plate =
+    floorPlate(source.length ? source : wallPaths, occupyPaths.length >= 4 ? occupyPaths : source, seeds, metre) ??
+    plateBox(paths.flatMap((path) => [path[0], path[path.length - 1]])) ??
+    raw;
+  const x0 = plate.x0;
+  const y0 = plate.y0;
+  const x1 = plate.x1;
+  const y1 = plate.y1;
+  const width = Math.max(x1 - x0, 0.001);
+  const height = Math.max(y1 - y0, 0.001);
+  const pad = Math.max(width, height) * 0.03;
+  const drawn = paths.filter((path) => overlaps(path, plate, pad));
+  const visible = drawn.length ? drawn : paths;
+  const scale = 3000 / Math.max(width, height, 0.001);
+  const canvas = blank(width * scale + 72, height * scale + 72);
+  const context = canvas.getContext("2d")!;
+  const project = ([x, y]: Point): Point => [36 + (x - x0) * scale, 36 + (y1 - y) * scale];
+  const wallWidth = Math.max(5.2, (0.14 * scale) / unitScale);
+  const openWidth = Math.max(2.4, wallWidth * 0.42);
+  context.lineCap = "square";
+  context.lineJoin = "miter";
+  for (const kind of ["fine", "open", "wall"] as const) {
+    context.strokeStyle = kind === "fine" ? "#5b6570" : "#101722";
+    context.lineWidth = kind === "wall" ? wallWidth : kind === "open" ? openWidth : 1.15;
+    context.beginPath();
+    for (const path of visible) {
+      if (strokeKind(path) !== kind) continue;
+      path.forEach((point, index) => {
+        const [px, py] = project(point);
+        if (index) context.lineTo(px, py);
+        else context.moveTo(px, py);
+      });
+    }
+    context.stroke();
+  }
+  context.fillStyle = "#101722";
+  const plateLabels = labels.filter(([point]) => inside(point, plate, pad));
+  const plateSymbols = symbols.filter(([point]) => inside(point, plate, pad));
+  for (const [point, size, label, kind] of plateLabels) {
+    const found = classifyLabel(label);
+    if (!found || (found.kind === "other" && !found.wall)) continue;
+    const pixels = size * scale;
+    if (pixels <= 4 || pixels >= 220) continue;
+    context.font = `${Math.max(11, pixels * 1.15)}px sans-serif`;
+    const [x, y] = project(point);
+    context.fillText(label, x, y + (kind === "MTEXT" ? pixels : 0));
+  }
+
+  const at = (point: Point, text: string) => {
+    const [x, y] = project(point);
+    return { text, x: Math.round(x), y: Math.round(y) };
+  };
+  const byText = countFixtures(plateLabels.map(([, , label]) => label));
+  const byBlock = countFixtures(plateSymbols.map(([, label]) => label));
+  const closets = (counts: typeof byText) => counts.wc + counts.ewc;
+  const useBlocks = (kind: (typeof FIXTURE_KINDS)[number]) => (kind === "wc" || kind === "ewc" ? closets(byBlock) > closets(byText) : byBlock[kind] > byText[kind]);
+  const kindOf = (label: string) => {
+    const counts = countFixtures([label]);
+    return FIXTURE_KINDS.find((kind) => counts[kind] > 0);
+  };
+  const read = [
+    ...plateLabels
+      .filter(([, , label]) => label.trim())
+      .filter(([, , label]) => {
+        const kind = kindOf(label);
+        return !kind || !useBlocks(kind);
+      })
+      .map(([point, size, label]) => at([point[0] + Math.min(label.length, 20) * size * 0.3, point[1] + size / 2], label.trim())),
+    ...plateSymbols.filter(([, label]) => useBlocks(kindOf(label)!)).map(([point, label]) => at(point, label)),
+  ];
+
+  return { canvas, widthMetres: width * unitScale, labels: read };
+}
+
+export function markPath(points: Point[], layer: string): CadPath {
+  const path = points as CadPath;
+  path.layer = layer;
+  path.wl = isWallLayer(layer);
+  path.kind = path.wl ? "wall" : isOpenLayer(layer) ? "open" : "fine";
+  return path;
+}
+
+export { fixtureForBlock };
