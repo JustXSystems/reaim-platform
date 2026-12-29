@@ -116,6 +116,16 @@ export const ROOMS: Record<RoomKind, { n: string; c: string; wall: "glass" | "so
   storeroom: { n: "Store", c: "#e6e8ea", wall: "solid", w: 3.2, d: 3.2, g: "rooms" },
   it: { n: "IT room", c: "#d9dee6", wall: "solid", w: 3.6, d: 3.2, g: "rooms" },
   wc: { n: "Washroom", c: "#e4eef0", wall: "solid", w: 3.6, d: 3.2, g: "rooms" },
+  menwc: { n: "Men's washroom", c: "#dce8f2", wall: "solid", w: 3.8, d: 3.6, g: "rooms" },
+  womenwc: { n: "Women's washroom", c: "#f0e4ea", wall: "solid", w: 3.8, d: 3.6, g: "rooms" },
+  accessible: { n: "Accessible toilet", c: "#e6eef6", wall: "solid", w: 2.2, d: 2.3, g: "rooms" },
+  lobby: { n: "Lift lobby", c: "#ece6dc", wall: "open", w: 4.5, d: 3.6, g: "rooms" },
+  staircase: { n: "Stairwell", c: "#e4e6e8", wall: "solid", w: 3, d: 4.8, g: "rooms" },
+  fireexit: { n: "Emergency exit", c: "#f3e4dc", wall: "solid", w: 2.4, d: 3.2, g: "rooms" },
+  sitout: { n: "Sit-out", c: "#e3efe4", wall: "open", w: 5, d: 3.2, g: "rooms" },
+  housekeep: { n: "Housekeeping", c: "#e8e6e2", wall: "solid", w: 2, d: 2, g: "rooms" },
+  electrical: { n: "Electrical room", c: "#e6e4dc", wall: "solid", w: 2.4, d: 2.4, g: "rooms" },
+  wellness: { n: "Wellness room", c: "#e8e4f0", wall: "solid", w: 3.6, d: 3.6, g: "rooms" },
   other: { n: "Room", c: "#eceff1", wall: "solid", w: 4, d: 4, g: "rooms" },
 };
 

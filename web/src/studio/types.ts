@@ -79,7 +79,22 @@ export type RoomKind =
   | "storeroom"
   | "it"
   | "wc"
+  | "menwc"
+  | "womenwc"
+  | "accessible"
+  | "lobby"
+  | "staircase"
+  | "fireexit"
+  | "sitout"
+  | "housekeep"
+  | "electrical"
+  | "wellness"
   | "other";
+
+export const WASHROOM_KINDS = ["wc", "menwc", "womenwc", "accessible"] as const;
+export const SERVICE_ROOM_KINDS = ["wc", "menwc", "womenwc", "accessible", "lobby", "staircase", "fireexit", "housekeep", "electrical"] as const;
+export const isWashroomKind = (kind: string) => (WASHROOM_KINDS as readonly string[]).includes(kind);
+export const isServiceRoomKind = (kind: string) => (SERVICE_ROOM_KINDS as readonly string[]).includes(kind);
 export type EntityKind = FurnitureKind | RoomKind;
 
 export type Entity = {

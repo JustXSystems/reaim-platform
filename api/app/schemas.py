@@ -63,6 +63,16 @@ RoomKind = Literal[
     "storeroom",
     "it",
     "wc",
+    "menwc",
+    "womenwc",
+    "accessible",
+    "lobby",
+    "staircase",
+    "fireexit",
+    "sitout",
+    "housekeep",
+    "electrical",
+    "wellness",
     "other",
 ]
 FurnitureKind = Literal[
