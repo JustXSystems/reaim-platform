@@ -1,4 +1,4 @@
-export type SampleKind = "image" | "pdf" | "dxf";
+export type SampleKind = "image" | "pdf" | "dxf" | "dwg";
 export type SampleOrigin = "architect" | "cad";
 export type SampleScale = "published" | "sheet" | "approximate";
 
@@ -37,6 +37,12 @@ export async function fileFromSample(sample: FloorSample): Promise<File> {
   const blob = await response.blob();
   const name = sample.file.split("/").pop() || `${sample.id}.${sample.kind === "image" ? "png" : sample.kind}`;
   const type =
-    sample.kind === "pdf" ? "application/pdf" : sample.kind === "dxf" ? "application/dxf" : blob.type || "image/png";
+    sample.kind === "pdf"
+      ? "application/pdf"
+      : sample.kind === "dxf"
+        ? "application/dxf"
+        : sample.kind === "dwg"
+          ? "application/acad"
+          : blob.type || "image/png";
   return new File([blob], name, { type });
 }

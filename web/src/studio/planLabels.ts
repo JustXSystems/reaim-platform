@@ -28,9 +28,12 @@ function cleanText(text: string) {
 export function classifyLabel(text: string): { kind: RoomKind; name: string; wall?: "glass" | "solid" | "open" } | null {
   const raw = cleanText(text);
   if (!raw || SKIP.test(raw) || TITLE.test(raw) || /^\d+([.,]\d+)?\s*m$/i.test(raw)) return null;
+  if (/\bSLAB\b|\bLVL\b|\bLEVEL\b/.test(raw.toUpperCase())) return null;
   const key = raw.toUpperCase();
   if (/RECEPTION|WAITING|LOBBY|ARRIVAL/.test(key)) return { kind: "reception", name: title(raw), wall: "open" };
-  if (/BOARD/.test(key)) return { kind: "board", name: title(raw), wall: "glass" };
+  if (/BOARD/.test(key) && !/SWITCH|SKIRTING|DADO|DASH/.test(key)) return { kind: "board", name: title(raw), wall: "glass" };
+  if (/SCHEDULER|EXHAUST|SHAFT|SLEEVE/.test(key)) return null;
+  if (/\b(LED|LAMP|LUX)\b/.test(key) || (/\bLIGHTS?\b/.test(key) && !/MEETING|CONFERENCE|ROOM|OFFICE|CABIN/.test(key))) return null;
   if (/MEETING|CONSULT|HUDDLE|CONFERENCE/.test(key)) return { kind: "meeting", name: title(raw), wall: "glass" };
   if (/CABIN|OFFICE/.test(key)) return { kind: "cabin", name: title(raw), wall: "glass" };
   if (/PANTRY|KITCHEN|CAFE/.test(key)) return { kind: "pantry", name: title(raw), wall: "solid" };
@@ -43,7 +46,7 @@ export function classifyLabel(text: string): { kind: RoomKind; name: string; wal
   if (/EWC|WC|WASH|TOILET|RESTROOM/.test(key)) return { kind: "wc", name: /\bEWC\b/.test(key) ? "EWC" : title(raw) === "Wc" ? "WC" : title(raw), wall: "solid" };
   if (/STAIR/.test(key)) return { kind: "other", name: title(raw), wall: "solid" };
   if (/CORE|IT\b|SERVER|LIFT/.test(key)) return { kind: "it", name: title(raw), wall: "solid" };
-  if (/STORE|STORAGE|LAB/.test(key)) return { kind: "storeroom", name: title(raw), wall: "solid" };
+  if (/\b(?:STORE|STORAGE|LAB)\b/.test(key)) return { kind: "storeroom", name: title(raw), wall: "solid" };
   if (/OPEN|DESK|WORKSPACE|SHOP|HALL/.test(key)) return { kind: "other", name: title(raw), wall: "open" };
   if (/STAFF|TREATMENT|FOCUS|TRAINING/.test(key)) {
     if (/TRAINING/.test(key)) return { kind: "training", name: title(raw), wall: "solid" };
@@ -115,7 +118,7 @@ export function drawingFixtures(underlay: Underlay): Partial<FixtureCounts> & { 
 export function cadLabels(labels: PlanLabel[]) {
   return labels
     .filter((label) => {
-      const found = label.text.length <= 60 ? classifyLabel(label.text) : null;
+      const found = label.text.length <= 36 ? classifyLabel(label.text) : null;
       return found && (found.kind !== "other" || Boolean(found.wall));
     })
     .slice(0, 400);

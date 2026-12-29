@@ -1000,7 +1000,7 @@ export function StudioApp({
           ref={fileRef}
           type="file"
           hidden
-          accept=".pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
+          accept=".dwg,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp,image/*,application/pdf,application/acad,image/vnd.dwg"
           onChange={async (event) => {
             const file = event.target.files?.[0];
             event.target.value = "";

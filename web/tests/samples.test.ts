@@ -11,7 +11,7 @@ type Sample = {
   id: string;
   name: string;
   file: string;
-  kind: "image" | "pdf" | "dxf";
+  kind: "image" | "pdf" | "dxf" | "dwg";
   origin: "architect" | "cad";
   widthM: number;
   depthM: number;
@@ -52,6 +52,7 @@ describe("commercial sample pack", () => {
     assert.ok(samples.filter((sample) => sample.kind === "pdf").length >= 4);
     assert.ok(samples.some((sample) => /\.(png|jpe?g|webp)$/i.test(sample.file)));
     assert.ok(samples.some((sample) => sample.file.endsWith(".pdf")));
+    assert.ok(samples.some((sample) => sample.kind === "dwg" && sample.file.endsWith(".dwg")));
   });
 
   test("includes DXF CAD plans in metres with matching plate widths", () => {

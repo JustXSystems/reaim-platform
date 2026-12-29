@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { loadSampleCatalog, type FloorSample, type SampleKind, type SampleOrigin } from "./samples";
 
-const kinds: Array<SampleKind | "all"> = ["all", "image", "pdf", "dxf"];
+const kinds: Array<SampleKind | "all"> = ["all", "image", "pdf", "dxf", "dwg"];
 const origins: Array<SampleOrigin | "all"> = ["all", "architect", "cad"];
 
 export function SampleGallery({
@@ -42,7 +42,7 @@ export function SampleGallery({
         <div>
           <h2 id="samples-title">Sample construction plans</h2>
           <p className="studio-muted">
-            {samples.length ? `${samples.length} commercial drawings` : "Loading the sample pack"} · architect scans, CAD images, PDF sheets, and DXF
+            {samples.length ? `${samples.length} commercial drawings` : "Loading the sample pack"} · architect scans, CAD images, PDF sheets, DXF, and DWG
           </p>
         </div>
         <button type="button" onClick={onCancel}>

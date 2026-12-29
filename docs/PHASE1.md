@@ -2,7 +2,7 @@
 
 Included now as the working prototype:
 
-- Floor plan upload as PDF or image, including the bundled commercial sample pack
+- Floor plan upload as DWG, DXF, PDF, or image, including the bundled commercial sample pack
 - Three layout options from a brief
 - 2D editing with a furniture library
 - Live 3D view

@@ -507,6 +507,19 @@
       "topology": "campus",
       "license": "Original",
       "source": "Original ASCII DXF with $INSUNITS metres."
+    },
+    {
+      "id": "dwg-compact-suite",
+      "name": "DWG compact commercial suite",
+      "file": "/samples/dwg/dwg-compact-suite.dwg",
+      "kind": "dwg",
+      "origin": "cad",
+      "widthM": 12.0,
+      "depthM": 8.0,
+      "scale": "sheet",
+      "topology": "compact",
+      "license": "Original",
+      "source": "Original compact suite saved as AutoCAD DWG from the DXF sample."
     }
   ]
 }

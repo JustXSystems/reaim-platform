@@ -1,3 +1,4 @@
+import { dxfFromDwg } from "./importDwg";
 import { readDxf } from "./importDxf";
 import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
@@ -50,8 +51,8 @@ export type ImportedPlan = {
   unread?: boolean;
 };
 
-async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
-  const crop = await guessFloorCrop(plan.src, plan.width, plan.height);
+async function withCrop(plan: Omit<ImportedPlan, "crop"> & { crop?: CropBox }, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
+  const crop = plan.crop ?? (await guessFloorCrop(plan.src, plan.width, plan.height));
   let labels = plan.labels;
   let suggestedWidth = plan.suggestedWidth;
   let suggestedDepth = plan.suggestedDepth;
@@ -72,7 +73,7 @@ async function withCrop(plan: Omit<ImportedPlan, "crop">, reading?: HTMLCanvasEl
   } catch {
     labels ??= [];
   }
-  const cropLocked = crop[2] < plan.width * 0.98 || crop[3] < plan.height * 0.98;
+  const cropLocked = plan.cropLocked ?? (crop[2] < plan.width * 0.98 || crop[3] < plan.height * 0.98);
   const unread = !(labels && labels.length) && !(suggestedWidth && suggestedWidth >= 2);
   return { ...plan, labels, suggestedWidth, suggestedDepth, crop: [crop[0], crop[1], crop[2], crop[3]], cropLocked, unread };
 }
@@ -124,8 +125,27 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
 
 export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   const name = file.name.toLowerCase();
-  if (file.size > 40_000_000) throw new Error("This file is over 40 MB. Export a smaller PDF or image.");
-  if (/\.(dwg|rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DXF or PDF, then import that.");
+  if (file.size > 40_000_000) throw new Error("This file is over 40 MB. Export a smaller PDF, DWG, DXF, or image.");
+  if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
+  if (/\.dwg$/.test(name) || file.type === "image/vnd.dwg" || file.type === "application/acad") {
+    const drawing = readDxf(await dxfFromDwg(await file.arrayBuffer()));
+    const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
+    return withCrop(
+      {
+        name: file.name,
+        src: raster.src,
+        width: raster.width,
+        height: raster.height,
+        suggestedWidth: drawing.widthMetres,
+        page: 1,
+        pages: 1,
+        labels: cadLabels(drawing.labels),
+        crop: [0, 0, raster.width, raster.height],
+        cropLocked: true,
+      },
+      raster.canvas,
+    );
+  }
   if (/\.dxf$/.test(name)) {
     const drawing = readDxf(await file.text());
     const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
@@ -139,6 +159,8 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
         page: 1,
         pages: 1,
         labels: cadLabels(drawing.labels),
+        crop: [0, 0, raster.width, raster.height],
+        cropLocked: true,
       },
       raster.canvas,
     );
@@ -206,6 +228,6 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
       raster.canvas,
     );
   } catch {
-    throw new Error("This image could not be opened. Use a PDF, PNG, JPEG, WebP, or SVG floor plan.");
+    throw new Error("This image could not be opened. Use a DWG, DXF, PDF, PNG, JPEG, WebP, or SVG floor plan.");
   }
 }

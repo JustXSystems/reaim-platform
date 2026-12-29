@@ -1,6 +1,6 @@
 # Commercial floor-plan samples
 
-These files are for Layout Studio upload testing. They cover architect scans, CAD-style images, PDF sheets, and DXF CAD output across compact, wide, deep, square, campus, courtyard, L-shaped, and centimetre plates.
+These files are for Layout Studio upload testing. They cover architect scans, CAD-style images, PDF sheets, DXF CAD output, and a DWG compact suite across compact, wide, deep, square, campus, courtyard, L-shaped, and centimetre plates.
 
 ## Architect scans
 
@@ -52,6 +52,6 @@ Commons file pages:
 
 ## Original CAD samples
 
-The CAD images, PDF sheets, and DXF drawings were drawn for this repository. Each sheet prints width and depth in metres. DXF files use `$INSUNITS` metres.
+The CAD images, PDF sheets, DXF drawings, and the compact DWG suite were drawn for this repository. Each sheet prints width and depth in metres. DXF files use `$INSUNITS` metres. The DWG sample is the same compact suite saved as AutoCAD DWG.
 
 Use `catalog.json` for the suggested floor width when importing a sample.

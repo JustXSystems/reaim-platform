@@ -9,6 +9,7 @@ import { defaultBrief } from "../src/studio/document";
 import { nameAndFurnish } from "../src/studio/furnishPlan";
 import { generateOptionsFromPlan } from "../src/studio/layout";
 import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readImageSize, readPdfLabels, readPdfSize } from "../src/studio/planLabels";
+import { dxfFromDwg } from "../src/studio/importDwg";
 import { readDxf } from "../src/studio/importDxf";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 import { readFileSync } from "node:fs";
@@ -200,6 +201,57 @@ describe("title block size", () => {
       "0", "SECTION", "2", "ENTITIES", ...line, ...insert(4), ...insert(6), "0", "TEXT", "10", "8", "20", "5", "40", "0.3", "1", "2 WB", "0", "ENDSEC", "0", "EOF"].join("\n");
     assert.deepEqual(readDxf(dxf).labels.map((label) => label.text).sort(), ["2 WB", "EWC", "EWC"]);
   });
+
+  test("DWG compact suite still reports the compact suite width", async () => {
+    const bytes = readFileSync(join(root, "public/samples/dwg/dwg-compact-suite.dwg"));
+    const drawing = readDxf(await dxfFromDwg(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+    assert.ok(Math.abs(drawing.widthMetres - 12) < 0.3, `DWG width ${drawing.widthMetres}`);
+    assert.ok(drawing.labels.some((label) => /RECEPTION/i.test(label.text)));
+  });
+
+  test("coordinated CAD sheets keep the floor plate instead of stray xref extents", () => {
+    const dxf = [
+      "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "20000", "11", "188000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "20000", "11", "188000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "76000", "11", "100000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "76000", "11", "100000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "20000", "11", "188000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "20000", "11", "188000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "76000", "11", "100000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "76000", "11", "100000", "21", "20000",
+      "0", "LINE", "8", "EXISTING LIGHTING", "10", "-9000000", "20", "0", "11", "9000000", "21", "0",
+      "0", "TEXT", "8", "ROOM DIM", "10", "140000", "20", "40000", "40", "800", "1", "RECEPTION",
+      "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    const drawing = readDxf(dxf);
+    assert.ok(Math.abs(drawing.widthMetres - 88) < 1.5, `coordinated width ${drawing.widthMetres}`);
+    assert.ok(drawing.labels.some((label) => label.text === "RECEPTION"));
+  });
+
+  test("coordinated CAD sheets ignore distant wall details beside the labelled floor", () => {
+    const dxf = [
+      "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "20000", "11", "188000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "20000", "11", "188000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "188000", "20", "76000", "11", "100000", "21", "76000",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "76000", "11", "100000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "100000", "20", "20000", "11", "140000", "21", "20000",
+      "0", "LINE", "8", "A-WALL", "10", "140000", "20", "48000", "11", "160000", "21", "48000",
+      "0", "LINE", "8", "A-WALL", "10", "20000", "20", "-80000", "11", "40000", "21", "-80000",
+      "0", "LINE", "8", "A-WALL", "10", "40000", "20", "-80000", "11", "40000", "21", "-60000",
+      "0", "LINE", "8", "A-WALL", "10", "40000", "20", "-60000", "11", "20000", "21", "-60000",
+      "0", "LINE", "8", "A-WALL", "10", "20000", "20", "-60000", "11", "20000", "21", "-80000",
+      "0", "TEXT", "8", "ROOM DIM", "10", "140000", "20", "40000", "40", "800", "1", "RECEPTION",
+      "0", "TEXT", "8", "ROOM DIM", "10", "150000", "20", "52000", "40", "800", "1", "CABIN 1",
+      "0", "TEXT", "8", "ROOM DIM", "10", "120000", "20", "50000", "40", "800", "1", "GENTS TOILET",
+      "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    const drawing = readDxf(dxf);
+    assert.ok(Math.abs(drawing.widthMetres - 88) < 2, `labelled floor width ${drawing.widthMetres}`);
+  });
 });
 
 describe("drawing labels", () => {
@@ -211,6 +263,9 @@ describe("drawing labels", () => {
     assert.equal(classifyLabel("OPEN DESKS")?.wall, "open");
     assert.equal(classifyLabel("CABIN 2 =")?.name, "Cabin 2");
     assert.equal(classifyLabel("WIDTH"), null);
+    assert.equal(classifyLabel("SLAB LVL."), null);
+    assert.equal(classifyLabel("3 W LED FOCUS LIGHT"), null);
+    assert.equal(classifyLabel("LAB")?.kind, "storeroom");
   });
 
   test("clinic PDF text includes the drawn room labels", async () => {
