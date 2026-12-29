@@ -7,8 +7,65 @@ import type { BuildingContext, ComplianceReport } from "./types";
 
 const SIDES: DoorSide[] = ["s", "n", "e", "w"];
 
-function movable(entity: Entity) {
+export function isMovable(entity: Entity) {
   return !isRoom(entity) && !furnitureSpec(entity)?.part;
+}
+const movable = isMovable;
+const snap = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Moves furniture out of the facade strip to the nearest free spot inside it.
+ * Items with nowhere to go are removed so no two pieces overlap.
+ */
+export function clearFacade(doc: LayoutDoc, need: number, core: Rect[] = [], keepOut: Rect[] = []): string[] {
+  const margin = need + 0.01;
+  const safe = { x: need, y: need, w: doc.W - need * 2, d: doc.D - need * 2 };
+  const rooms = doc.ents.filter((room) => isRoom(room) && room.wall !== "open").map(rect);
+  const parts = doc.ents.filter((entity) => !isRoom(entity) && !movable(entity)).map(rect);
+  const obstacles = [...rooms, ...core, ...keepOut];
+  const within = (room: Rect, x: number, y: number) => x > room.x && x < room.x + room.w && y > room.y && y < room.y + room.d;
+  const items = doc.ents.filter((item) => {
+    if (!movable(item)) return false;
+    const solid = solidBox(item);
+    return !rooms.some((room) => inside(solid, room, 0.05) || within(room, solid.x + solid.w / 2, solid.y + solid.d / 2));
+  });
+  const boxes = new Map(items.map((item) => [item.id, rect(item)]));
+  const blocked = items.filter((item) => !inside(boxes.get(item.id)!, safe, 1e-6));
+  for (const item of blocked) boxes.delete(item.id);
+  const free = (box: Rect, original: Rect) =>
+    inside(box, safe, 0.001) &&
+    !obstacles.some((other) => hit(box, other, 0.01)) &&
+    !parts.some((part) => hit(box, part, 0.01) && !hit(original, part, 0.01)) &&
+    ![...boxes.values()].some((other) => hit(box, other, 0.01));
+  let moved = 0;
+  const gone = new Set<string>();
+  for (const item of blocked) {
+    const box = rect(item);
+    const dx = Math.max(0, margin - box.x) - Math.max(0, box.x + box.w - (doc.W - margin));
+    const dy = Math.max(0, margin - box.y) - Math.max(0, box.y + box.d - (doc.D - margin));
+    const x = snap(item.x + dx);
+    const y = snap(item.y + dy);
+    const tries: Array<[number, number]> = [[0, 0]];
+    for (let i = 1; i <= 10; i += 1) {
+      const step = i * 0.3;
+      if (dx) tries.push([Math.sign(dx) * step, 0], [0, step], [0, -step]);
+      if (dy) tries.push([0, Math.sign(dy) * step], [step, 0], [-step, 0]);
+    }
+    const spot = tries.find(([sx, sy]) => free({ ...box, x: x + sx - box.w / 2, y: y + sy - box.d / 2 }, box));
+    if (!spot) {
+      gone.add(item.id);
+      continue;
+    }
+    item.x = snap(x + spot[0]);
+    item.y = snap(y + spot[1]);
+    boxes.set(item.id, rect(item));
+    moved += 1;
+  }
+  if (gone.size) doc.ents = doc.ents.filter((entity) => !gone.has(entity.id));
+  return [
+    moved ? `Moved ${moved} ${moved === 1 ? "item" : "items"} in from the facade.` : "",
+    gone.size ? `Removed ${gone.size} ${gone.size === 1 ? "item" : "items"} that had no room inside the facade strip.` : "",
+  ].filter(Boolean);
 }
 
 function clearZone(doc: LayoutDoc, zone: Rect) {
@@ -36,7 +93,7 @@ function turnDoor(doc: LayoutDoc, room: Room, depth: number) {
 }
 
 /** Finds a route from a point to the nearest exit through furniture, then clears it. */
-function carve(doc: LayoutDoc, facts: Facts, from: [number, number], width: number) {
+function carve(doc: LayoutDoc, facts: Facts, from: [number, number], width: number, direct = false) {
   const { grid } = facts;
   const walls = new Uint8Array(grid.nx * grid.ny);
   for (let c = 0; c < walls.length; c += 1) if (grid.owner[c] >= 0) walls[c] = 1;
@@ -70,7 +127,7 @@ function carve(doc: LayoutDoc, facts: Facts, from: [number, number], width: numb
         if (X < 0 || Y < 0 || X >= grid.nx || Y >= grid.ny) continue;
         const next = Y * grid.nx + X;
         if (walls[next]) continue;
-        const value = c + (grid.blocked[next] ? 8 : grid.clear[next] < need ? 3 : 1);
+        const value = c + (direct ? (grid.blocked[next] ? 2 : 1) : grid.blocked[next] ? 8 : grid.clear[next] < need ? 3 : 1);
         if (value < cost[next]) {
           cost[next] = value;
           previous[next] = node;
@@ -80,7 +137,7 @@ function carve(doc: LayoutDoc, facts: Facts, from: [number, number], width: numb
     }
   }
   if (found < 0) return 0;
-  const half = width / 2 + grid.g;
+  const half = direct ? width / 2 : width / 2 + grid.g;
   const path: Array<[number, number]> = [];
   for (let node = found; node >= 0; node = previous[node]) path.push(centre(grid, node));
   const before = doc.ents.length;
@@ -132,9 +189,18 @@ function addAssumedExit(doc: LayoutDoc, report: ComplianceReport, limits: Layout
 
 export type RepairResult = { doc: LayoutDoc; changes: string[] };
 
-export function repairLayout(source: LayoutDoc, report: ComplianceReport, context: BuildingContext, limits: LayoutLimits, keepDoors = false): RepairResult {
+export function repairLayout(source: LayoutDoc, report: ComplianceReport, context: BuildingContext, limits: LayoutLimits, keepDoors = false, direct?: [number, number]): RepairResult {
   const doc = clone(source);
   const changes: string[] = [];
+  if (direct) {
+    const facts = buildFacts(doc, context, 10, limits.exitWidth);
+    const owner = facts.rooms[facts.grid.owner[cellAt(facts.grid, direct[0], direct[1])]];
+    const door = owner && facts.doors.find((item) => item.room.id === owner.id);
+    const from: [number, number] = door ? [door.x + door.nx * 0.4, door.y + door.ny * 0.4] : direct;
+    const removed = carve(doc, facts, from, 0.8, true);
+    if (removed) changes.push(`Removed ${removed} furniture ${removed === 1 ? "item" : "items"} to open a direct escape route.`);
+    return { doc, changes };
+  }
   const failed = new Map(report.results.filter((result) => result.status === "fail").map((result) => [result.topic, result]));
   const rooms = () => doc.ents.filter(isRoom).filter((room) => room.wall !== "open");
 
@@ -145,36 +211,13 @@ export function repairLayout(source: LayoutDoc, report: ComplianceReport, contex
       doors += 1;
     }
   }
-  if (doors) changes.push(`Widened ${doors} room doors to ${limits.door.toFixed(2)} m.`);
+  if (doors) changes.push(`Widened ${doors} room ${doors === 1 ? "door" : "doors"} to ${limits.door.toFixed(2)} m.`);
 
-  if (failed.has("access.facade.clearance")) {
-    const need = Math.max(0.7, limits.facade);
-    let moved = 0;
-    const enclosedRooms = rooms().map(rect);
-    for (const entity of doc.ents) {
-      if (!movable(entity) || enclosedRooms.some((room) => inside(solidBox(entity), room, 0.05))) continue;
-      const box = rect(entity);
-      const left = box.x;
-      const right = doc.W - box.x - box.w;
-      const top = box.y;
-      const bottom = doc.D - box.y - box.d;
-      let dx = 0;
-      let dy = 0;
-      if (left < need) dx += need - left;
-      if (right < need) dx -= need - right;
-      if (top < need) dy += need - top;
-      if (bottom < need) dy -= need - bottom;
-      if (!dx && !dy) continue;
-      entity.x = Math.round((entity.x + dx) * 100) / 100;
-      entity.y = Math.round((entity.y + dy) * 100) / 100;
-      moved += 1;
-    }
-    if (moved) changes.push(`Moved ${moved} ${moved === 1 ? "item" : "items"} in from the facade.`);
-  }
+
 
   let turned = 0;
   if (!keepDoors) for (const room of rooms()) if (turnDoor(doc, room, 1)) turned += 1;
-  if (turned) changes.push(`Turned ${turned} room doors toward the open floor.`);
+  if (turned) changes.push(`Turned ${turned} room ${turned === 1 ? "door" : "doors"} toward the open floor.`);
 
   const added = !context.exits.length && addAssumedExit(doc, report, limits);
   if (added) changes.push("Assumed one more exit to shorten the longest escape route.");
@@ -183,6 +226,9 @@ export function repairLayout(source: LayoutDoc, report: ComplianceReport, contex
   for (const core of context.core) cleared += clearZone(doc, core);
   const facts = buildFacts(doc, context, 10, limits.exitWidth);
   for (const exit of facts.exits) cleared += clearZone(doc, exitApproach(exit, doc.W, doc.D, limits.corridor));
+  if (failed.has("access.facade.clearance")) {
+    changes.push(...clearFacade(doc, Math.max(0.7, limits.facade), context.core, facts.exits.map((exit) => exitApproach(exit, doc.W, doc.D, limits.corridor))));
+  }
 
   const corridor = failed.get("egress.corridor.width") ?? failed.get("access.route.width");
   const blocked = failed.get("egress.reachability");

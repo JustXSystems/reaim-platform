@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { canApply } from "./apply";
+import { canApply, feasibleHeadcount, isBuildingLimit } from "./apply";
 import { nextExitId, OCCUPANCIES, sanitizeContext } from "./context";
+import { FixSummary } from "./FixSummary";
+import type { FixOutcome } from "./generate";
 import { checkedCount, groupResults, hasHighlight, sourceText, STATUS_COLORS, STATUS_LABELS, STATUS_ORDER, valueText } from "./present";
 import { jurisdictions } from "./resolve";
 import type { BuildingContext, ComplianceReport, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy, RuleResult, Source, Status } from "./types";
@@ -69,7 +71,9 @@ function RuleCard({
   onEntity,
   entityLabel,
   onApply,
+  action,
 }: {
+  action?: React.ReactNode;
   result: RuleResult;
   open: boolean;
   onToggle: () => void;
@@ -113,6 +117,10 @@ function RuleCard({
             </div>
           ) : null}
           {hasHighlight(result) ? <p className="studio-muted">Highlighted on the 2D plan.</p> : null}
+          {!action && isBuildingLimit(result) && (result.status === "fail" || result.status === "warning") ? (
+            <p className="studio-muted">This depends on the building. Raise it with the developer.</p>
+          ) : null}
+          {action}
           {onApply && canApply(result) ? (
             <button type="button" onClick={() => onApply(result.topic)}>
               Apply and rebuild
@@ -140,7 +148,11 @@ export function CompliancePanel({
   onRepair,
   onGenerate,
   onApply,
-  onFixEach,
+  onAutoFix,
+  fixing = false,
+  outcomes = [],
+  onCloseOutcomes,
+  onHeadcount,
 }: {
   report: ComplianceReport;
   context: BuildingContext;
@@ -157,8 +169,20 @@ export function CompliancePanel({
   onRepair: () => void;
   onGenerate: () => void;
   onApply?: (topic: string) => void;
-  onFixEach?: () => void;
+  onAutoFix: (all: boolean) => void;
+  fixing?: boolean;
+  outcomes?: FixOutcome[];
+  onCloseOutcomes: () => void;
+  onHeadcount: (count: number) => void;
 }) {
+  const open = report.results.filter(canApply).length;
+  const limits = report.results.filter((result) => result.status === "fail" && isBuildingLimit(result)).length;
+  const headcount = feasibleHeadcount(report, floor);
+  const lower = headcount ? (
+    <button type="button" onClick={() => onHeadcount(headcount)}>
+      Plan for {headcount} people
+    </button>
+  ) : null;
   const [filter, setFilter] = useState<Status | null>(null);
   const { passed, checked } = checkedCount(report);
   const update = (patch: Partial<BuildingContext>) => onContext(sanitizeContext({ ...context, ...patch }));
@@ -209,22 +233,35 @@ export function CompliancePanel({
           {report.packs.map((pack) => `${pack.name} ${pack.version}`).join(" → ")}
           {offline ? " · Rule service offline; using built-in rules." : ""}
         </small>
-        {report.counts.fail ? (
+        <div className="compliance-auto">
+          <p className="studio-muted">
+            {open ? `${open} ${open === 1 ? "issue" : "issues"} can be fixed automatically.` : "Nothing here needs an automatic fix."}
+            {limits ? ` ${limits} ${limits === 1 ? "limit depends" : "limits depend"} on the building.` : ""}
+          </p>
+          <button type="button" className="studio-go" disabled={fixing || (!open && !limits)} onClick={() => onAutoFix(false)}>
+            {fixing ? "Fixing…" : "Auto-fix this layout"}
+          </button>
+          {lower ? <p>The tenant staircases serve up to {headcount} people.</p> : null}
+          {lower}
           <div className="compliance-actions">
-            {onFixEach ? (
-              <button type="button" onClick={onFixEach}>
-                Fix each guideline
-              </button>
+            <button type="button" disabled={fixing} onClick={() => onAutoFix(true)}>
+              Fix all options
+            </button>
+            {report.counts.fail ? (
+              <>
+                <button type="button" onClick={onRepair}>
+                  Repair in place
+                </button>
+                <button type="button" onClick={onGenerate}>
+                  Regenerate
+                </button>
+              </>
             ) : null}
-            <button type="button" onClick={onRepair}>
-              Repair this layout
-            </button>
-            <button type="button" onClick={onGenerate}>
-              Regenerate
-            </button>
           </div>
-        ) : null}
+        </div>
       </section>
+
+      {outcomes.length ? <FixSummary outcomes={outcomes} onClose={onCloseOutcomes} onFocus={outcomes.length === 1 ? onFocus : undefined} /> : null}
 
       <details className="compliance-section">
         <summary>Building details</summary>
@@ -401,6 +438,7 @@ export function CompliancePanel({
               onEntity={onEntity}
               entityLabel={entityLabel}
               onApply={onApply}
+              action={result.topic === "egress.stair.capacity" ? lower : undefined}
             />
           ))}
         </section>

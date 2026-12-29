@@ -7,7 +7,18 @@ Layout Studio plans and checks every layout against building guidelines. Open **
 1. Enter the building details: jurisdiction, occupancy, construction type, height, floor level, sprinklers, ceiling height, and tenant staircase count.
 2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid. Tenant staircases are checked at about 150 persons each; assumed door exits are not counted as stairs.
 3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan.
-4. Use **Apply and rebuild** to fix one guideline and redraw the layout. Use **Fix each guideline** to walk every failing check, then rebuild. **Repair this layout** clears blocked routes in place, and **Regenerate** draws new architect schemes.
+4. Use **Auto-fix this layout** to settle every issue the layout can change. **Fix all options** and the matching button on Compare do the same for A, B, and C together. **Apply and rebuild** fixes one guideline. **Repair in place** only edits the current drawing, and **Regenerate** draws new architect schemes.
+5. When headcount exceeds the tenant staircases, **Plan for N people** redraws the options at the headcount the stairs can serve. It appears only when the code occupant load of the floor also fits.
+
+## Auto-fix
+
+Auto-fix tries candidate changes for each issue, measures the layout again, and keeps only improvements. It edits the current drawing first and redraws it when an edited plan still fails, or when redrawing around new exits keeps more workstations.
+
+- Exits: adds a remote exit, widens exits in the 250 mm steps that count toward capacity, and sets outward swing.
+- Routes: clears a direct path through furniture, opens narrow corridors, turns blocked doors, moves furniture in from the facade, and thins blocked aisles.
+- Rooms: enlarges undersized cabins and pantries, and moves a far cabin nearer an exit by moving its door or swapping uses with another room.
+
+Rooms on uploaded plans, partitions, washrooms, and stairs are not moved or resized. Limits of the building itself, such as ceiling height, staircases, and washroom fixtures, are listed for the developer. Changed exits are shared by all three options and need confirmation from the developer and fire consultant. **Undo** reverts a run.
 
 Results update after every edit. Compare shows the results for options A, B, and C, saved versions keep their report, and exports include a compliance summary. **Export → Compliance report CSV** downloads every result.
 
@@ -44,7 +55,7 @@ The studio does not design washrooms. It counts WC, EWC, wash-basin, and accessi
 - `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
 - `constraints.ts` converts every measurable rule into limits for the layout generator.
 - `web/src/studio/layout.ts` plans like a civil architect: exits, travel, dead-end corridors, escape width, accessibility, cabin size, and pantry size are set before rooms are drawn.
-- `generate.ts` checks the drawn layout, tightens those limits if a guideline fails, and redraws. `repair.ts` clears blocked routes in place.
+- `generate.ts` checks the drawn layout, tightens those limits if a fixable guideline fails, and redraws. `repair.ts` clears blocked routes in place. `apply.ts` holds the candidate fixes for each guideline.
 
 ## Jurisdictions
 

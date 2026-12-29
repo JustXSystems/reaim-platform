@@ -440,3 +440,18 @@
 .compliance-compare th, .compliance-compare td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .compliance-compare tbody th { font-weight: 500; }
 .compliance-version { margin: 0; }
+.compliance-auto { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.compliance-auto > .studio-go { width: 100%; }
+.compliance-fix { display: grid; gap: 10px; padding: 12px; border: 1px solid #629d87; border-radius: 8px; background: var(--in); font-size: 13px; animation: compliance-in 0.25s ease-out; }
+.compliance-fix header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.compliance-panel .compliance-fix header button { min-height: 26px; padding: 0 8px; font-size: 12px; }
+.compliance-fix > div { display: grid; gap: 5px; }
+.compliance-fix summary { cursor: pointer; }
+.compliance-fix ul, .compliance-fixed ul { margin: 4px 0 0; padding-left: 18px; }
+.compliance-fix li { margin-top: 2px; }
+.compliance-panel .compliance-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; font-weight: 700; text-decoration: underline; color: inherit; }
+.compliance-fixed { margin-top: 8px; padding: 8px 10px; border: 1px solid #c3ccd4; border-left: 3px solid #629d87; border-radius: 6px; background: #fff; font-size: 13px; }
+.compliance-fixed summary { cursor: pointer; font-weight: 600; }
+.compliance-fixed p { margin: 6px 0 0; }
+@keyframes compliance-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .compliance-fix { animation: none; } }

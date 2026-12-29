@@ -2,7 +2,10 @@
 
 import { useMemo } from "react";
 import { defaultContext, withPlanningHeadcount } from "@/compliance/context";
+import { canApply } from "@/compliance/apply";
 import { evaluateCompliance, formatValue } from "@/compliance/evaluate";
+import { outcomeLine } from "@/compliance/FixSummary";
+import type { FixOutcome } from "@/compliance/generate";
 import { checkedCount, nbcCompliance, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
 import type { ComplianceReport } from "@/compliance/types";
 import { schemeFromNotes } from "./architects";
@@ -24,7 +27,13 @@ export function CompareView({
   state,
   allStats,
   onUse,
+  fixing = false,
+  outcomes = [],
+  onAutoFix,
 }: {
+  fixing?: boolean;
+  outcomes?: FixOutcome[];
+  onAutoFix?: () => void;
   state: StudioState;
   allStats: Record<OptionId, Metrics>;
   onUse: (option: OptionId) => void;
@@ -38,16 +47,29 @@ export function CompareView({
     const status = reports[option].results.find((item) => item.topic === result.topic)?.status;
     return status === "pass" || status === "fail" || status === "warning";
   }));
+  const open = Object.values(reports).reduce((sum, report) => sum + report.results.filter(canApply).length, 0);
   return (
     <div className="studio-page">
-      <h1>Compare layouts</h1>
-      <p className="studio-muted">Bars are relative to the largest of the three.</p>
+      <div className="studio-page-head">
+        <div>
+          <h1>Compare layouts</h1>
+          <p className="studio-muted">Bars are relative to the largest of the three.</p>
+        </div>
+        {onAutoFix && open ? (
+          <div className="studio-page-actions">
+            <button type="button" disabled={fixing} onClick={onAutoFix}>
+              {fixing ? "Fixing…" : `Auto-fix all options (${open} ${open === 1 ? "issue" : "issues"})`}
+            </button>
+          </div>
+        ) : null}
+      </div>
       <div className="studio-compare">
         {(["A", "B", "C"] as OptionId[]).map((option) => {
           const stats = allStats[option];
           const report = reports[option];
           const { passed, checked } = checkedCount(report);
           const nbc = nbcCompliance(report);
+          const outcome = outcomes.find((item) => item.option === option);
           return (
             <div key={option}>
               <div dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, look) }} />
@@ -60,6 +82,21 @@ export function CompareView({
                 {nbc.label}
               </p>
               <p className="studio-muted">{nbc.detail}</p>
+              {outcome ? (
+                <details className="compliance-fixed" data-fixed={option}>
+                  <summary>{outcomeLine(outcome)}</summary>
+                  <ul>
+                    {outcome.changes.map((change) => (
+                      <li key={change}>{change}</li>
+                    ))}
+                  </ul>
+                  {outcome.remaining.map((rest) => (
+                    <p key={rest.topic}>
+                      <b>{rest.title}</b> · {rest.building ? "for the developer" : "for an architect"}. {rest.detail}
+                    </p>
+                  ))}
+                </details>
+              ) : null}
               {ROWS.map(([name, read, format]) => {
                 const value = read(stats);
                 const max = Math.max(...(["A", "B", "C"] as OptionId[]).map((item) => read(allStats[item])), 1);

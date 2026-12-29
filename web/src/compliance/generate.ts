@@ -1,66 +1,94 @@
-import { furnitureSpec, isRoom } from "@/studio/catalog";
+import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
 import { hasPlanGeometry, layoutFromBrief, layoutFromPlan } from "@/studio/layout";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
-import { applyGuideline, canApply } from "./apply";
+import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, isFixedRoom, penalty } from "./apply";
 import { constraintsFor } from "./constraints";
 import { assumedExits, defaultContext, withPlanningHeadcount } from "./context";
-import { evaluateCompliance, failures } from "./evaluate";
+import { evaluateCompliance } from "./evaluate";
 import { repairLayout } from "./repair";
 import type { BuildingContext, ComplianceReport } from "./types";
 
-const FIX_ORDER = [
-  "egress.exit.count",
-  "egress.exit.width",
-  "egress.exit.capacity",
-  "egress.exit.swing",
-  "egress.travel.distance",
-  "egress.deadend.length",
-  "space.cabin.exit",
-  "egress.corridor.width",
-  "egress.reachability",
-  "access.route.width",
-  "access.door.width",
-  "access.door.swing",
-  "access.turning.space",
-  "access.aisle.width",
-  "space.cabin.area",
-  "space.cabin.width",
-  "space.pantry.area",
-];
-
 const OPTIONS: OptionId[] = ["A", "B", "C"];
 
-function penalty(report: ComplianceReport) {
-  return failures(report).reduce((sum, result) => sum + 10 + Math.min(5, result.entityIds.length), 0) + report.counts.warning;
+type Settled = { doc: LayoutDoc; report: ComplianceReport; fixed: string[] };
+
+const deskSeats = (doc: LayoutDoc) => doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? furnitureSpec(entity).seats || 1 : 0), 0);
+const withSeats = (doc: LayoutDoc, extra: string[]) => {
+  const seats = deskSeats(doc);
+  return [...doc.notes.map((note) => note.replace(/^The drawn plan places \d+ seats/, `The drawn plan places ${seats} seats`)), ...extra];
+};
+
+type Progress = { doc: LayoutDoc; context: BuildingContext; report: ComplianceReport; changes: string[] };
+
+/** Fixes each guideline in place, repeating a fix while it keeps improving the layout. */
+function fixInPlace(doc: LayoutDoc, context: BuildingContext, report: ComplianceReport, mode: { warnings: boolean; exits: boolean }): Progress {
+  const state: Progress = { doc, context, report, changes: [] };
+  const wanted = (topic: string) => {
+    const result = state.report.results.find((item) => item.topic === topic);
+    return result && canApply(result) && (mode.warnings || result.status === "fail") ? result : undefined;
+  };
+  for (let round = 0; round < 2; round += 1) {
+    const before = state.changes.length;
+    for (const topic of FIX_ORDER) {
+      for (let step = 0; step < 6; step += 1) {
+        const result = wanted(topic);
+        if (!result) break;
+        const applied = applyGuideline(state.doc, state.context, topic, state.report);
+        if (!applied.changes.length || !applied.report) break;
+        const score = penalty(applied.report);
+        const now = penalty(state.report);
+        if (!mode.exits && (applied.context !== state.context || score >= now)) break;
+        // Shared exits may need a rebuild, so the loop above generation accepts them for now.
+        if (applied.context === state.context && (score > now || (score === now && step > 1))) break;
+        if (mode.exits && applied.context !== state.context && score > now + 40) break;
+        state.doc = { ...applied.doc, notes: state.doc.notes };
+        state.context = applied.context;
+        state.report = applied.report;
+        state.changes.push(...applied.changes);
+      }
+    }
+    if (state.changes.length === before) break;
+  }
+  return state;
 }
 
-function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, keepDoors: boolean) {
+function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, keepDoors: boolean): Settled {
   let current = doc;
   let report = evaluateCompliance(current, context);
-  for (let pass = 0; pass < 2 && failures(report).length; pass += 1) {
+  const fixed: string[] = [];
+  for (let pass = 0; pass < 2 && fixable(report).length; pass += 1) {
     const repaired = repairLayout(current, report, context, limits, keepDoors);
     if (!repaired.changes.length) break;
     const next = evaluateCompliance(repaired.doc, context);
     if (penalty(next) >= penalty(report)) break;
-    const seats = repaired.doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? furnitureSpec(entity).seats || 1 : 0), 0);
-    const notes = repaired.doc.notes.map((note) => note.replace(/^The drawn plan places \d+ seats/, `The drawn plan places ${seats} seats`));
-    current = { ...repaired.doc, notes: [...notes, ...repaired.changes] };
+    current = { ...repaired.doc, notes: withSeats(repaired.doc, repaired.changes) };
+    fixed.push(...repaired.changes);
     report = next;
   }
-  return { doc: current, report };
+  if (fixable(report).length) {
+    const more = fixInPlace(current, context, report, { warnings: false, exits: false });
+    if (more.changes.length) {
+      current = { ...more.doc, notes: withSeats(more.doc, more.changes.slice(0, 6)) };
+      report = more.report;
+      fixed.push(...more.changes);
+    }
+  }
+  return { doc: current, report, fixed };
 }
 
 function annotate(doc: LayoutDoc, report: ComplianceReport): LayoutDoc {
   const packs = report.packs.map((pack) => `${pack.name} ${pack.version}`).join(", ");
   const failed = report.counts.fail;
   const summary = failed ? `${failed} building ${failed === 1 ? "guideline needs" : "guidelines need"} attention.` : "All checked building guidelines are met.";
-  return { ...doc, notes: [...doc.notes.slice(0, 38), `Checked against ${packs}. ${summary}`] };
+  const notes = doc.notes.filter((note) => !note.startsWith("Checked against"));
+  return { ...doc, notes: [...notes.slice(0, 38), `Checked against ${packs}. ${summary}`] };
 }
 
 function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false) {
   let chosen = settle(build(limits), context, limits, keepDoors);
-  if (failures(chosen.report).length) {
+  // Failures fixed by the building itself, such as stairs or washrooms, never improve on a redraw.
+  if (fixable(chosen.report).length) {
     const tries: LayoutLimits[] = [
       { ...limits, corridor: limits.corridor + 0.3, aisle: limits.aisle + 0.2 },
       { ...limits, exitCount: Math.min(8, limits.exitCount + 1), corridor: limits.corridor + 0.2, travel: Math.max(18, limits.travel - 2), deadEnd: Math.max(12, limits.deadEnd - 1) },
@@ -68,7 +96,7 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
     for (const next of tries) {
       const retry = settle(build(next), context, limits, keepDoors);
       if (penalty(retry.report) < penalty(chosen.report)) chosen = retry;
-      if (!failures(chosen.report).length) break;
+      if (!fixable(chosen.report).length) break;
     }
   }
   return annotate(chosen.doc, chosen.report);
@@ -76,13 +104,10 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
 
 /** Repairs an edited layout in place and reports what changed. */
 export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defaultContext()) {
-  const seats = doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? furnitureSpec(entity).seats || 1 : 0), 0);
-  const limits = constraintsFor(doc.W, doc.D, seats, context);
-  const keepDoors = doc.notes.some((note) => note.startsWith("Converted from"));
-  const settled = settle(doc, context, limits, keepDoors);
+  const limits = constraintsFor(doc.W, doc.D, deskSeats(doc), context);
+  const settled = settle(doc, context, limits, hasPlanGeometry(doc));
   if (settled.doc === doc) return { doc, changed: false };
-  const notes = settled.doc.notes.filter((note) => !note.startsWith("Checked against"));
-  return { doc: annotate({ ...settled.doc, notes }, settled.report), changed: true };
+  return { doc: annotate(settled.doc, settled.report), changed: true };
 }
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
@@ -114,52 +139,127 @@ export function compliantOptionsFromPlan(brief: Brief, doc: LayoutDoc, variation
   return Object.fromEntries(OPTIONS.map((option) => [option, compliantPlan(brief, option, doc, variation, context)])) as Record<OptionId, LayoutDoc>;
 }
 
-function optionBrief(brief: Brief, doc: LayoutDoc): Brief {
-  return { ...brief, W: doc.W, D: doc.D };
-}
-
 /** Redraws the current option from the architect program and the building rules. */
 export function rebuildCompliant(brief: Brief, option: OptionId, doc: LayoutDoc, variation: number, context: BuildingContext) {
   rememberIds(doc.ents.map((entity) => entity.id));
-  const next = optionBrief(brief, doc);
+  const next = { ...brief, W: doc.W, D: doc.D };
   return hasPlanGeometry(doc) ? compliantPlan(next, option, doc, variation, context) : compliantLayout(next, option, variation, context);
 }
 
-function keepBetter(current: LayoutDoc, candidate: LayoutDoc, context: BuildingContext) {
-  return penalty(evaluateCompliance(candidate, context)) <= penalty(evaluateCompliance(current, context)) ? candidate : current;
+/** A redraw would drop washrooms and stairs that sit on a drawn layout. */
+function canRebuild(doc: LayoutDoc) {
+  if (generateBlockReason(doc.W, doc.D)) return false;
+  return hasPlanGeometry(doc) ? doc.ents.some(isRoom) : !doc.ents.some((entity) => isRoom(entity) && isFixedRoom(entity));
+}
+
+function tryRebuild(brief: Brief, option: OptionId, doc: LayoutDoc, variation: number, context: BuildingContext) {
+  if (!canRebuild(doc)) return null;
+  const rebuilt = rebuildCompliant(brief, option, doc, variation, context);
+  return { doc: rebuilt, report: evaluateCompliance(rebuilt, context) };
 }
 
 /** Applies one guideline, then rebuilds the layout around that fix. */
 export function applyAndRebuild(doc: LayoutDoc, context: BuildingContext, topic: string, brief: Brief, option: OptionId, variation: number) {
   const applied = applyGuideline(doc, withPlanningHeadcount(context, brief.ws), topic);
-  if (!applied.changes.length) return { ...applied, rebuilt: false };
-  const rebuilt = rebuildCompliant(brief, option, applied.doc, variation, applied.context);
-  return { doc: keepBetter(applied.doc, rebuilt, applied.context), context: applied.context, changes: [...applied.changes, "Rebuilt the layout around this guideline."], rebuilt: true };
+  if (!applied.changes.length || !applied.report) return { doc, context, changes: [], rebuilt: false };
+  const rebuilt = tryRebuild(brief, option, applied.doc, variation, applied.context);
+  const resolved = rebuilt?.report.results.find((result) => result.topic === topic);
+  if (rebuilt && resolved && !canApply(resolved) && penalty(rebuilt.report) <= penalty(applied.report)) {
+    return { doc: rebuilt.doc, context: applied.context, changes: [...applied.changes, "Rebuilt the layout around this guideline."], rebuilt: true };
+  }
+  return { doc: annotate({ ...applied.doc, notes: withSeats(applied.doc, []) }, applied.report), context: applied.context, changes: applied.changes, rebuilt: false };
 }
 
-/** Walks each failing guideline, applies it, and rebuilds the layout. */
+export type FixOutcome = {
+  option: OptionId;
+  before: number;
+  after: number;
+  changes: string[];
+  /** Guidelines this run settled. */
+  solved: string[];
+  /** Guidelines left for the developer or architect. */
+  remaining: Array<{ topic: string; title: string; detail: string; building: boolean }>;
+};
+
+function outcome(option: OptionId, start: ComplianceReport, end: ComplianceReport, changes: string[]): FixOutcome {
+  const open = (report: ComplianceReport) => report.results.filter((result) => result.status === "fail" || result.status === "warning");
+  const left = new Set(open(end).map((result) => result.topic));
+  return {
+    option,
+    before: start.counts.fail,
+    after: end.counts.fail,
+    changes: [...new Set(changes)],
+    solved: open(start).filter((result) => !left.has(result.topic)).map((result) => result.title),
+    remaining: open(end).map((result) => ({
+      topic: result.topic,
+      title: result.title,
+      detail: isBuildingLimit(result) ? result.message : (result.suggestion ?? result.message),
+      building: isBuildingLimit(result),
+    })),
+  };
+}
+
+/** Fixes every guideline in place and redraws the layout only when in-place fixes fall short. */
 export function fixEachGuideline(doc: LayoutDoc, context: BuildingContext, brief: Brief, option: OptionId, variation: number) {
-  let current = doc;
-  let next = context;
-  const changes: string[] = [];
-  next = withPlanningHeadcount(next, brief.ws);
-  for (let round = 0; round < 2; round += 1) {
-    const report = evaluateCompliance(current, next);
-    const topics = FIX_ORDER.filter((topic) => {
-      const result = report.results.find((item) => item.topic === topic);
-      return result ? canApply(result) : false;
-    });
-    if (!topics.length) break;
-    for (const topic of topics) {
-      const step = applyAndRebuild(current, next, topic, brief, option, variation + changes.length);
-      if (!step.changes.length) continue;
-      current = step.doc;
-      next = step.context;
-      changes.push(step.changes[0]);
+  const planning = withPlanningHeadcount(context, brief.ws);
+  const start = evaluateCompliance(doc, planning);
+  if (!start.results.some(canApply)) return { doc, context, changes: [] as string[], changed: false, outcome: outcome(option, start, start, []) };
+
+  let best = fixInPlace(doc, planning, start, { warnings: true, exits: true });
+    const consider = (ctx: BuildingContext, changes: string[], seed: number) => {
+    const rebuilt = tryRebuild(brief, option, doc, seed, ctx);
+    if (!rebuilt) return;
+    const fixed = fixInPlace(rebuilt.doc, ctx, rebuilt.report, { warnings: true, exits: false });
+    const score = penalty(fixed.report);
+    const current = penalty(best.report);
+    // On equal compliance a redraw around new exits keeps more seats than an edited plan.
+    const fuller = score === current && ctx !== planning && ctx.exits !== planning.exits && deskSeats(fixed.doc) > deskSeats(best.doc);
+    if (score < current || fuller) {
+      best = { ...fixed, doc: { ...fixed.doc, notes: withSeats(fixed.doc, ["Auto-fix redrew this layout to meet the building guidelines."]) }, changes: [...changes, "Redrew the layout to meet the building guidelines.", ...fixed.changes] };
+    }
+  };
+  const exitChanges = () => best.changes.filter((change) => /^(Added|Widened|Set).*exit/.test(change));
+  if (fixable(best.report).length || best.context !== planning) {
+    consider(best.context, exitChanges(), variation);
+    if (fixable(best.report).length) consider(best.context, exitChanges(), variation + 1);
+  }
+  if (!best.changes.length || penalty(best.report) >= penalty(start)) {
+    return { doc, context, changes: [] as string[], changed: false, outcome: outcome(option, start, start, []) };
+  }
+  const notes = withSeats(best.doc, [...new Set(best.changes)].filter((change) => !best.doc.notes.includes(change) && !change.startsWith("Redrew")).slice(0, 8));
+  const final = annotate({ ...best.doc, notes }, best.report);
+  return { doc: final, context: best.context === planning ? context : best.context, changes: best.changes, changed: true, outcome: outcome(option, start, best.report, best.changes) };
+}
+
+/** Fixes options A, B, and C together, sharing any change to the placed exits. */
+export function fixAllLayouts(options: Record<OptionId, LayoutDoc>, context: BuildingContext, brief: Brief, variation: number, first: OptionId = "B") {
+  const order = [first, ...OPTIONS.filter((option) => option !== first)];
+  const start = Object.fromEntries(OPTIONS.map((option) => [option, evaluateCompliance(options[option], withPlanningHeadcount(context, brief.ws))])) as Record<OptionId, ComplianceReport>;
+  const out = { ...options };
+  const changes: Record<OptionId, string[]> = { A: [], B: [], C: [] };
+  let shared = context;
+  let changed = false;
+  const seen = new Map<OptionId, string>();
+  const key = (ctx: BuildingContext) => JSON.stringify(ctx.exits);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (const option of order) {
+      if (seen.get(option) === key(shared)) continue;
+      const fixed = fixEachGuideline(out[option], shared, brief, option, variation);
+      out[option] = fixed.doc;
+      changes[option].push(...fixed.changes);
+      changed ||= fixed.changed;
+      shared = fixed.context;
+      seen.set(option, key(shared));
     }
   }
-  const rebuilt = rebuildCompliant(brief, option, current, variation, next);
-  current = keepBetter(current, rebuilt, next);
-  if (!changes.length && current === doc) return { doc, context, changes, changed: false };
-  return { doc: current, context: next, changes, changed: true };
+  const outcomes = OPTIONS.map((option) => {
+    const end = evaluateCompliance(out[option], withPlanningHeadcount(shared, brief.ws));
+    if (key(shared) !== key(context)) {
+      const own = outcome(option, start[option], end, []);
+      if (own.solved.length && !changes[option].some((change) => /^(Added|Widened|Set).*exit/.test(change))) changes[option].unshift("Uses the exits updated for another option.");
+      if (out[option] === options[option]) out[option] = annotate(out[option], end);
+    }
+    return outcome(option, start[option], end, changes[option]);
+  });
+  return { options: out, context: shared, changed, outcomes };
 }

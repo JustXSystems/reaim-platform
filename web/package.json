@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts tests/share.test.ts tests/edit.test.ts tests/verify.test.ts tests/walk.test.ts tests/measure.test.ts tests/scene.test.ts tests/knowledge.test.ts tests/compliance.test.ts"
+    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts tests/share.test.ts tests/edit.test.ts tests/verify.test.ts tests/walk.test.ts tests/measure.test.ts tests/scene.test.ts tests/knowledge.test.ts tests/compliance.test.ts tests/autofix.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",

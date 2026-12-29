@@ -49,7 +49,7 @@ import { constraintsFor } from "@/compliance/constraints";
 import { defaultContext, effectiveExits, nextExitId, placeExit, withDrawnCounts, withPlanningHeadcount } from "@/compliance/context";
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
-import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixEachGuideline, repairCompliant } from "@/compliance/generate";
+import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixAllLayouts, fixEachGuideline, repairCompliant, type FixOutcome } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
@@ -118,6 +118,8 @@ export function StudioApp({
   const [rightTab, setRightTab] = useState<"ins" | "comp" | "meas" | "ver">("ins");
   const [focusedRule, setFocusedRule] = useState<string | null>(null);
   const [placingExit, setPlacingExit] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const [fixed, setFixed] = useState<{ opt: StudioState["opt"]; outcomes: FixOutcome[] } | null>(null);
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [swapPick, setSwapPick] = useState(false);
@@ -148,6 +150,7 @@ export function StudioApp({
   const router = useRouter();
 
   const doc = currentDoc(state);
+  const outcomes = fixed && fixed.opt === state.opt ? fixed.outcomes : [];
   const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
@@ -296,18 +299,38 @@ export function StudioApp({
     setToast(applied.changes.at(-1) ?? applied.changes[0]);
   };
 
-  const fixEachCurrent = () => {
-    generateSerial.current += 1;
-    const fixed = fixEachGuideline(doc, building, state.brief, state.cur, generateSerial.current);
-    if (!fixed.changed) {
-      setToast("No remaining guideline can be applied automatically.");
-      return;
-    }
-    const next = { ...state, building: fixed.context, opt: { ...state.opt, [state.cur]: fixed.doc } };
-    rememberStudioIds(Object.values(next.opt), next.vers);
-    commit(next);
-    setSelected(null);
-    setToast(fixed.changes.length ? `Rebuilt the layout after ${fixed.changes.length} guideline ${fixed.changes.length === 1 ? "fix" : "fixes"}.` : "Rebuilt the layout from the building guidelines.");
+  const autoFix = (all: boolean) => {
+    if (fixing) return;
+    setFixing(true);
+    // Let the button show progress before the search runs.
+    window.setTimeout(() => {
+      try {
+        generateSerial.current += 1;
+        const variation = generateSerial.current;
+        let result: { opt: StudioState["opt"]; building: BuildingContext | undefined; outcomes: FixOutcome[]; changed: boolean };
+        if (all) {
+          const run = fixAllLayouts(state.opt, building, state.brief, variation, state.cur);
+          result = { opt: run.options, building: run.context, outcomes: run.outcomes, changed: run.changed };
+        } else {
+          const run = fixEachGuideline(doc, building, state.brief, state.cur, variation);
+          result = { opt: { ...state.opt, [state.cur]: run.doc }, building: run.context, outcomes: [run.outcome], changed: run.changed };
+        }
+        if (!result.changed) {
+          setFixed({ opt: state.opt, outcomes: result.outcomes });
+          setToast("No remaining issue can be fixed automatically.");
+          return;
+        }
+        const next = { ...state, building: result.building, opt: result.opt };
+        rememberStudioIds(Object.values(next.opt), next.vers);
+        commit(next);
+        setSelected(null);
+        setFixed({ opt: next.opt, outcomes: result.outcomes });
+        const solved = result.outcomes.reduce((sum, item) => sum + item.solved.length, 0);
+        setToast(`Auto-fix solved ${solved} ${solved === 1 ? "issue" : "issues"}. Undo restores the earlier layout.`);
+      } finally {
+        setFixing(false);
+      }
+    }, 30);
   };
 
   const repairCurrent = () => {
@@ -320,7 +343,8 @@ export function StudioApp({
     setToast("Layout repaired.");
   };
 
-  const generate = () => {
+  const generate = () => generateFor(state.brief.ws);
+  const generateFor = (ws: number) => {
     const underlaySize = Boolean(state.under && underlayVisible(state.under, state.cur, doc));
     const width = underlaySize && state.under ? state.under.W : state.brief.W;
     const depth = underlaySize && state.under ? state.under.D : state.brief.D;
@@ -329,13 +353,14 @@ export function StudioApp({
       setToast(blocked);
       return;
     }
-    const brief = planBrief(width, depth, state.brief);
+    const brief = planBrief(width, depth, { ...state.brief, ws });
     generateSerial.current += 1;
     const variation = generateSerial.current;
     const keepPlan = hasPlanGeometry(doc) && Math.abs(doc.W - width) < 0.001 && Math.abs(doc.D - depth) < 0.001;
     const next = {
       ...state,
       brief,
+      ...(state.building && ws !== state.brief.ws ? { building: withPlanningHeadcount(state.building, brief.ws) } : {}),
       opt: keepPlan ? compliantOptionsFromPlan(brief, { ...doc, W: width, D: depth }, variation, state.building) : compliantOptions(brief, variation, state.building),
     };
     rememberStudioIds(Object.values(next.opt), next.vers);
@@ -1190,6 +1215,9 @@ export function StudioApp({
           <CompareView
             state={state}
             allStats={allStats}
+            fixing={fixing}
+            outcomes={outcomes}
+            onAutoFix={() => autoFix(true)}
             onUse={(option) => {
               commit({ ...state, cur: option });
               setView("plan");
@@ -1320,7 +1348,11 @@ export function StudioApp({
               onRepair={repairCurrent}
               onGenerate={generate}
               onApply={applyCurrent}
-              onFixEach={fixEachCurrent}
+              onAutoFix={autoFix}
+              fixing={fixing}
+              outcomes={outcomes}
+              onCloseOutcomes={() => setFixed(null)}
+              onHeadcount={generateFor}
             />
           ) : rightTab === "meas" ? (
             <MeasurementsPanel
