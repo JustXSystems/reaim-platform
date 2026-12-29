@@ -357,7 +357,7 @@ describe("compliant generation", () => {
       for (const doc of Object.values(options)) {
         const report = evaluateCompliance(doc, context());
         assert.deepEqual(escapeFails(report), []);
-        assert.equal(doc.ents.some((entity) => entity.k === "wc"), false);
+        assert.ok(doc.ents.some((entity) => entity.k === "menwc" || entity.k === "womenwc" || entity.k === "wc"));
         assert.ok((doc.exits?.length ?? 0) >= 2);
         assert.match(doc.notes.at(-1)!, /^Checked against/);
         assert.ok(doc.notes.some((note) => note.startsWith("Planned with") && note.includes("travel") && note.includes("dead-end")));
@@ -517,9 +517,13 @@ describe("interior rules", () => {
     assert.equal(check(floor(24, 12))("services.electrical").status, "manual_review");
   });
 
-  test("generated layouts do not add washrooms", () => {
+  test("generated layouts add men's and women's washrooms", () => {
     const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
-    assert.equal(doc.ents.some((entity) => entity.k === "wc"), false);
+    assert.ok(doc.ents.some((entity) => entity.k === "menwc"));
+    assert.ok(doc.ents.some((entity) => entity.k === "womenwc"));
+    assert.ok(doc.ents.some((entity) => entity.k === "accessible"));
+    assert.ok(doc.ents.some((entity) => entity.k === "toilet"));
+    assert.equal(compliantLayout(deriveBrief(30, 18), "B", 1, context({ sharedToilets: true })).ents.some((entity) => entity.k === "menwc"), false);
   });
 
   test("labelled WC, EWC, and basin fixtures are counted against NBC", () => {

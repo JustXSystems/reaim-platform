@@ -1,8 +1,9 @@
 import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
+import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import { hasPlanGeometry, layoutFromBrief, layoutFromPlan } from "@/studio/layout";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
-import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, isFixedRoom, penalty } from "./apply";
+import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { constraintsFor } from "./constraints";
 import { assumedExits, defaultContext, withPlanningHeadcount } from "./context";
 import { evaluateCompliance } from "./evaluate";
@@ -85,8 +86,20 @@ function annotate(doc: LayoutDoc, report: ComplianceReport): LayoutDoc {
   return { ...doc, notes: [...notes.slice(0, 38), `Checked against ${packs}. ${summary}`] };
 }
 
-function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false) {
-  let chosen = settle(build(limits), context, limits, keepDoors);
+type Plate = { W: number; D: number; seats: number };
+
+function reserved(limits: LayoutLimits, context: BuildingContext, plate: Plate | undefined, keepDoors: boolean) {
+  return plate && !keepDoors ? withServiceReserve(limits, plate.W, plate.D, context, plate.seats) : limits;
+}
+
+function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate) {
+  const hold = reserved(limits, context, plate, keepDoors);
+  const draw = (bound: LayoutLimits) => {
+    const next = reserved(bound, context, plate, keepDoors);
+    const drawn = build(next);
+    return fitServiceRooms(drawn, context, plate?.seats ?? Math.max(deskSeats(drawn), 0), next.corridor);
+  };
+  let chosen = settle(draw(hold), context, hold, keepDoors);
   // Failures fixed by the building itself, such as stairs or washrooms, never improve on a redraw.
   if (fixable(chosen.report).length) {
     const tries: LayoutLimits[] = [
@@ -94,7 +107,8 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
       { ...limits, exitCount: Math.min(8, limits.exitCount + 1), corridor: limits.corridor + 0.2, travel: Math.max(18, limits.travel - 2), deadEnd: Math.max(12, limits.deadEnd - 1) },
     ];
     for (const next of tries) {
-      const retry = settle(build(next), context, limits, keepDoors);
+      const held = reserved(next, context, plate, keepDoors);
+      const retry = settle(draw(next), context, held, keepDoors);
       if (penalty(retry.report) < penalty(chosen.report)) chosen = retry;
       if (!fixable(chosen.report).length) break;
     }
@@ -112,7 +126,7 @@ export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defau
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
   const planning = withPlanningHeadcount(context, brief.ws);
-  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning);
+  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws });
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
@@ -126,7 +140,7 @@ export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, va
   const planning = withPlanningHeadcount(context, brief.ws);
   const limits = constraintsFor(doc.W, doc.D, brief.ws, planning);
   const shell = planShell(doc, limits, planning);
-  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true);
+  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true, { W: doc.W, D: doc.D, seats: brief.ws });
 }
 
 export function compliantOptions(brief: Brief, variation = 0, context: BuildingContext = defaultContext()) {
@@ -149,7 +163,7 @@ export function rebuildCompliant(brief: Brief, option: OptionId, doc: LayoutDoc,
 /** A redraw would drop washrooms and stairs that sit on a drawn layout. */
 function canRebuild(doc: LayoutDoc) {
   if (generateBlockReason(doc.W, doc.D)) return false;
-  return hasPlanGeometry(doc) ? doc.ents.some(isRoom) : !doc.ents.some((entity) => isRoom(entity) && isFixedRoom(entity));
+  return hasPlanGeometry(doc) ? doc.ents.some(isRoom) : true;
 }
 
 function tryRebuild(brief: Brief, option: OptionId, doc: LayoutDoc, variation: number, context: BuildingContext) {

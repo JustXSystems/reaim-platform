@@ -31,8 +31,10 @@ export function urinalsFor(men: number) {
 }
 
 export function isAccessibleToilet(room: { k: string; name?: string }) {
-  return room.k === "wc" && ACCESSIBLE_NAME.test(room.name ?? "");
+  return room.k === "accessible" || (room.k === "wc" && ACCESSIBLE_NAME.test(room.name ?? ""));
 }
+
+const washroomRoom = (room: { k: string }) => room.k === "wc" || room.k === "menwc" || room.k === "womenwc" || room.k === "accessible";
 
 const WASHROOM_NAME = /\b(washroom|toilet|restroom)/i;
 
@@ -46,7 +48,7 @@ export function fixtureCounts(doc: LayoutDoc, context: BuildingContext) {
   const drawn = context.drawn ?? {};
   const named = doc.ents.filter((entity) => {
     const name = entity.name ?? "";
-    return entity.k === "wc" || (isRoom(entity) && (entity.k === "other" || entity.k === "it") && (WASHROOM_NAME.test(name) || hasFixtures(name)));
+    return washroomRoom(entity) || (isRoom(entity) && (entity.k === "other" || entity.k === "it") && (WASHROOM_NAME.test(name) || hasFixtures(name)));
   });
   const rooms = countFixtures(named.map((entity) => entity.name ?? ""));
   rooms.accessible += named.filter((entity) => isAccessibleToilet(entity) && !countFixtures([entity.name ?? ""]).accessible).length;
@@ -225,7 +227,7 @@ const toiletSize: Measure = (facts, rule) => {
   const w = param(rule, "width", 2.2);
   const d = param(rule, "depth", 2.3);
   const counts = fixtureCounts(facts.doc, facts.context);
-  const toilets = facts.rooms.filter((room) => room.k === "wc");
+  const toilets = facts.rooms.filter(washroomRoom);
   const named = toilets.filter(isAccessibleToilet);
   const ask = `Ask the developer for one accessible toilet of at least ${w} × ${d} m, then enter the confirmed count.`;
   if (counts.accessibleConfirmed) {
@@ -269,7 +271,7 @@ const closets: Measure = (facts, rule) => {
   const required = waterClosets(people, perMale, perFemale, share);
   const split = `${Math.ceil(men / perMale)} for ${men} men and ${Math.ceil(women / perFemale)} for ${women} women.`;
   const counts = fixtureCounts(facts.doc, facts.context);
-  const toilets = facts.rooms.filter((room) => room.k === "wc");
+  const toilets = facts.rooms.filter(washroomRoom);
   if (!counts.closetsKnown) {
     return {
       status: "needs_input",
@@ -322,7 +324,7 @@ const cabins = (facts: Facts) => facts.rooms.filter((room) => room.k === "cabin"
 const cabinArea: Measure = (facts, _rule, required) => minimum(cabins(facts), area, required, "This layout has no cabins.");
 const cabinWidth: Measure = (facts, _rule, required) => minimum(cabins(facts), shortSide, required, "This layout has no cabins.");
 const toiletRoomArea: Measure = (facts, rule, required) => {
-  const toilets = facts.rooms.filter((room) => room.k === "wc");
+  const toilets = facts.rooms.filter(washroomRoom);
   const result = minimum(toilets, area, required, "This layout has no washroom.");
   if ("status" in result) return result;
   const width = param(rule, "width", 0);

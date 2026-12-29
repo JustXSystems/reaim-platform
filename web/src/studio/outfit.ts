@@ -31,7 +31,7 @@ const grow = (b: Rect, g: number): Rect => ({ x: b.x - g, y: b.y - g, w: b.w + g
 const flat = (r: number) => r % 2 === 0;
 
 /** Washrooms, stairs and cores belong to the base building and are left untouched. */
-const baseBuilding = (room: Entity) => room.k === "wc" || /stair|\blift|elevator|shaft|\bcore\b|toilet|washroom|restroom|\bw\.?c\b|bath|\bduct/i.test(room.name ?? "") || (room.k === "other" && hasFixtures(room.name ?? ""));
+const baseBuilding = (room: Entity) => room.k === "wc" || room.k === "menwc" || room.k === "womenwc" || room.k === "accessible" || room.k === "staircase" || room.k === "fireexit" || room.k === "electrical" || room.k === "housekeep" || /stair|\blift|elevator|shaft|\bcore\b|toilet|washroom|restroom|\bw\.?c\b|bath|\bduct/i.test(room.name ?? "") || (room.k === "other" && hasFixtures(room.name ?? ""));
 
 /** Items this pass placed. Items users add by hand keep their own ids. */
 export const isFitted = (e: Entity) => /^f\d+$/.test(e.id) && !isRoom(e) && Boolean(furnitureSpec(e)?.mount);

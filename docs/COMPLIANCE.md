@@ -39,9 +39,11 @@ Three checks come from workplace planning practice and are cited that way: about
 
 Compare marks each option **NBC compliant** or **Does not comply with NBC** and says when checks still need building details.
 
-## Existing washrooms
+## Washrooms and service rooms
 
-The studio does not design washrooms. It counts WC, EWC, wash-basin, and accessible-toilet labels across an uploaded drawing, including forms such as `4 EWC`, `WB: 3`, and named fixture blocks in DXF files.
+When toilets are not shared with the building core, generated layouts reserve a service bay and place men's and women's washrooms, an accessible toilet, a stairwell, a lift lobby, an emergency exit, and support rooms such as housekeeping. Fixture counts follow NBC 2016 Part 9 Table 1. Uploaded plans keep their drawn washrooms; empty washrooms are furnished with cubicles, WCs, urinals, and basins.
+
+The studio still counts WC, EWC, wash-basin, and accessible-toilet labels across an uploaded drawing, including forms such as `4 EWC`, `WB: 3`, and named fixture blocks in DXF files.
 
 - EWC is read as a European water closet and counts as an ordinary WC. Accessible toilets are recognised from labels such as Accessible, Disabled, Handicap, or PWD.
 - NBC 2016 Part 9 Table 1 sets one WC per 25 men and per 15 women and one wash basin per 25 of each. The split is even unless you enter the share of women.

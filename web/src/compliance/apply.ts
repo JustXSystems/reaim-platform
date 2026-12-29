@@ -84,7 +84,7 @@ export function feasibleHeadcount(report: ComplianceReport, floor: { W: number; 
 type Guard = { locked: boolean; core: Rect[]; exits: Rect[] };
 
 export function isFixedRoom(room: Entity) {
-  return room.k === "wc" || /stair|\blift|elevator|shaft|\bcore\b|toilet|washroom|restroom/i.test(room.name ?? "");
+  return room.k === "wc" || room.k === "menwc" || room.k === "womenwc" || room.k === "accessible" || room.k === "staircase" || room.k === "fireexit" || room.k === "lobby" || /stair|\blift|elevator|shaft|\bcore\b|toilet|washroom|restroom/i.test(room.name ?? "");
 }
 
 const editable = (room: Entity, guard: Guard) => !guard.locked && !isFixedRoom(room);
