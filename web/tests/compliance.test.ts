@@ -19,6 +19,10 @@ import { architectProgram } from "../src/studio/program";
 import { MEASURE_IDS } from "../src/compliance/measures";
 import type { Entity, LayoutDoc } from "../src/studio/types";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { countFixtures, fixtureForBlock, fixtureName } from "../src/studio/fixtures";
+import { applyPlanLabels, classifyLabel, drawingFixtures } from "../src/studio/planLabels";
+import { urinalsFor } from "../src/compliance/measures/interior";
 import { activatePacks, activePacks, usablePacks } from "../src/compliance/resolve";
 import { BUNDLED_PACKS, jurisdictionForCity, limitValue, packChain, resolveRules, validatePacks, type Scope } from "../src/compliance/resolve";
 import type { BuildingContext, ExitPoint, RulePack } from "../src/compliance/types";
@@ -39,6 +43,25 @@ describe("compliance rule packs", () => {
   test("web and API share the same packs", () => {
     const api = JSON.parse(readFileSync(new URL("../../api/app/compliance_packs.json", import.meta.url), "utf8"));
     assert.deepEqual(api.packs, BUNDLED_PACKS);
+  });
+
+  test("a published pack version keeps its content", () => {
+    // Existing databases ignore edits to a published version. Give a changed pack a new version and a later date.
+    const published: Record<string, string> = { "in@2026.1": "230f62deff27a7f9", "in-ka@2026.1": "ae852c96460eb35b", "in-ka-bengaluru@2026.1": "fd26f2b214ce3351" };
+    for (const pack of BUNDLED_PACKS) {
+      const key = `${pack.id}@${pack.version}`;
+      assert.equal(createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16), published[key], `${key} changed without a new version`);
+    }
+    const stale = BUNDLED_PACKS.map((pack) => ({ ...pack, version: "2016.1", effectiveFrom: "2016-01-01" }));
+    activatePacks(stale);
+    assert.deepEqual(activePacks(), BUNDLED_PACKS);
+    activatePacks(null);
+  });
+
+  test("planning rules of thumb are not cited as NBC clauses", () => {
+    for (const topic of ["egress.stair.capacity", "access.aisle.width", "access.facade.clearance"]) {
+      assert.doesNotMatch(BUNDLED_PACKS[0].rules.find((rule) => rule.topic === topic)!.source.code, /^NBC/);
+    }
   });
 
   test("invalid remote packs fall back to the bundled packs", () => {
@@ -240,6 +263,8 @@ describe("egress checks", () => {
     assert.equal(check(tight)("access.facade.clearance").status, "fail");
     const clear = floor(20, 12, [{ id: "d1", k: "desk", x: 4, y: 6, r: 0 }]);
     assert.equal(check(clear)("access.facade.clearance").status, "pass");
+    const wall = floor(20, 12, [{ id: "d1", k: "desk", x: 4, y: 6, r: 0 }, { id: "p1", k: "psolid", x: 5, y: 0.1, r: 0, len: 6 }]);
+    assert.equal(check(wall)("access.facade.clearance").status, "pass");
   });
 
   test("600 people with 2 tenant staircases fail and 300 people pass", () => {
@@ -418,7 +443,9 @@ describe("compliance panel", () => {
     assert.equal(nbcCompliance(shared).label, "NBC compliant");
     const stairs = evaluateCompliance(floor(40, 20), context({ exits: [{ id: "x1", x: 0, y: 10, width: 1.2, kind: "stair", swing: "out" }, { id: "x2", x: 40, y: 10, width: 1.2, kind: "stair", swing: "out" }], staircases: 2, headcount: 600, sharedToilets: true }));
     assert.match(nbcCompliance(stairs).detail, /tenant staircases/);
-    const washrooms = evaluateCompliance(compliantLayout(deriveBrief(30, 18), "B", 1, context()), context());
+    const unknown = evaluateCompliance(compliantLayout(deriveBrief(30, 18), "B", 1, context()), context());
+    assert.match(nbcCompliance(unknown).detail, /still need building details/);
+    const washrooms = evaluateCompliance(floor(30, 18), context({ fixtures: { wc: 1 } }));
     assert.match(nbcCompliance(washrooms).detail, /washrooms/);
   });
 
@@ -514,6 +541,53 @@ describe("interior rules", () => {
     const confirmed = check(floor(24, 12), { exits, headcount: 30, fixtures: { wc: 2, ewc: 1, basins: 2 } });
     assert.equal(confirmed("sanitation.wc.count").status, "pass");
     assert.equal(confirmed("sanitation.fixtures").status, "pass");
+  });
+
+  test("fixture labels are read in common CAD forms", () => {
+    const counts = (...labels: string[]) => Object.values(countFixtures(labels));
+    assert.deepEqual(counts("WC 4"), [4, 0, 0, 0]);
+    assert.deepEqual(counts("EWC-4 nos, WB x 3"), [0, 4, 3, 0]);
+    assert.deepEqual(counts("3 EWC 2 WB"), [0, 3, 2, 0]);
+    assert.deepEqual(counts("EWC: 3, Wash basin: 2, 1 W.C."), [1, 3, 2, 0]);
+    assert.deepEqual(counts("WC 1", "WC 2", "WC 3"), [3, 0, 0, 0]);
+    assert.deepEqual(counts("Gents toilet 4500 x 3000 5 EWC"), [0, 5, 0, 0]);
+    assert.deepEqual(counts("Handicapped toilet"), [0, 0, 0, 1]);
+    assert.deepEqual(counts(fixtureName({ wc: 2, ewc: 3, basins: 4, accessible: 1 })), [2, 3, 4, 1]);
+    assert.equal(classifyLabel("4 EWC")?.name, "4 EWC");
+    assert.equal(classifyLabel("WB")?.kind, "wc");
+    assert.equal(fixtureForBlock("SAN_EWC_01"), "EWC");
+    assert.equal(fixtureForBlock("wash_basin"), "WB");
+    assert.equal(fixtureForBlock("Door-900"), null);
+  });
+
+  test("every fixture label on a drawing is counted", () => {
+    const labels = ["EWC", "EWC", "WB", "GENTS TOILET"].map((text, i) => ({ text, x: 10 + i * 5, y: 20 }));
+    labels.push({ text: "2 WC", x: 80, y: 60 }, { text: "STAIRCASE", x: 60, y: 60 }, { text: "9 WC", x: 300, y: 60 });
+    const underlay = { src: "", name: "plan", o: "B" as const, W: 10, D: 8, x: 0, y: 0, w: 10, h: 8, op: 0.3, labels, imageWidth: 100, imageHeight: 80 };
+    assert.deepEqual(drawingFixtures(underlay), { wc: 2, ewc: 2, basins: 1, stairs: 1 });
+    const [named] = applyPlanLabels([{ id: "R1", k: "other", x: 2, y: 2, r: 0, w: 4, d: 4, name: "Room 1" }], labels, underlay, 100, 80);
+    assert.equal(named.name, "2 EWC, 1 WB");
+    const result = check(floor(24, 12), { headcount: 30, drawn: drawingFixtures(underlay) });
+    assert.equal(result("sanitation.wc.count").measured, 4);
+    assert.equal(result("sanitation.fixtures").status, "fail");
+    assert.equal(result("egress.stair.capacity").required, 150);
+  });
+
+  test("unknown fixtures need input and EWC is an ordinary water closet", () => {
+    const empty = check(floor(24, 12), { headcount: 80 });
+    assert.equal(empty("sanitation.wc.count").status, "needs_input");
+    assert.equal(empty("sanitation.wc.count").required, 5);
+    assert.equal(empty("sanitation.fixtures").required, 4);
+    assert.equal(empty("access.toilet.size").status, "needs_input");
+    const ewc = check(floor(24, 12, [room("e1", "wc", 4, 3, 3, { name: "EWC" })]));
+    assert.equal(ewc("sanitation.fixtures").status, "needs_input");
+    assert.equal(ewc("access.toilet.size").status, "needs_input");
+    assert.equal(check(floor(24, 12, [room("e1", "wc", 4, 1.5, 1.5, { name: "EWC" })]))("access.toilet.size").status, "fail");
+    assert.equal(check(floor(24, 12), { fixtures: { accessible: 1 } })("access.toilet.size").status, "pass");
+    assert.equal(waterClosets(100, 25, 15, 30), 5);
+    assert.equal(waterClosets(100), 6);
+    assert.deepEqual([6, 7, 100, 150, 300].map(urinalsFor), [0, 1, 4, 6, 10]);
+    assert.equal(check(floor(24, 12, [room("e1", "wc", 4, 0.8, 2)]))("space.toilet.area").status, "fail");
   });
 });
 

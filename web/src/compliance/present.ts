@@ -77,11 +77,18 @@ export function nbcCompliance(report: ComplianceReport) {
     failed.some((result) => WASHROOM_TOPICS.has(result.topic) || result.category === "sanitation") ? "washrooms" : "",
   ].filter(Boolean);
   const compliant = failed.length === 0;
+  const pending = report.results.filter((result) => result.severity === "mandatory" && result.status === "needs_input").length;
+  const caveats = [
+    pending ? `${pending} ${pending === 1 ? "check still needs" : "checks still need"} building details.` : "",
+    report.assumedExits ? "Exit positions are assumed." : "",
+  ].filter(Boolean);
   return {
     compliant,
     label: compliant ? "NBC compliant" : "Does not comply with NBC",
     detail: compliant
-      ? "Every mandatory guideline on this layout is followed."
+      ? caveats.length
+        ? `Every checked mandatory guideline is followed. ${caveats.join(" ")}`
+        : "Every mandatory guideline on this layout is followed."
       : callouts.length
         ? `Mandatory failures include ${callouts.join(", ")}.`
         : `${failed.length} mandatory ${failed.length === 1 ? "guideline is" : "guidelines are"} not followed.`,

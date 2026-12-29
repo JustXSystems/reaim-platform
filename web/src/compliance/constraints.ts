@@ -2,6 +2,7 @@ import type { LayoutLimits } from "@/studio/types";
 import { DEFAULT_DOOR_WIDTH, DEFAULT_EXIT_WIDTH, assumedExitCount } from "./context";
 import { ruleLimit } from "./evaluate";
 import { occupantLoad } from "./facts";
+import { countedWidth } from "./measures/egress";
 import { waterClosets } from "./measures/interior";
 import { param } from "./measures/types";
 import { activePacks, matches, resolveRules, type Scope } from "./resolve";
@@ -26,7 +27,17 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
 
   const exitCount = context.exits.length || Math.max(assumedExitCount(W, D), limit("egress.exit.count", 2));
   const capacity = limit("egress.exit.capacity", 0);
-  const exitWidth = round2(Math.max(DEFAULT_EXIT_WIDTH, limit("egress.exit.width", 1), capacity / exitCount));
+  const capacityRule = find("egress.exit.capacity");
+  const level = capacityRule?.limit?.per?.factor ?? 0.0065;
+  const stair = capacityRule ? param(capacityRule, "stairFactor", 0.01) : 0.01;
+  const weight = context.exits.length ? context.exits.reduce((sum, exit) => sum + (exit.kind === "stair" ? level / stair : 1), 0) : exitCount;
+  const share = capacity / Math.max(weight, 0.1);
+  // Exit capacity counts in 250 mm steps.
+  const counted = countedWidth(DEFAULT_EXIT_WIDTH) >= share - 1e-6 ? 0 : Math.ceil(share * 4 - 1e-6) / 4;
+  const exitWidth = round2(Math.max(DEFAULT_EXIT_WIDTH, limit("egress.exit.width", 1), counted));
+  const travel = limit("egress.travel.distance", 30);
+  // The limit runs from the farthest corner, so generators keep the door nearer than that.
+  const cabinTravel = limit("space.cabin.exit", travel) - (find("space.cabin.exit")?.params?.fromFarthest ? 3.5 : 0);
 
   const corridorRule = find("egress.corridor.width");
   const per = corridorRule?.limit?.per;
@@ -42,7 +53,7 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
     exitWidth,
     exitCount,
     travel: round2(limit("egress.travel.distance", 30)),
-    cabinTravel: round2(limit("space.cabin.exit", limit("egress.travel.distance", 30))),
+    cabinTravel: round2(cabinTravel),
     roomMin: round2(limit("space.cabin.width", 1)),
     roomArea: round2(limit("space.cabin.area", 3)),
     toiletArea: 0,

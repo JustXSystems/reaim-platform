@@ -38,8 +38,12 @@ export type BuildingContext = {
   staircases?: number;
   /** Client headcount used for the tenant staircase check. */
   headcount?: number;
-  /** Confirmed WC, EWC, and wash-basin counts from the uploaded warm shell. */
-  fixtures?: { wc?: number; ewc?: number; basins?: number };
+  /** Confirmed counts of existing fixtures. EWC is a European water closet. */
+  fixtures?: { wc?: number; ewc?: number; basins?: number; accessible?: number };
+  /** Counts read from the labels of the uploaded drawing. */
+  drawn?: { wc?: number; ewc?: number; basins?: number; accessible?: number; stairs?: number };
+  /** Percentage of women in the headcount, used for sanitary fixtures. */
+  femaleShare?: number;
   exits: ExitPoint[];
   core: CoreArea[];
 };

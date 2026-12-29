@@ -3,11 +3,11 @@
     {
       "id": "in",
       "name": "India · NBC 2016",
-      "version": "2016.1",
+      "version": "2026.1",
       "jurisdiction": {
         "country": "IN"
       },
-      "effectiveFrom": "2016-01-01",
+      "effectiveFrom": "2026-12-01",
       "status": "published",
       "rules": [
         {
@@ -184,12 +184,12 @@
         {
           "topic": "egress.stair.capacity",
           "title": "Tenant staircases",
-          "summary": "Each tenant staircase serves about 150 persons. A partial-floor lease may have access to only some of the building stairs.",
+          "summary": "Planning rule of thumb: each tenant staircase serves about 150 persons, which matches a 1.5 m stair at the NBC rate of 10 mm per person. A partial-floor lease may have access to only some of the building stairs.",
           "category": "fire",
           "severity": "mandatory",
           "source": {
-            "code": "NBC 2016 Part 4",
-            "clause": "4.4.2.3"
+            "code": "ReAIM workplace planning standard",
+            "clause": "about 150 persons per staircase, based on NBC 2016 Part 4, Table 4"
           },
           "measure": "egress.stairCapacity",
           "params": {
@@ -369,12 +369,12 @@
         {
           "topic": "access.aisle.width",
           "title": "Clear passage to workstations",
-          "summary": "Secondary passages into workstation areas keep at least 1.2 m clear width.",
+          "summary": "Secondary passages into workstation areas keep at least 1.2 m clear width, stricter than the 0.75 m NBC minimum.",
           "category": "access",
           "severity": "mandatory",
           "source": {
-            "code": "NBC 2016 Part 3",
-            "clause": "12.12"
+            "code": "ReAIM workplace planning standard",
+            "clause": "secondary passages, above the 0.75 m minimum of NBC 2016 Part 3, 12.12"
           },
           "measure": "access.aisleWidth",
           "limit": {
@@ -387,12 +387,12 @@
         {
           "topic": "access.facade.clearance",
           "title": "Facade passage",
-          "summary": "A clear strip of 650 to 750 mm is kept along the facade.",
+          "summary": "Open-floor furniture keeps a clear strip of 650 to 750 mm along the facade.",
           "category": "access",
           "severity": "mandatory",
           "source": {
-            "code": "NBC 2016 Part 3",
-            "clause": "12.12"
+            "code": "ReAIM workplace planning standard",
+            "clause": "facade clearance"
           },
           "measure": "access.facadeClearance",
           "limit": {
@@ -491,7 +491,7 @@
         {
           "topic": "space.cabin.exit",
           "title": "Distance from a cabin to an exit",
-          "summary": "The route from a cabin door to an exit is limited.",
+          "summary": "The route from the farthest point in a cabin to an exit is limited.",
           "category": "space",
           "severity": "mandatory",
           "source": {
@@ -503,6 +503,9 @@
             "op": "<=",
             "value": 18.5,
             "unit": "m"
+          },
+          "params": {
+            "fromFarthest": true
           },
           "suggestion": "Move the cabin closer to an exit or add an exit nearby."
         },
@@ -559,7 +562,7 @@
         {
           "topic": "space.toilet.area",
           "title": "Minimum toilet area",
-          "summary": "Each water closet room has a minimum floor area.",
+          "summary": "Each water closet room has at least 1.1 m² and a width of 0.9 m.",
           "category": "space",
           "severity": "mandatory",
           "source": {
@@ -572,12 +575,15 @@
             "value": 1.1,
             "unit": "m²"
           },
+          "params": {
+            "width": 0.9
+          },
           "suggestion": "Ask the developer to enlarge the existing toilet room."
         },
         {
           "topic": "sanitation.wc.count",
           "title": "Water closets",
-          "summary": "One water closet is provided per 25 men and per 15 women.",
+          "summary": "One water closet is provided per 25 men and per 15 women. EWC labels count as ordinary water closets.",
           "category": "sanitation",
           "severity": "mandatory",
           "source": {
@@ -608,7 +614,7 @@
         {
           "topic": "sanitation.fixtures",
           "title": "Wash basins, urinals, and drinking water",
-          "summary": "Wash basins follow the occupant load. Urinals and drinking water stay as supporting notes.",
+          "summary": "One wash basin is provided per 25 men and per 25 women. Urinals and drinking water are listed for reference.",
           "category": "sanitation",
           "severity": "mandatory",
           "source": {
@@ -687,7 +693,7 @@
     {
       "id": "in-ka",
       "name": "Karnataka",
-      "version": "2017.1",
+      "version": "2026.1",
       "jurisdiction": {
         "country": "IN",
         "state": "KA"
@@ -725,7 +731,7 @@
         "mandya"
       ],
       "extends": "in",
-      "effectiveFrom": "2017-10-28",
+      "effectiveFrom": "2026-12-01",
       "status": "published",
       "rules": [
         {
@@ -939,7 +945,7 @@
         {
           "topic": "sanitation.wc.count",
           "title": "Water closets",
-          "summary": "Sanitary fixtures follow the occupant load for office buildings.",
+          "summary": "Sanitary fixtures follow the occupant load for office buildings: one water closet per 25 men and per 15 women.",
           "category": "sanitation",
           "severity": "mandatory",
           "source": {
@@ -972,7 +978,7 @@
     {
       "id": "in-ka-bengaluru",
       "name": "Bengaluru",
-      "version": "2003.1",
+      "version": "2026.1",
       "jurisdiction": {
         "country": "IN",
         "state": "KA",
@@ -985,7 +991,7 @@
         "bbmp"
       ],
       "extends": "in-ka",
-      "effectiveFrom": "2003-01-01",
+      "effectiveFrom": "2026-12-01",
       "status": "published",
       "rules": [
         {

@@ -1,71 +1,77 @@
-import { isRoom } from "@/studio/catalog";
-import { inside, rect, solidBox } from "@/studio/geometry";
-import type { Highlight } from "../types";
+import { furnitureSpec, isRoom } from "@/studio/catalog";
+import { ACCESSIBLE_NAME, countFixtures, hasFixtures } from "@/studio/fixtures";
+import { doorAt, inside, rect, solidBox } from "@/studio/geometry";
+import type { LayoutDoc } from "@/studio/types";
+import type { BuildingContext, Highlight } from "../types";
 import { cellAt, centre, INF, label, metres, polyline, trace, type Facts, type Room } from "../facts";
 import { doorTargets, routeWidths } from "./egress";
 import { param, round2, type Measure } from "./types";
 
-/** Water closets needed for an office population split evenly between men and women. */
-export function waterClosets(occupants: number, perMale = 25, perFemale = 15) {
-  const half = Math.ceil(occupants / 2);
-  return Math.ceil(half / perMale) + Math.ceil(half / perFemale);
+/** Splits a headcount between women and men. With an even split both halves round up. */
+export function genderSplit(people: number, femaleShare = 50) {
+  if (femaleShare === 50) return { men: Math.ceil(people / 2), women: Math.ceil(people / 2) };
+  const women = Math.round((people * femaleShare) / 100);
+  return { men: people - women, women };
+}
+
+/** Water closets needed for an office population, by default split evenly between men and women. */
+export function waterClosets(occupants: number, perMale = 25, perFemale = 15, femaleShare = 50) {
+  const { men, women } = genderSplit(occupants, femaleShare);
+  return Math.ceil(men / perMale) + Math.ceil(women / perFemale);
+}
+
+/** NBC 2016 Part 9 Table 1 urinals for a number of men. */
+export function urinalsFor(men: number) {
+  if (men <= 6) return 0;
+  if (men <= 20) return 1;
+  if (men <= 45) return 2;
+  if (men <= 70) return 3;
+  if (men <= 100) return 4;
+  return 4 + Math.ceil((Math.min(men, 200) - 100) * 0.03 + Math.max(0, men - 200) * 0.025 - 1e-9);
 }
 
 export function isAccessibleToilet(room: { k: string; name?: string }) {
-  return room.k === "wc" && /accessible|disabled|differently|\bewc\b/i.test(room.name ?? "");
+  return room.k === "wc" && ACCESSIBLE_NAME.test(room.name ?? "");
 }
 
-const EWC_NAME = /\b(ewc|accessible(?:\s+wc)?|pwd|disabled)\b/i;
-const WC_NAME = /\b(wc|w\.c\.|water closet)\b/i;
-const BASIN_NAME = /\b(basins?|whb|wash basins?)\b/i;
-const WASHROOM_NAME = /\b(washroom|toilet|restroom|wc)\b/i;
-
-function labelledCount(text: string, kind: RegExp) {
-  if (!kind.test(text)) return 0;
-  const numbered = text.match(new RegExp(`(\\d+)\\s*${kind.source}|${kind.source}\\s*[x×:]?\\s*(\\d+)`, "i"));
-  if (numbered) return Number(numbered[1] || numbered[2]);
-  return 1;
-}
+const WASHROOM_NAME = /\b(washroom|toilet|restroom)/i;
 
 function sanitationPeople(facts: Facts) {
   return facts.context.headcount && facts.context.headcount > 0 ? facts.context.headcount : facts.occupants;
 }
 
 /** Reads WC, EWC, and basin counts from confirmed values, drawing labels, and room names. */
-export function fixtureCounts(facts: Facts) {
-  const confirmed = facts.context.fixtures ?? {};
-  let wc = 0;
-  let ewc = 0;
-  let basins = 0;
-  let labelled = false;
-  let washrooms = 0;
-  for (const entity of facts.doc.ents) {
+export function fixtureCounts(doc: LayoutDoc, context: BuildingContext) {
+  const confirmed = context.fixtures ?? {};
+  const drawn = context.drawn ?? {};
+  const named = doc.ents.filter((entity) => {
     const name = entity.name ?? "";
-    if (!name) {
-      if (entity.k === "wc") washrooms += 1;
-      continue;
-    }
-    if (entity.k === "wc" || WASHROOM_NAME.test(name) || EWC_NAME.test(name)) washrooms += 1;
-    if (EWC_NAME.test(name)) {
-      ewc += labelledCount(name, EWC_NAME);
-      labelled = true;
-    } else if (WC_NAME.test(name)) {
-      wc += labelledCount(name, WC_NAME);
-      labelled = true;
-    }
-    if (BASIN_NAME.test(name)) {
-      basins += labelledCount(name, BASIN_NAME);
-      labelled = true;
-    }
-  }
-  const value = {
-    wc: confirmed.wc ?? wc,
-    ewc: confirmed.ewc ?? ewc,
-    basins: confirmed.basins ?? basins,
+    return entity.k === "wc" || (isRoom(entity) && (entity.k === "other" || entity.k === "it") && (WASHROOM_NAME.test(name) || hasFixtures(name)));
+  });
+  const rooms = countFixtures(named.map((entity) => entity.name ?? ""));
+  rooms.accessible += named.filter((entity) => isAccessibleToilet(entity) && !countFixtures([entity.name ?? ""]).accessible).length;
+  const drawnClosets = (drawn.wc ?? 0) + (drawn.ewc ?? 0) > rooms.wc + rooms.ewc;
+  const read = {
+    wc: drawnClosets ? (drawn.wc ?? 0) : rooms.wc,
+    ewc: drawnClosets ? (drawn.ewc ?? 0) : rooms.ewc,
+    basins: Math.max(rooms.basins, drawn.basins ?? 0),
+    accessible: Math.max(rooms.accessible, drawn.accessible ?? 0),
   };
-  const confirmedAll = confirmed.wc !== undefined && confirmed.ewc !== undefined && confirmed.basins !== undefined;
-  const known = confirmedAll || labelled || washrooms === 0;
-  return { ...value, closets: value.wc + value.ewc, known, washrooms, confirmed: Boolean(confirmed.wc !== undefined || confirmed.ewc !== undefined || confirmed.basins !== undefined) };
+  const wc = confirmed.wc ?? read.wc;
+  const ewc = confirmed.ewc ?? read.ewc;
+  const accessible = confirmed.accessible ?? read.accessible;
+  return {
+    wc,
+    ewc,
+    closets: wc + ewc + accessible,
+    basins: confirmed.basins ?? read.basins,
+    accessible,
+    closetsKnown: confirmed.wc !== undefined || confirmed.ewc !== undefined || read.wc + read.ewc + read.accessible > 0,
+    basinsKnown: confirmed.basins !== undefined || read.basins > 0,
+    accessibleConfirmed: confirmed.accessible !== undefined,
+    washrooms: named.length,
+    confirmed: confirmed.wc !== undefined || confirmed.ewc !== undefined,
+  };
 }
 
 function sanitaryMessage(kind: string, found: number, required: number, people: number) {
@@ -164,10 +170,15 @@ const turning: Measure = (facts, _rule, required) => {
   };
 };
 
-/** The widest clear approach to each workstation. */
 const facadeClearance: Measure = (facts, _rule, required) => {
   const enclosed = facts.rooms.filter((room) => room.wall !== "open").map(rect);
-  const items = facts.doc.ents.filter((entity) => !isRoom(entity) && !enclosed.some((room) => inside(solidBox(entity), room, 0.05)));
+  const items = facts.doc.ents.filter((entity) => {
+    if (isRoom(entity) || furnitureSpec(entity)?.part) return false;
+    const box = solidBox(entity);
+    const x = box.x + box.w / 2;
+    const y = box.y + box.d / 2;
+    return !enclosed.some((room) => inside(box, room, 0.05) || (x > room.x && x < room.x + room.w && y > room.y && y < room.y + room.d));
+  });
   if (!items.length) return none("This layout has no open-floor furniture along the facade.");
   const gapOf = (entity: (typeof items)[number]) => {
     const box = rect(entity);
@@ -183,6 +194,7 @@ const facadeClearance: Measure = (facts, _rule, required) => {
   };
 };
 
+/** The widest clear approach to each workstation. */
 const aisleWidth: Measure = (facts, _rule, required) => {
   const { grid, toExit } = facts;
   const desks = facts.doc.ents.filter((entity) => entity.k === "desk" || entity.k === "bench");
@@ -212,66 +224,96 @@ function fits(room: Room, w: number, d: number) {
 const toiletSize: Measure = (facts, rule) => {
   const w = param(rule, "width", 2.2);
   const d = param(rule, "depth", 2.3);
+  const counts = fixtureCounts(facts.doc, facts.context);
   const toilets = facts.rooms.filter((room) => room.k === "wc");
   const named = toilets.filter(isAccessibleToilet);
-  const candidates = named.length ? named : toilets;
-  const good = candidates.find((room) => fits(room, w, d));
-  const shown = good ?? candidates[0];
+  const ask = `Ask the developer for one accessible toilet of at least ${w} × ${d} m, then enter the confirmed count.`;
+  if (counts.accessibleConfirmed) {
+    return {
+      value: counts.accessible,
+      entityIds: named.map((room) => room.id),
+      geometry: marks(named),
+      message: counts.accessible ? `${counts.accessible} accessible ${counts.accessible === 1 ? "toilet" : "toilets"} confirmed.` : `No accessible toilet of at least ${w} × ${d} m is confirmed for this floor.`,
+    };
+  }
+  if (named.length) {
+    const good = named.find((room) => fits(room, w, d));
+    const shown = good ?? named[0];
+    return {
+      value: good ? 1 : 0,
+      entityIds: [shown.id],
+      geometry: marks([shown]),
+      message: good ? `${label(shown)} is ${good.w.toFixed(2)} × ${good.d.toFixed(2)} m, meeting ${w} × ${d} m.` : `${label(shown)} is smaller than ${w} × ${d} m.`,
+    };
+  }
+  if (counts.accessible) return { value: counts.accessible, message: `The drawing labels an accessible toilet. Check that it is at least ${w} × ${d} m.` };
+  const roomy = toilets.filter((room) => fits(room, w, d));
+  if (toilets.length && !roomy.length) {
+    return { value: 0, entityIds: toilets.map((room) => room.id), geometry: marks(toilets), message: `Every washroom on this floor is smaller than ${w} × ${d} m.` };
+  }
   return {
-    value: good ? 1 : 0,
-    entityIds: shown ? [shown.id] : [],
-    geometry: shown ? marks([shown]) : [],
-    message: good
-      ? `${label(good)} is ${good.w.toFixed(2)} × ${good.d.toFixed(2)} m, meeting ${w} × ${d} m.`
-      : shown
-        ? `${label(shown)} is smaller than ${w} × ${d} m.`
-        : `No accessible toilet of at least ${w} × ${d} m is on this floor.`,
+    status: "needs_input",
+    missingInputs: ["fixtures"],
+    entityIds: roomy.map((room) => room.id),
+    geometry: marks(roomy),
+    message: `No accessible toilet is labelled. ${ask}`,
   };
 };
 
 const closets: Measure = (facts, rule) => {
   const people = sanitationPeople(facts);
-  const required = waterClosets(people, param(rule, "perMale", 25), param(rule, "perFemale", 15));
-  const counts = fixtureCounts(facts);
+  const perMale = param(rule, "perMale", 25);
+  const perFemale = param(rule, "perFemale", 15);
+  const share = facts.context.femaleShare ?? 50;
+  const { men, women } = genderSplit(people, share);
+  const required = waterClosets(people, perMale, perFemale, share);
+  const split = `${Math.ceil(men / perMale)} for ${men} men and ${Math.ceil(women / perFemale)} for ${women} women.`;
+  const counts = fixtureCounts(facts.doc, facts.context);
   const toilets = facts.rooms.filter((room) => room.k === "wc");
-  if (!counts.known) {
+  if (!counts.closetsKnown) {
     return {
       status: "needs_input",
+      required,
       missingInputs: ["fixtures"],
       entityIds: toilets.map((room) => room.id),
       geometry: marks(toilets),
-      message: "Enter the confirmed WC and EWC counts from the uploaded washrooms.",
+      message: `NBC needs ${required} water closets for ${people} people: ${split} Upload a labelled drawing or enter the confirmed WC and EWC counts.`,
     };
   }
+  const parts = [`${counts.wc} WC`, `${counts.ewc} EWC`];
+  if (counts.accessible) parts.push(`${counts.accessible} accessible`);
+  const counted = `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
   return {
     value: counts.closets,
     required,
     entityIds: toilets.map((room) => room.id),
     geometry: marks(toilets),
-    message: `${sanitaryMessage("Water closets", counts.closets, required, people)} Counted ${counts.wc} WC and ${counts.ewc} EWC.`,
+    message: `${sanitaryMessage("Water closets", counts.closets, required, people)} Needed: ${split} Counted ${counted}${counts.confirmed ? "" : " from the drawing"}.`,
   };
 };
 
 const fixtures: Measure = (facts, rule) => {
   const people = sanitationPeople(facts);
-  const basin = Math.ceil(people / param(rule, "perBasin", 25));
-  const water = Math.ceil(people / param(rule, "perWater", 100));
-  const male = Math.ceil(people / 2);
-  const urinals = male <= 6 ? 0 : male <= 20 ? 1 : male <= 45 ? 2 : male <= 70 ? 3 : male <= 100 ? 4 : 4 + Math.ceil((male - 100) / 50);
-  const counts = fixtureCounts(facts);
-  if (!counts.known && counts.basins === 0 && facts.context.fixtures?.basins === undefined) {
+  const { men, women } = genderSplit(people, facts.context.femaleShare ?? 50);
+  const perBasin = param(rule, "perBasin", 25);
+  const basin = Math.ceil(men / perBasin) + Math.ceil(women / perBasin);
+  const water = Math.max(1, Math.ceil(people / param(rule, "perWater", 100)));
+  const urinals = urinalsFor(men);
+  const counts = fixtureCounts(facts.doc, facts.context);
+  const extra = `${urinals} ${urinals === 1 ? "urinal" : "urinals"} and ${water} drinking water ${water === 1 ? "point" : "points"}`;
+  if (!counts.basinsKnown) {
     return {
       status: "needs_input",
+      required: basin,
       missingInputs: ["fixtures"],
-      message: `Enter the confirmed wash-basin count. NBC needs about ${basin} wash basins, ${urinals} urinals, and ${water} drinking water ${water === 1 ? "point" : "points"} for ${people} people.`,
+      message: `Enter the confirmed wash-basin count. NBC needs ${basin} wash basins (${Math.ceil(men / perBasin)} for men, ${Math.ceil(women / perBasin)} for women), ${extra} for ${people} people.`,
     };
   }
   const found = counts.basins;
   return {
     value: found,
     required: basin,
-    status: found < basin ? "fail" : "pass",
-    message: `${sanitaryMessage("Wash basins", found, basin, people)} Also provide about ${urinals} urinals and ${water} drinking water ${water === 1 ? "point" : "points"}.`,
+    message: `${sanitaryMessage("Wash basins", found, basin, people)} Also provide ${extra}, and one cleaner's sink per floor.`,
   };
 };
 
@@ -279,7 +321,16 @@ const cabins = (facts: Facts) => facts.rooms.filter((room) => room.k === "cabin"
 
 const cabinArea: Measure = (facts, _rule, required) => minimum(cabins(facts), area, required, "This layout has no cabins.");
 const cabinWidth: Measure = (facts, _rule, required) => minimum(cabins(facts), shortSide, required, "This layout has no cabins.");
-const toiletRoomArea: Measure = (facts, _rule, required) => minimum(facts.rooms.filter((room) => room.k === "wc"), area, required, "This layout has no washroom.");
+const toiletRoomArea: Measure = (facts, rule, required) => {
+  const toilets = facts.rooms.filter((room) => room.k === "wc");
+  const result = minimum(toilets, area, required, "This layout has no washroom.");
+  if ("status" in result) return result;
+  const width = param(rule, "width", 0);
+  const narrow = toilets.filter((room) => shortSide(room) < width - 0.01);
+  if (!narrow.length) return result;
+  const low = toilets.filter((room) => result.entityIds.includes(room.id) || narrow.includes(room));
+  return { ...result, status: rule.severity === "mandatory" ? "fail" : "warning", entityIds: low.map((room) => room.id), geometry: marks(low), message: `${names(narrow)} is narrower than ${width} m.` };
+};
 const pantryArea: Measure = (facts, rule, required) => {
   const pantries = facts.rooms.filter((room) => room.k === "pantry");
   const result = minimum(pantries, area, required, "This layout has no pantry.");
@@ -290,13 +341,21 @@ const pantryArea: Measure = (facts, rule, required) => {
   return { ...result, status: rule.severity === "mandatory" ? "fail" : "warning", entityIds: narrow.map((room) => room.id), geometry: marks(narrow), message: `${names(narrow)} is narrower than ${width} m.` };
 };
 
-const cabinExit: Measure = (facts, _rule, required) => {
+/** Straight walk from the farthest corner inside a room to its door. */
+export function innerReach(room: Room) {
+  const box = rect(room);
+  const door = doorAt(room);
+  return Math.hypot(Math.max(door.x - box.x, box.x + box.w - door.x), Math.max(door.y - box.y, box.y + box.d - door.y));
+}
+
+const cabinExit: Measure = (facts, rule, required) => {
   const { grid, toExit } = facts;
   const doors = facts.doors.filter((door) => door.room.k === "cabin");
   if (!doors.length) return none("This layout has no cabins.");
   const routes = doors.map((door) => {
     const cell = cellAt(grid, door.x + door.nx * 0.4, door.y + door.ny * 0.4);
-    return { door, cell, length: toExit[cell] < INF ? metres(grid, toExit[cell]) : Infinity };
+    const inner = rule.params?.fromFarthest ? innerReach(door.room) + 0.4 : 0;
+    return { door, cell, length: toExit[cell] < INF ? metres(grid, toExit[cell]) + inner : Infinity };
   });
   const worst = routes.reduce((a, b) => (b.length > a.length ? b : a));
   if (!Number.isFinite(worst.length)) return { status: "fail", entityIds: [worst.door.room.id], message: `${label(worst.door.room)} has no route to an exit.` };

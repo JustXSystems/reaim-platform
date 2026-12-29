@@ -9,6 +9,8 @@ import type { BuildingContext, ComplianceReport, ConstructionType, CoreArea, Cor
 
 const CORE_KINDS: Record<CoreKind, string> = { core: "Core", stair: "Stair", lift: "Lift", shaft: "Shaft", column: "Column" };
 
+const DRAWN_LABELS = { wc: "WC", ewc: "EWC", basins: "wash basins", accessible: "accessible toilets", stairs: "staircases" } as const;
+
 function SourceLink({ source }: { source: Source }) {
   return source.url ? (
     <a href={source.url} target="_blank" rel="noreferrer">
@@ -25,6 +27,7 @@ function NumberField({
   min,
   max,
   step = 0.1,
+  placeholder = "Unknown",
   onCommit,
 }: {
   label: string;
@@ -32,6 +35,7 @@ function NumberField({
   min: number;
   max: number;
   step?: number;
+  placeholder?: string;
   onCommit: (value: number | undefined) => void;
 }) {
   return (
@@ -43,7 +47,7 @@ function NumberField({
         min={min}
         max={max}
         step={step}
-        placeholder="Unknown"
+        placeholder={placeholder}
         defaultValue={value ?? ""}
         onBlur={(event) => {
           const raw = event.target.value.trim();
@@ -273,8 +277,22 @@ export function CompliancePanel({
           <NumberField label="Confirmed WC" value={context.fixtures?.wc} min={0} max={200} step={1} onCommit={(wc) => update({ fixtures: { ...context.fixtures, wc } })} />
           <NumberField label="Confirmed EWC" value={context.fixtures?.ewc} min={0} max={200} step={1} onCommit={(ewc) => update({ fixtures: { ...context.fixtures, ewc } })} />
           <NumberField label="Confirmed wash basins" value={context.fixtures?.basins} min={0} max={200} step={1} onCommit={(basins) => update({ fixtures: { ...context.fixtures, basins } })} />
+          <NumberField label="Accessible toilets" value={context.fixtures?.accessible} min={0} max={200} step={1} onCommit={(accessible) => update({ fixtures: { ...context.fixtures, accessible } })} />
+          <NumberField label="Women, % of headcount" value={context.femaleShare} min={0} max={100} step={5} placeholder="50" onCommit={(femaleShare) => update({ femaleShare })} />
         </div>
-        <p className="studio-muted">Leave tenant staircases empty to count stair cores, stair exits, and rooms named Stair. Assumed door exits are not counted. Leave fixture counts empty to read WC, EWC, and basin labels from the uploaded plan.</p>
+        {context.drawn ? (
+          <p className="studio-muted" data-drawn>
+            Read from the drawing:{" "}
+            {(Object.keys(DRAWN_LABELS) as Array<keyof typeof DRAWN_LABELS>)
+              .filter((key) => context.drawn?.[key])
+              .map((key) => `${context.drawn![key]} ${DRAWN_LABELS[key]}`)
+              .join(", ")}
+            .
+          </p>
+        ) : null}
+        <p className="studio-muted">
+          Leave tenant staircases empty to count stair cores, stair exits, and stairs on the drawing. Assumed door exits are not counted. Leave fixture counts empty to read WC, EWC, and basin labels from the uploaded plan. EWC counts as an ordinary European water closet.
+        </p>
         <label className="compliance-check">
           <input type="checkbox" checked={context.airConditioned} onChange={(event) => update({ airConditioned: event.target.checked })} />
           Air-conditioned

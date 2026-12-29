@@ -1,4 +1,5 @@
 import { isRoom } from "./catalog";
+import { countFixtures, FIXTURE_KINDS, fixtureName, hasFixtures, totalFixtures, type FixtureCounts } from "./fixtures";
 import type { Entity, RoomKind, Underlay } from "./types";
 
 export type PlanLabel = {
@@ -17,6 +18,8 @@ type OcrBlock = { paragraphs?: OcrParagraph[] };
 const SKIP = /^(DRAWING|WIDTH|DEPTH|SCALE|ORIGINAL|CAD|SAMPLE|PAGE|NORTH|N|FIG|SHEET|TYPICAL|FLOOR|PLAN|M|OF)$/i;
 const TITLE = /\b(WIDTH|DEPTH|SCALE|DRAWING|ORIGINAL CAD|CAD SAMPLE|REAIM)\b/i;
 const SUFFIX = /^(DESKS?|FLOOR|ROOMS?|AREA|SPACE|HALL|[0-9]{1,2})$/i;
+const TITLE_WC = /\b(TOILET|WASHROOM|RESTROOM)/;
+const ACCESS_WORD = /^(ACCESSIBLE|DISABLED|HANDICAP|HANDICAPPED|DIFFERENTLY|ABLED|DIVYANG|PWD|UNISEX|WASH|HAND|WATER|EUROPEAN)$/i;
 
 function cleanText(text: string) {
   return text.replace(/[^A-Za-z0-9 .'-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -32,6 +35,11 @@ export function classifyLabel(text: string): { kind: RoomKind; name: string; wal
   if (/CABIN|OFFICE/.test(key)) return { kind: "cabin", name: title(raw), wall: "glass" };
   if (/PANTRY|KITCHEN|CAFE/.test(key)) return { kind: "pantry", name: title(raw), wall: "solid" };
   if (/LOUNGE|ATRIUM/.test(key)) return { kind: "lounge", name: title(raw), wall: "open" };
+  if (hasFixtures(text)) {
+    const counts = countFixtures([text]);
+    const named = TITLE_WC.test(key) && !counts.accessible && totalFixtures(counts) === 1 && !/\d/.test(key);
+    return { kind: "wc", name: named ? title(raw) : fixtureName(counts), wall: "solid" };
+  }
   if (/EWC|WC|WASH|TOILET|RESTROOM/.test(key)) return { kind: "wc", name: /\bEWC\b/.test(key) ? "EWC" : title(raw) === "Wc" ? "WC" : title(raw), wall: "solid" };
   if (/STAIR/.test(key)) return { kind: "other", name: title(raw), wall: "solid" };
   if (/CORE|IT\b|SERVER|LIFT/.test(key)) return { kind: "it", name: title(raw), wall: "solid" };
@@ -68,12 +76,49 @@ export function applyPlanLabels(entities: Entity[], labels: PlanLabel[], underla
       .sort((left, right) => Math.hypot(left.x - room.x, left.y - room.y) - Math.hypot(right.x - room.x, right.y - room.y));
     const hit = hits.find((item) => !used.has(`${item.label.text}@${item.label.x},${item.label.y}`));
     if (!hit?.classified) continue;
+    const fixtures = hits.filter((item) => item.classified!.kind === "wc");
+    if (hit.classified.kind === "wc" && fixtures.length > 1) {
+      for (const item of fixtures) used.add(`${item.label.text}@${item.label.x},${item.label.y}`);
+      const counts = countFixtures(fixtures.map((item) => item.label.text));
+      room.k = "wc";
+      room.wall = "solid";
+      room.name = totalFixtures(counts) ? fixtureName(counts) : hit.classified.name;
+      continue;
+    }
     used.add(`${hit.label.text}@${hit.label.x},${hit.label.y}`);
     room.k = hit.classified.kind;
     room.name = hit.classified.name;
     if (hit.classified.wall) room.wall = hit.classified.wall;
   }
   return entities;
+}
+
+/** Counts every sanitary fixture and staircase labelled inside the cropped drawing. */
+export function drawingFixtures(underlay: Underlay): Partial<FixtureCounts> & { stairs?: number } {
+  const { labels, imageWidth, imageHeight } = underlay;
+  if (!labels?.length || !imageWidth || !imageHeight) return {};
+  const placed = labels
+    .map((label) => ({ text: label.text, x: (label.x / imageWidth) * underlay.w + underlay.x, y: (label.y / imageHeight) * underlay.h + underlay.y }))
+    .filter((label) => label.x >= -0.3 && label.y >= -0.3 && label.x <= underlay.W + 0.3 && label.y <= underlay.D + 0.3);
+  const counts = countFixtures(placed.filter((label) => classifyLabel(label.text)?.kind === "wc").map((label) => label.text));
+  const out: Partial<FixtureCounts> & { stairs?: number } = {};
+  for (const kind of FIXTURE_KINDS) if (counts[kind]) out[kind] = Math.min(200, counts[kind]);
+  const stairs: typeof placed = [];
+  for (const label of placed) {
+    if (/\bstair/i.test(label.text) && !/lobby|pressur/i.test(label.text) && !stairs.some((other) => Math.hypot(other.x - label.x, other.y - label.y) < 4)) stairs.push(label);
+  }
+  if (stairs.length) out.stairs = Math.min(40, stairs.length);
+  return out;
+}
+
+/** Keeps the room and fixture labels read straight from a CAD file. */
+export function cadLabels(labels: PlanLabel[]) {
+  return labels
+    .filter((label) => {
+      const found = label.text.length <= 60 ? classifyLabel(label.text) : null;
+      return found && (found.kind !== "other" || Boolean(found.wall));
+    })
+    .slice(0, 400);
 }
 
 export function parsePlanSize(text: string) {
@@ -324,6 +369,11 @@ function canMerge(left: string, right: string) {
   const second = cleanText(right);
   if (!first || !second) return false;
   if (SUFFIX.test(second) && (classifyLabel(first) || /^[A-Z]{2,}$/i.test(first))) return true;
+  if (/^\d{1,2}( ?x| ?nos?\.?)?$/i.test(first) && hasFixtures(second)) return true;
+  if (ACCESS_WORD.test(first.split(" ").at(-1) ?? "") && /^(WC|EWC|TOILET|WASHROOM|WASH|BASINS?|CLOSETS?|RESTROOM|ABLED|UNISEX)/i.test(second)) return true;
+  if (/^(x|nos?\.?)$/i.test(second) && (hasFixtures(first) || /^\d{1,2}$/.test(first))) return true;
+  if (/\d\s*(nos?\.?)$/i.test(first) && !hasFixtures(first) && hasFixtures(second)) return true;
+  if (/\s(x|\d{1,2})$/i.test(first) && hasFixtures(first) && /^(nos?\.?|\d{1,3})$/i.test(second)) return true;
   if (classifyLabel(first) || classifyLabel(second)) return false;
   return true;
 }

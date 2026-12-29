@@ -1,5 +1,5 @@
 import { readDxf } from "./importDxf";
-import { readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
+import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
 
 export const MAX_RASTER = 3200;
@@ -138,6 +138,7 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
         suggestedWidth: drawing.widthMetres,
         page: 1,
         pages: 1,
+        labels: cadLabels(drawing.labels),
       },
       raster.canvas,
     );

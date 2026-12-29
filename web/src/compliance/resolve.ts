@@ -19,9 +19,19 @@ export function usablePacks(packs: RulePack[] | null | undefined): RulePack[] | 
   }
 }
 
+let received: RulePack[] | null = null;
+
+/** A server that still holds an older version of a bundled pack does not hide the newer bundled rules. */
+function freshest(packs: RulePack[]) {
+  const newer = (pack: RulePack) => BUNDLED_PACKS.find((own) => own.id === pack.id && own.effectiveFrom > pack.effectiveFrom);
+  return packs.some(newer) ? packs.map((pack) => newer(pack) ?? pack) : packs;
+}
+
 export function activatePacks(packs: RulePack[] | null | undefined) {
-  if (packs && packs === active) return;
-  active = usablePacks(packs) ?? BUNDLED_PACKS;
+  if (packs && (packs === active || packs === received)) return;
+  const usable = usablePacks(packs);
+  received = usable;
+  active = usable ? freshest(usable) : BUNDLED_PACKS;
 }
 
 export type Scope = {

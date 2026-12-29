@@ -20,6 +20,22 @@ Results update after every edit. Compare shows the results for options A, B, and
 | Manual review | The engine cannot measure this guideline |
 | Not applicable | The guideline does not apply to this floor |
 
+## What is checked
+
+NBC 2016 rules cover exits, travel distance, dead ends, escape capacity, corridor and door widths, cabin size, the 18.5 m route from the farthest point in a cabin, ceiling height, and compartmentation. Karnataka and Bengaluru packs tighten some of these.
+
+Three checks come from workplace planning practice and are cited that way: about 150 persons per tenant staircase (a 1.5 m stair at the NBC rate of 10 mm per person), 1.2 m secondary passages (NBC requires 0.75 m), and 650 mm along the facade. They are enforced like mandatory rules.
+
+Compare marks each option **NBC compliant** or **Does not comply with NBC** and says when checks still need building details.
+
+## Existing washrooms
+
+The studio does not design washrooms. It counts WC, EWC, wash-basin, and accessible-toilet labels across an uploaded drawing, including forms such as `4 EWC`, `WB: 3`, and named fixture blocks in DXF files.
+
+- EWC is read as a European water closet and counts as an ordinary WC. Accessible toilets are recognised from labels such as Accessible, Disabled, Handicap, or PWD.
+- NBC 2016 Part 9 Table 1 sets one WC per 25 men and per 15 women and one wash basin per 25 of each. The split is even unless you enter the share of women.
+- Each result reports a shortfall, an excess, or compliance. Unknown counts wait for input under **Building details**, and confirmed counts override the drawing.
+
 ## How the engine works
 
 - `web/src/compliance/packs.json` holds the rules as data. Each rule names a topic, a source clause, a measure, and a limit.
@@ -27,7 +43,7 @@ Results update after every edit. Compare shows the results for options A, B, and
 - `facts.ts` measures the layout once: occupants, exits, doors, and walking distances on a grid.
 - `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
 - `constraints.ts` converts every measurable rule into limits for the layout generator.
-- `web/src/studio/layout.ts` plans like a civil architect: exits, travel, dead-end corridors, escape width, accessibility, sanitation, cabin size, and pantry size are set before rooms are drawn.
+- `web/src/studio/layout.ts` plans like a civil architect: exits, travel, dead-end corridors, escape width, accessibility, cabin size, and pantry size are set before rooms are drawn.
 - `generate.ts` checks the drawn layout, tightens those limits if a guideline fails, and redraws. `repair.ts` clears blocked routes in place.
 
 ## Jurisdictions
@@ -78,7 +94,7 @@ A project's city selects its pack. Cities without their own pack use their state
 
 ## Storage and API
 
-Tables `compliance_packs` and `compliance_rules` are created and seeded when the API starts. A published pack version cannot be changed or deleted. To revise rules, add the pack again with a new `version` and `effectiveFrom`. The newest published version in effect is used.
+Tables `compliance_packs` and `compliance_rules` are created and seeded when the API starts. A published pack version cannot be changed or deleted. To revise rules, add the pack again with a new `version` and `effectiveFrom`. The newest published version in effect is used. Tests pin the content of each published version, so a change needs a new version and a later date.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -86,6 +102,6 @@ Tables `compliance_packs` and `compliance_rules` are created and seeded when the
 | `GET /compliance/rules?jurisdiction=in-ka-bengaluru` | The chain of packs for a jurisdiction id or city name |
 | `GET /compliance/rules?on=2030-01-01` | The packs in effect on a given date |
 
-The studio falls back to the bundled packs when the API is unavailable.
+The studio falls back to the bundled packs when the API is unavailable or serves an older version.
 
 These checks support early planning. A licensed architect must confirm the final design with the local authority.

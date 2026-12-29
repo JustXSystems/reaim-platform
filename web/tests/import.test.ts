@@ -190,6 +190,15 @@ describe("title block size", () => {
   test("DXF metre units still report the compact suite width", () => {
     const drawing = readDxf(readFileSync(join(root, "public/samples/dxf/dxf-compact-suite.dxf"), "utf8"));
     assert.ok(Math.abs(drawing.widthMetres - 12) < 0.2, `DXF width ${drawing.widthMetres}`);
+    assert.ok(drawing.labels.some((label) => label.text === "RECEPTION"));
+  });
+
+  test("DXF fixture blocks and text are read as labels", () => {
+    const line = ["0", "LINE", "8", "WALL", "10", "0", "20", "0", "11", "20", "21", "10"];
+    const insert = (x: number) => ["0", "INSERT", "2", "EWC_PLAN", "10", String(x), "20", "5"];
+    const dxf = ["0", "SECTION", "2", "BLOCKS", "0", "BLOCK", "2", "EWC_PLAN", "10", "0", "20", "0", "0", "CIRCLE", "10", "0", "20", "0", "40", "0.3", "0", "ENDBLK", "0", "ENDSEC",
+      "0", "SECTION", "2", "ENTITIES", ...line, ...insert(4), ...insert(6), "0", "TEXT", "10", "8", "20", "5", "40", "0.3", "1", "2 WB", "0", "ENDSEC", "0", "EOF"].join("\n");
+    assert.deepEqual(readDxf(dxf).labels.map((label) => label.text).sort(), ["2 WB", "EWC", "EWC"]);
   });
 });
 

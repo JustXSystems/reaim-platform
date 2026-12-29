@@ -38,7 +38,7 @@ import { InsightsPanel } from "./InsightsPanel";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { measurePlan } from "./measurePlan";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
-import { readPdfLabels, readPdfSize } from "./planLabels";
+import { drawingFixtures, readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { entityName, inside, rect } from "./geometry";
@@ -46,7 +46,7 @@ import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
 import { CompliancePanel } from "@/compliance/CompliancePanel";
 import { constraintsFor } from "@/compliance/constraints";
-import { defaultContext, effectiveExits, nextExitId, placeExit, withPlanningHeadcount } from "@/compliance/context";
+import { defaultContext, effectiveExits, nextExitId, placeExit, withDrawnCounts, withPlanningHeadcount } from "@/compliance/context";
 import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evaluate";
 import { complianceCsv } from "@/compliance/export";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixEachGuideline, repairCompliant } from "@/compliance/generate";
@@ -371,7 +371,7 @@ export function StudioApp({
         imageWidth: importing.width,
         imageHeight: importing.height,
       };
-      const next = { ...state, under: underlay };
+      const next = { ...state, under: underlay, building: withDrawnCounts(state.building ?? defaultContext(project?.city), drawingFixtures(underlay)) };
       if (!convert) {
         commit(next);
         setImporting(null);
@@ -419,6 +419,7 @@ export function StudioApp({
     try {
       const traced = await convertUnderlay(state.under);
       const next = clone(state);
+      next.building = withDrawnCounts(state.building ?? defaultContext(project?.city), drawingFixtures(state.under));
       next.brief = planBrief(clamp(state.under.W, ...FLOOR_LIMITS.W), clamp(state.under.D, ...FLOOR_LIMITS.D), state.brief);
       const planDoc = {
         W: state.under.W,

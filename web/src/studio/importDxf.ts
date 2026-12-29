@@ -1,3 +1,5 @@
+import { countFixtures, FIXTURE_KINDS, fixtureForBlock } from "./fixtures";
+
 type Pair = [number, string];
 type Entity = { t: string; g: Pair[] };
 type Block = { b: [number, number]; e: Entity[] };
@@ -113,9 +115,10 @@ export function readDxf(text: string) {
 
   const paths: Path[] = [];
   const labels: Array<[Point, number, string, string]> = [];
+  const symbols: Array<[Point, string]> = [];
   let count = 0;
 
-  const walk = (items: Entity[], transform: (point: Point) => Point, depth: number, layer = "0") => {
+  const walk = (items: Entity[], transform: (point: Point) => Point, depth: number, layer = "0", inFixture = false) => {
     for (let index = 0; index < items.length && count < 150000; index += 1) {
       const entity = items[index];
       const name = textOf(entity, 8) && textOf(entity, 8) !== "0" ? textOf(entity, 8) : layer;
@@ -182,6 +185,9 @@ export function readDxf(text: string) {
         const rotation = (numberOf(entity, 50) * Math.PI) / 180;
         const cosine = Math.cos(rotation);
         const sine = Math.sin(rotation);
+        const fixture = inFixture ? null : fixtureForBlock(textOf(entity, 2));
+        const firstPath = paths.length;
+        const firstLabel = labels.length;
         walk(
           inserted.e,
           ([a, b]) => {
@@ -191,7 +197,22 @@ export function readDxf(text: string) {
           },
           depth + 1,
           name,
+          inFixture || Boolean(fixture),
         );
+        if (fixture) {
+          const drawn = paths.slice(firstPath).flat();
+          labels.splice(firstLabel);
+          const middle = (axis: 0 | 1) => {
+            let low = Infinity;
+            let high = -Infinity;
+            for (const point of drawn) {
+              low = Math.min(low, point[axis]);
+              high = Math.max(high, point[axis]);
+            }
+            return (low + high) / 2;
+          };
+          symbols.push([drawn.length ? [middle(0), middle(1)] : transform([x, y]), fixture]);
+        }
       }
     }
   };
@@ -245,5 +266,29 @@ export function readDxf(text: string) {
     context.fillText(label, x, y + (kind === "MTEXT" ? pixels : 0));
   }
 
-  return { canvas, widthMetres: width * unitScale };
+  const at = (point: Point, text: string) => {
+    const [x, y] = project(point);
+    return { text, x: Math.round(x), y: Math.round(y) };
+  };
+  // Blocks and written counts often describe the same fixtures, so only the fuller source of each is kept.
+  const byText = countFixtures(labels.map(([, , label]) => label));
+  const byBlock = countFixtures(symbols.map(([, label]) => label));
+  const closets = (counts: typeof byText) => counts.wc + counts.ewc;
+  const useBlocks = (kind: (typeof FIXTURE_KINDS)[number]) => (kind === "wc" || kind === "ewc" ? closets(byBlock) > closets(byText) : byBlock[kind] > byText[kind]);
+  const kindOf = (label: string) => {
+    const counts = countFixtures([label]);
+    return FIXTURE_KINDS.find((kind) => counts[kind] > 0);
+  };
+  const read = [
+    ...labels
+      .filter(([, , label]) => label.trim())
+      .filter(([, , label]) => {
+        const kind = kindOf(label);
+        return !kind || !useBlocks(kind);
+      })
+      .map(([point, size, label]) => at([point[0] + Math.min(label.length, 20) * size * 0.3, point[1] + size / 2], label.trim())),
+    ...symbols.filter(([, label]) => useBlocks(kindOf(label)!)).map(([point, label]) => at(point, label)),
+  ];
+
+  return { canvas, widthMetres: width * unitScale, labels: read };
 }

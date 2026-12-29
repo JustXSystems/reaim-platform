@@ -92,17 +92,31 @@ export function sanitizeContext(value: unknown, city?: string): BuildingContext 
   if (staircases !== undefined) context.staircases = Math.round(staircases);
   const headcount = optional(input.headcount, 0, 800);
   if (headcount !== undefined) context.headcount = Math.round(headcount);
-  if (input.fixtures && typeof input.fixtures === "object") {
-    const fixtures: NonNullable<BuildingContext["fixtures"]> = {};
-    const wc = optional(input.fixtures.wc, 0, 200);
-    const ewc = optional(input.fixtures.ewc, 0, 200);
-    const basins = optional(input.fixtures.basins, 0, 200);
-    if (wc !== undefined) fixtures.wc = Math.round(wc);
-    if (ewc !== undefined) fixtures.ewc = Math.round(ewc);
-    if (basins !== undefined) fixtures.basins = Math.round(basins);
-    if (Object.keys(fixtures).length) context.fixtures = fixtures;
-  }
+  const femaleShare = optional(input.femaleShare, 0, 100);
+  if (femaleShare !== undefined) context.femaleShare = Math.round(femaleShare);
+  const fixtures = counts(input.fixtures, ["wc", "ewc", "basins", "accessible"]);
+  if (fixtures) context.fixtures = fixtures;
+  const drawn = counts(input.drawn, ["wc", "ewc", "basins", "accessible", "stairs"]);
+  if (drawn) context.drawn = drawn;
   return context;
+}
+
+function counts<K extends string>(value: Partial<Record<K, number>> | undefined, keys: K[]) {
+  if (!value || typeof value !== "object") return undefined;
+  const out: Partial<Record<K, number>> = {};
+  for (const key of keys) {
+    const count = optional(value[key], 0, 200);
+    if (count !== undefined) out[key] = Math.round(count);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Replaces the counts read from an earlier drawing. */
+export function withDrawnCounts(context: BuildingContext, drawn: NonNullable<BuildingContext["drawn"]>): BuildingContext {
+  const next = { ...context };
+  delete next.drawn;
+  if (Object.keys(drawn).length) next.drawn = drawn;
+  return next;
 }
 
 export function withPlanningHeadcount(context: BuildingContext, headcount: number): BuildingContext {
@@ -116,7 +130,7 @@ export function tenantStairCount(context: BuildingContext, doc: LayoutDoc): numb
   const cores = context.core.filter((area) => area.kind === "stair").length;
   const exits = context.exits.filter((exit) => exit.kind === "stair" && !exit.assumed).length;
   const rooms = doc.ents.filter((entity) => isRoom(entity) && STAIR_NAME.test(entity.name || "")).length;
-  const counted = Math.max(cores, exits, rooms);
+  const counted = Math.max(cores, exits, rooms, context.drawn?.stairs ?? 0);
   return counted > 0 ? counted : undefined;
 }
 
