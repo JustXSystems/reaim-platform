@@ -372,10 +372,10 @@ function moveCabinsCloser(doc: LayoutDoc, ids: string[], context: BuildingContex
       for (const dp of [0.3, 0.5, 0.7]) {
         Object.assign(cabin, { door: side, dp });
         const length = reach(cabin);
-        if (length < best.length - 0.5 && doorClear(doc, cabin, limits.corridor, guard.core)) best = { door: side, dp, length };
+        if (length < best.length - 0.05 && doorClear(doc, cabin, limits.corridor, guard.core)) best = { door: side, dp, length };
       }
     }
-    if (best.length <= required - 1 && (best.door !== start.door || best.dp !== start.dp)) {
+    if (best.length <= required && (best.door !== start.door || best.dp !== start.dp)) {
       Object.assign(cabin, { door: best.door, dp: best.dp });
       clearDoor(doc, cabin, limits.corridor);
       moved += 1;
@@ -384,7 +384,7 @@ function moveCabinsCloser(doc: LayoutDoc, ids: string[], context: BuildingContex
     Object.assign(cabin, start);
     const size = cabin.w * cabin.d;
     const target = enclosed(doc)
-      .filter((other) => ["meeting", "focus", "storeroom", "it", "other", "board"].includes(other.k) && !done.has(other.id) && editable(other, guard) && other.w * other.d >= Math.max(limits.roomArea, size * 0.6) && other.w * other.d <= size * 1.6 && reach(other) <= required - 1)
+      .filter((other) => ["meeting", "focus", "storeroom", "it", "other", "board"].includes(other.k) && !done.has(other.id) && editable(other, guard) && other.w * other.d >= Math.max(limits.roomArea, size * 0.55) && other.w * other.d <= size * 1.8 && reach(other) <= required && reach(other) + 0.2 < reach(cabin))
       .sort((p, q) => Math.abs(p.w * p.d - size) - Math.abs(q.w * q.d - size))[0];
     if (!target) continue;
     swapUse(doc, cabin, target, limits.corridor);

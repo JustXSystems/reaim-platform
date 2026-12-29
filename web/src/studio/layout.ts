@@ -582,9 +582,9 @@ function amenityRooms(W: number): BandRoom[] {
   const reception = round2(Math.min(amenityCap(W), program.receptionWidth * plan.arrivalBias));
   const lounge = round2(Math.min(amenityCap(W), program.loungeWidth * plan.arrivalBias));
   const rooms: BandRoom[] = [bandRoom("reception", "Reception", reception)];
-  if (W >= alloc("amenities", "lounge_from_width")) rooms.push(bandRoom("lounge", "Lounge", lounge));
   rooms.push(bandRoom("pantry", "Pantry", Math.max(program.pantryWidth, limits?.pantryWidth ?? 0)));
-  if (plan.arrivalBias >= 1.12 && rooms.length === 3) return orderByAdjacency([rooms[1], rooms[0], rooms[2]]);
+  if (W >= alloc("amenities", "lounge_from_width")) rooms.push(bandRoom("lounge", "Lounge", lounge));
+  if (plan.arrivalBias >= 1.12 && rooms.length === 3) return orderByAdjacency([rooms[2], rooms[0], rooms[1]]);
   return orderByAdjacency(rooms);
 }
 
@@ -874,7 +874,7 @@ function layoutFacing(brief: Brief, option: OptionId, floor: Floor, notes: strin
 
   const meetings = meetingBand();
   const amenities = amenityRooms(W);
-  const arrival = [...amenities.filter((room) => room.k === "reception"), ...meetings, ...amenities.filter((room) => room.k !== "reception")];
+  const arrival = [...amenities.filter((room) => room.k === "reception" || room.k === "pantry"), ...meetings, ...amenities.filter((room) => room.k !== "reception" && room.k !== "pantry")];
   const placedSouth = placeBand(entities, arrival, 0, D - south / 2, W, south, true, "n", option, W, D);
   const drawn = new Set(entities.filter(isRoom).map((room) => room.name));
   const overflow = meetings.filter((room) => !drawn.has(room.name));
@@ -1020,6 +1020,7 @@ function layoutDeep(brief: Brief, option: OptionId, floor: Floor, notes: string[
     entities,
     [
       { k: "reception", name: "Reception", min: roomWidth("reception").min, target: Math.max(roomWidth("reception").min + 0.2, floor.W * 0.55), wall: "open" },
+      ...(entities.some((entity) => entity.k === "pantry") ? [] : [{ k: "pantry" as const, name: "Pantry", min: Math.max(roomWidth("pantry").min, limits?.pantryWidth ?? 0), target: Math.max(program.pantryWidth, limits?.pantryWidth ?? 0), wall: "solid" as const }]),
       { k: "lounge", name: "Lounge", min: round2(roomWidth("lounge").min - 0.2), target: Math.max(roomWidth("lounge").min, floor.W * 0.4), wall: "open" },
     ],
     0,
@@ -1241,6 +1242,72 @@ function coverCabins(entities: Entity[], floor: Floor) {
   }
 }
 
+/** Moves a far cabin into a nearer enclosed room so the NBC cabin-to-exit route holds. */
+function pullCabins(entities: Entity[], exits: Array<{ x: number; y: number }>, travel = 18.5) {
+  if (!exits.length) return;
+  const walk = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const reach = (room: Entity) => {
+    const door = doorAt(room);
+    const box = rect(room);
+    const inner = Math.hypot(Math.max(door.x - box.x, box.x + box.w - door.x), Math.max(door.y - box.y, box.y + box.d - door.y));
+    return Math.min(...exits.map((exit) => walk(exit, door))) + inner + 0.4;
+  };
+  const aimDoor = (room: Entity) => {
+    const start = { door: room.door, dp: room.dp };
+    let best = { ...start, length: reach(room) };
+    for (const door of ["n", "s", "e", "w"] as const) {
+      for (const dp of [0.3, 0.5, 0.7]) {
+        room.door = door;
+        room.dp = dp;
+        const length = reach(room);
+        if (length + 0.05 < best.length) best = { door, dp, length };
+      }
+    }
+    room.door = best.door;
+    room.dp = best.dp;
+  };
+  const preferred = new Set(["meeting", "focus", "storeroom", "it", "board"]);
+  const fallback = new Set(["pantry"]);
+  const hold = Math.max(14.2, travel - 2.2);
+  const pick = (cabin: Entity, kinds: Set<string>) => {
+    const size = (cabin.w ?? 0) * (cabin.d ?? 0);
+    return entities
+      .filter((room) => isRoom(room) && kinds.has(room.k) && room.wall !== "open" && (room.w ?? 0) * (room.d ?? 0) >= Math.max(3, size * 0.55) && reach(room) + 0.4 < reach(cabin))
+      .sort((a, b) => reach(a) - reach(b) || Math.abs((a.w ?? 0) * (a.d ?? 0) - size) - Math.abs((b.w ?? 0) * (b.d ?? 0) - size))[0];
+  };
+  for (const cabin of entities.filter((entity) => entity.k === "cabin" && entity.wall !== "open")) {
+    aimDoor(cabin);
+    if (reach(cabin) <= hold) continue;
+    const target = pick(cabin, preferred) ?? (reach(cabin) > travel ? pick(cabin, fallback) : undefined);
+    if (!target) continue;
+    const cabinItems = entities.filter((entity) => !isRoom(entity) && inside(rect(entity), rect(cabin), 0.2));
+    const targetItems = entities.filter((entity) => !isRoom(entity) && inside(rect(entity), rect(target), 0.2));
+    for (const item of cabinItems) {
+      item.x = round2(item.x + target.x - cabin.x);
+      item.y = round2(item.y + target.y - cabin.y);
+    }
+    for (const item of targetItems) {
+      item.x = round2(item.x + cabin.x - target.x);
+      item.y = round2(item.y + cabin.y - target.y);
+    }
+    const kept = { k: cabin.k, name: cabin.name, wall: cabin.wall };
+    cabin.k = target.k;
+    cabin.name = target.name;
+    cabin.wall = target.wall;
+    target.k = kept.k;
+    target.name = kept.name;
+    target.wall = kept.wall;
+    aimDoor(target);
+  }
+}
+
+/** Pulls cabins toward the exits after service rooms have been placed. */
+export function pullFarCabins(doc: LayoutDoc, exits: Array<{ x: number; y: number }>, travel = 18.5): LayoutDoc {
+  const next: LayoutDoc = { ...doc, ents: doc.ents.map((entity) => ({ ...entity })), notes: [...doc.notes] };
+  pullCabins(next.ents, exits.length ? exits : next.exits ?? [], travel);
+  return next;
+}
+
 function markBox(blocked: Uint8Array, nx: number, ny: number, cell: number, box: { x: number; y: number; w: number; d: number }, pad: number) {
   const x0 = Math.max(0, Math.floor((box.x - pad) / cell));
   const y0 = Math.max(0, Math.floor((box.y - pad) / cell));
@@ -1411,6 +1478,7 @@ function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc
         : "Balanced concept: assigned desks, mixed meetings, and focus rooms around the brief.",
   );
   if (reserving()) coverCabins(entities, floor);
+  if (reserving()) pullCabins(entities, limits!.exits.length ? limits!.exits : assumed, limits!.cabinTravel + 4.2);
   packLeftovers(entities, brief, option, floor, notes);
   reconcileNotes(notes, entities);
   return {

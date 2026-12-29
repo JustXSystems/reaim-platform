@@ -539,6 +539,29 @@ describe("interior rules", () => {
     assert.equal(compliantLayout(deriveBrief(30, 18), "B", 1, context({ sharedToilets: true })).ents.some((entity) => entity.k === "menwc"), false);
   });
 
+  test("service rooms leave the commercial workplace program in place", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const rooms = doc.ents.filter((entity) => entity.w);
+    assert.ok(rooms.some((room) => room.k === "reception"));
+    assert.ok(rooms.some((room) => room.k === "pantry"));
+    assert.ok(rooms.some((room) => room.k === "meeting" || room.k === "board"));
+    assert.ok(rooms.filter((room) => room.k === "cabin").length >= 2);
+    assert.ok(rooms.some((room) => room.k === "lobby"));
+    assert.ok(rooms.some((room) => room.k === "staircase"));
+    assert.ok(rooms.some((room) => room.k === "menwc"));
+    const square = compliantLayout(deriveBrief(22, 20), "B", 1, context());
+    assert.ok(square.ents.some((entity) => entity.k === "reception"));
+    assert.ok(square.ents.some((entity) => entity.k === "staircase"));
+    assert.ok(square.ents.some((entity) => entity.k === "lobby"));
+    assert.ok(square.ents.filter((entity) => entity.k === "cabin").length >= 2);
+    assert.ok(doc.ents.filter((entity) => entity.k === "desk" || entity.k === "bench").length >= 18);
+    for (let i = 0; i < rooms.length; i += 1) {
+      for (let j = i + 1; j < rooms.length; j += 1) {
+        assert.equal(hit(rect(rooms[i]), rect(rooms[j]), 0.05), false, `${rooms[i].name} overlaps ${rooms[j].name}`);
+      }
+    }
+  });
+
   test("labelled WC, EWC, and basin fixtures are counted against NBC", () => {
     const labelled = floor(24, 12, [
       room("e1", "wc", 4, 2.4, 2.4, { name: "2 WC" }),

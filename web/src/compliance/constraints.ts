@@ -37,7 +37,7 @@ export function constraintsFor(W: number, D: number, seats: number, context: Bui
   const exitWidth = round2(Math.max(DEFAULT_EXIT_WIDTH, limit("egress.exit.width", 1), counted));
   const travel = limit("egress.travel.distance", 30);
   // The limit runs from the farthest corner, so generators keep the door nearer than that.
-  const cabinTravel = limit("space.cabin.exit", travel) - (find("space.cabin.exit")?.params?.fromFarthest ? 3.5 : 0);
+  const cabinTravel = limit("space.cabin.exit", travel) - (find("space.cabin.exit")?.params?.fromFarthest ? 4.2 : 0);
 
   const corridorRule = find("egress.corridor.width");
   const per = corridorRule?.limit?.per;

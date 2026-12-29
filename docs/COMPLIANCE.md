@@ -41,7 +41,7 @@ Compare marks each option **NBC compliant** or **Does not comply with NBC** and 
 
 ## Washrooms and service rooms
 
-When toilets are not shared with the building core, generated layouts reserve a service bay and place men's and women's washrooms, an accessible toilet, a stairwell, a lift lobby, an emergency exit, and support rooms such as housekeeping. Fixture counts follow NBC 2016 Part 9 Table 1. Uploaded plans keep their drawn washrooms; empty washrooms are furnished with cubicles, WCs, urinals, and basins.
+When toilets are not shared with the building core, generated layouts reserve a compact service core and place men's and women's washrooms, an accessible toilet, a stairwell, a lift lobby, an emergency exit, and support rooms such as housekeeping. Rooms sit with their long side along the wall, and a second row keeps a 1.5 m walk so every door opens onto a clear route. The reserve is applied once so reception, pantry, meetings, cabins, and the work floor stay in the plan. Fixture counts follow NBC 2016 Part 9 Table 1. Uploaded plans keep their drawn washrooms; empty washrooms are furnished with cubicles, WCs, urinals, and basins.
 
 The studio still counts WC, EWC, wash-basin, and accessible-toilet labels across an uploaded drawing, including forms such as `4 EWC`, `WB: 3`, and named fixture blocks in DXF files.
 

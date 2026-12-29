@@ -1,7 +1,7 @@
 import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
 import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
-import { hasPlanGeometry, layoutFromBrief, layoutFromPlan } from "@/studio/layout";
+import { hasPlanGeometry, layoutFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { constraintsFor } from "./constraints";
@@ -97,9 +97,12 @@ function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, 
   const draw = (bound: LayoutLimits) => {
     const next = reserved(bound, context, plate, keepDoors);
     const drawn = build(next);
-    return fitServiceRooms(drawn, context, plate?.seats ?? Math.max(deskSeats(drawn), 0), next.corridor);
+    const fitted = fitServiceRooms(drawn, context, plate?.seats ?? Math.max(deskSeats(drawn), 0), next.corridor);
+    if (keepDoors) return fitted;
+    const exits = context.exits.length ? context.exits : fitted.exits ?? [];
+    return pullFarCabins(fitted, exits, next.cabinTravel + 4.2);
   };
-  let chosen = settle(draw(hold), context, hold, keepDoors);
+  let chosen = settle(draw(limits), context, hold, keepDoors);
   // Failures fixed by the building itself, such as stairs or washrooms, never improve on a redraw.
   if (fixable(chosen.report).length) {
     const tries: LayoutLimits[] = [

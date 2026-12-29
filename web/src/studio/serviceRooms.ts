@@ -9,10 +9,10 @@ import { isWashroomKind, type DoorSide, type Entity, type LayoutDoc, type Layout
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const SERVICE: RoomKind[] = ["menwc", "womenwc", "accessible", "lobby", "staircase", "fireexit", "sitout", "housekeep", "electrical", "wellness"];
-const KEEP: RoomKind[] = ["menwc", "womenwc", "accessible", "staircase", "fireexit", "lobby", "housekeep", "electrical", "sitout", "wellness"];
+const KEEP: RoomKind[] = ["menwc", "womenwc", "accessible", "staircase", "lobby", "fireexit", "housekeep", "electrical", "sitout", "wellness"];
 
 type Spec = { k: RoomKind; name: string; w: number; d: number; wall: Entity["wall"]; door: DoorSide; ds?: Entity["ds"]; dw?: number };
-type Bay = { side: DoorSide; rooms: Rect; walk: Rect; specs: Spec[] };
+type Bay = { side: DoorSide; rooms: Rect; walk: Rect; specs: Spec[]; rows: Spec[][] };
 
 function roomOf(spec: Spec, x: number, y: number): Entity {
   return { id: nextEntityId(), k: spec.k, x: round2(x), y: round2(y), r: 0, w: spec.w, d: spec.d, wall: spec.wall, door: spec.door, name: spec.name, dw: spec.dw ?? 0.9, ds: spec.ds ?? (spec.k === "accessible" || spec.k === "fireexit" ? "out" : "in") };
@@ -25,7 +25,7 @@ function item(k: Entity["k"], x: number, y: number, r = 0): Entity {
 function overlaps(box: Rect, doc: LayoutDoc, ignore: Set<string>) {
   return doc.ents.some((entity) => {
     if (ignore.has(entity.id)) return false;
-    if (isRoom(entity)) return entity.wall !== "open" && hit(box, rect(entity), 0.02);
+    if (isRoom(entity)) return hit(box, rect(entity), 0.02);
     return onFloor(entity) && !furnitureSpec(entity)?.part && hit(box, rect(entity), 0.04);
   });
 }
@@ -91,8 +91,82 @@ function runLength(specs: Spec[]) {
   return specs.reduce((sum, spec) => sum + spec.w, 0) + Math.max(0, specs.length - 1) * 0.12 + 0.3;
 }
 
+function minDepth(kind: RoomKind) {
+  if (kind === "accessible") return 2.2;
+  if (kind === "housekeep") return 2;
+  if (kind === "electrical") return 2.2;
+  if (kind === "staircase") return 2.4;
+  if (kind === "lobby") return 2.8;
+  if (kind === "fireexit") return 2.4;
+  return 2.8;
+}
+
+/** Keep the long side along the wall so a core stays shallow enough for a door walk. */
+function compactSpec(spec: Spec): Spec {
+  if (spec.d > spec.w + 0.05 && spec.w + 1e-6 >= minDepth(spec.k)) return { ...spec, w: spec.d, d: spec.w };
+  return spec;
+}
+
 function bayDepth(specs: Spec[]) {
   return Math.max(...specs.map((spec) => spec.d), 2.3);
+}
+
+function clusterSpan(W: number, D: number, side: DoorSide) {
+  const alongX = side === "n" || side === "s";
+  const wall = (alongX ? W : D) - 3.2;
+  // Compact plates use the wall for washrooms; larger floors keep a workplace stretch.
+  if (Math.min(W, D) < 12 || W * D < 160) return wall;
+  const workplace = Math.min(10, Math.max(7.2, wall * 0.34));
+  return Math.max(8.4, wall - workplace);
+}
+
+function packRows(specs: Spec[], span: number) {
+  const rows: Spec[][] = [];
+  let row: Spec[] = [];
+  for (const spec of specs) {
+    const next = spec.w > span - 0.3 ? { ...spec, w: round2(Math.max(2.1, span - 0.3)) } : spec;
+    if (row.length && runLength([...row, next]) > span + 0.01) {
+      rows.push(row);
+      row = [next];
+    } else row.push(next);
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+
+function stackedDepth(rows: Spec[][], walk = 0.12) {
+  const gap = rows.length > 1 ? Math.max(1.5, walk) : 0.12;
+  return rows.reduce((sum, row) => sum + bayDepth(row), 0) + Math.max(0, rows.length - 1) * gap;
+}
+
+function packBay(specs: Spec[], span: number): Spec[][] {
+  const single = packRows(specs, span);
+  if (single.length <= 1) return single;
+  const groups: RoomKind[][] = [
+    ["staircase", "fireexit", "lobby"],
+    ["menwc", "womenwc", "accessible"],
+    ["housekeep", "electrical", "sitout", "wellness"],
+  ];
+  const rows: Spec[][] = [];
+  const seen = new Set<RoomKind>();
+  for (const group of groups) {
+    let items = specs.filter((spec) => group.includes(spec.k));
+    if (!items.length) continue;
+    items.forEach((spec) => seen.add(spec.k));
+    if (runLength(items) > span + 0.01) items = fitSpecs(items, span);
+    rows.push(...packRows(items, span));
+  }
+  const rest = specs.filter((spec) => !seen.has(spec.k));
+  if (rest.length) rows.push(...packRows(rest, span));
+  return rows.length ? rows : single;
+}
+
+function sideOrder(W: number, D: number): DoorSide[] {
+  return W >= D ? ["n", "e", "w", "s"] : ["e", "w", "n", "s"];
+}
+
+function sameRect(a: Rect, b: Rect) {
+  return Math.abs(a.x - b.x) < 0.03 && Math.abs(a.y - b.y) < 0.03 && Math.abs(a.w - b.w) < 0.03 && Math.abs(a.d - b.d) < 0.03;
 }
 
 function blocked(box: Rect, cores: Rect[]) {
@@ -122,29 +196,50 @@ function fitSpecs(specs: Spec[], span: number): Spec[] {
   const next = specs.map((spec) => ({ ...spec }));
   const drop = [...KEEP].reverse();
   while (next.length && runLength(next) > span + 0.01) {
-    const kind = drop.find((item) => next.some((spec) => spec.k === item) && !["menwc", "womenwc", "accessible"].includes(item));
+    const kind = drop.find((item) => next.some((spec) => spec.k === item) && !["menwc", "womenwc", "accessible", "staircase", "lobby"].includes(item));
     if (kind) {
       next.splice(next.findIndex((spec) => spec.k === kind), 1);
       continue;
     }
-    const shrink = next.find((spec) => spec.w > 2.2 && spec.k !== "accessible");
+    const floor = (kind: RoomKind) => (kind === "lobby" ? 3.2 : kind === "staircase" ? 2.4 : kind === "accessible" ? 2.2 : 2.6);
+    const shrink = next.find((spec) => spec.w > floor(spec.k) && spec.k !== "accessible");
     if (!shrink) break;
-    shrink.w = round2(Math.max(2.2, shrink.w - 0.2));
+    shrink.w = round2(Math.max(floor(shrink.k), shrink.w - 0.2));
   }
   return next.filter((spec) => spec.w >= 2.1 || spec.k === "accessible" || spec.k === "housekeep" || spec.k === "electrical");
 }
 
-function sideBay(W: number, D: number, side: DoorSide, specs: Spec[], walk: number, cores: Rect[]): Bay | null {
+function sideBay(W: number, D: number, side: DoorSide, specs: Spec[], walk: number, cores: Rect[], strict = true): Bay | null {
   const alongX = side === "n" || side === "s";
   const inset = 1.6;
-  const span = (alongX ? W : D) - inset * 2;
-  const fitted = fitSpecs(specs, span);
+  const wall = (alongX ? W : D) - inset * 2;
+  const across = alongX ? D : W;
+  const span = Math.min(wall, clusterSpan(W, D, side));
+  let fitted = specs.filter((spec) => spec.k !== "sitout" && spec.k !== "wellness").map((spec) => compactSpec({ ...spec }));
+  if (runLength(fitted) > span + 0.01) fitted = fitSpecs(fitted, span);
+  const shortWall = W >= D ? side === "e" || side === "w" : side === "n" || side === "s";
+  const packSpan = shortWall ? Math.max(8.4, Math.min(span, wall * 0.48)) : span;
+  let rows = packBay(fitted, packSpan);
+  const tooDeep = () => rows.length > 1 && across - (stackedDepth(rows, walk) + walk) < Math.max(7.2, across * 0.42);
+  // Compact plates keep a single service row so washrooms still fit beside the work floor.
+  while (fitted.length && (tooDeep() || stackedDepth(rows, walk) + walk > across * 0.52 || rows.some((row) => runLength(row) > wall + 0.01))) {
+    const before = fitted.length;
+    fitted = fitSpecs(fitted, Math.max(span, wall * 0.7));
+    if (fitted.length === before) {
+      const drop = fitted.findIndex((spec) => !["menwc", "womenwc", "accessible"].includes(spec.k));
+      fitted = drop >= 0 ? fitted.filter((_, index) => index !== drop) : fitted.slice(0, -1);
+    }
+    rows = tooDeep() ? packRows(fitted, wall) : packBay(fitted, packSpan);
+  }
   if (!fitted.length) return null;
-  const length = Math.min(span, runLength(fitted));
-  const depth = Math.min(bayDepth(fitted), (alongX ? D : W) * 0.42);
+  if (strict && specs.some((spec) => spec.k === "staircase") && !fitted.some((spec) => spec.k === "staircase")) return null;
+  if (strict && specs.some((spec) => spec.k === "lobby") && !fitted.some((spec) => spec.k === "lobby")) return null;
+  const door = side === "n" ? "s" : side === "s" ? "n" : side === "w" ? "e" : "w";
+  const length = Math.min(wall, Math.max(...rows.map((row) => runLength(row))));
+  const depth = Math.min(stackedDepth(rows, walk), across * 0.52);
   const tries = alongX
-    ? [inset, Math.max(inset, W - length - inset), Math.max(inset, (W - length) / 2)]
-    : [inset, Math.max(inset, D - length - inset), Math.max(inset, (D - length) / 2)];
+    ? [inset, Math.max(inset, W - length - inset)]
+    : [inset, Math.max(inset, D - length - inset)];
   for (const origin of tries) {
     const rooms = alongX
       ? { x: origin, y: side === "n" ? 0.08 : D - depth - 0.08, w: length, d: depth }
@@ -158,9 +253,41 @@ function sideBay(W: number, D: number, side: DoorSide, specs: Spec[], walk: numb
           : { x: rooms.x - walk, y: rooms.y, w: walk, d: rooms.d };
     if (!inside(rooms, { x: 0, y: 0, w: W, d: D }, 0) || !inside(corridor, { x: 0, y: 0, w: W, d: D }, 0.05)) continue;
     if (blocked(rooms, cores) || blocked(corridor, cores)) continue;
-    return { side, rooms, walk: corridor, specs: fitted.map((spec) => ({ ...spec, door: side === "n" ? "s" : side === "s" ? "n" : side === "w" ? "e" : "w" })) };
+    return { side, rooms, walk: corridor, specs: fitted.map((spec) => ({ ...spec, door })), rows: rows.map((row) => row.map((spec) => ({ ...spec, door }))) };
   }
   return null;
+}
+
+function clipRect(box: Rect, W: number, D: number): Rect | null {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const right = Math.min(W, box.x + box.w);
+  const top = Math.min(D, box.y + box.d);
+  if (right - x < 0.2 || top - y < 0.2) return null;
+  return { x, y, w: right - x, d: top - y };
+}
+
+/** Keep a walking strip at both open ends of the service core. */
+function bayZones(bay: Bay, W: number, D: number, walk: number): Rect[] {
+  const pad = Math.max(1.5, walk);
+  const alongX = bay.side === "n" || bay.side === "s";
+  const zones: Rect[] = [bay.rooms, bay.walk];
+  if (alongX) {
+    const y = Math.min(bay.rooms.y, bay.walk.y);
+    const d = Math.max(bay.rooms.y + bay.rooms.d, bay.walk.y + bay.walk.d) - y;
+    const left = clipRect({ x: bay.rooms.x - pad, y, w: pad, d }, W, D);
+    const right = clipRect({ x: bay.rooms.x + bay.rooms.w, y, w: pad, d }, W, D);
+    if (left) zones.push(left);
+    if (right) zones.push(right);
+  } else {
+    const x = Math.min(bay.rooms.x, bay.walk.x);
+    const w = Math.max(bay.rooms.x + bay.rooms.w, bay.walk.x + bay.walk.w) - x;
+    const near = clipRect({ x, y: bay.rooms.y - pad, w, d: pad }, W, D);
+    const far = clipRect({ x, y: bay.rooms.y + bay.rooms.d, w, d: pad }, W, D);
+    if (near) zones.push(near);
+    if (far) zones.push(far);
+  }
+  return zones;
 }
 
 /** Reserved strip used while a generated floor is drawn. */
@@ -169,17 +296,21 @@ export function serviceReserve(W: number, D: number, context: BuildingContext, s
   if (!specs.length) return [];
   const walk = Math.max(1.2, corridor);
   const blockedZones = exits.length ? keepOuts(W, D, cores, exits) : cores;
-  const order: DoorSide[] = W >= D ? ["n", "s", "e", "w"] : ["e", "w", "n", "s"];
-  for (const side of order) {
-    const bay = sideBay(W, D, side, specs, walk, blockedZones);
-    if (bay) return [bay.rooms, bay.walk];
+  const order = sideOrder(W, D);
+  for (const strict of [true, false]) {
+    for (const side of order) {
+      const bay = sideBay(W, D, side, specs, walk, blockedZones, strict);
+      if (bay) return bayZones(bay, W, D, walk);
+    }
   }
   return [];
 }
 
 export function withServiceReserve(limits: LayoutLimits, W: number, D: number, context: BuildingContext, seats: number): LayoutLimits {
   const extra = serviceReserve(W, D, context, seats, limits.corridor, limits.core, limits.exits);
-  return extra.length ? { ...limits, core: [...limits.core, ...extra] } : limits;
+  if (!extra.length) return limits;
+  if (extra.every((zone) => limits.core.some((core) => sameRect(core, zone)))) return limits;
+  return { ...limits, core: [...limits.core, ...extra] };
 }
 
 function locateBay(doc: LayoutDoc, context: BuildingContext, seats: number, corridor: number, cores: Rect[], exits: Array<{ x: number; y: number; width: number }>): Bay | null {
@@ -187,41 +318,111 @@ function locateBay(doc: LayoutDoc, context: BuildingContext, seats: number, corr
   if (!specs.length) return null;
   const walk = Math.max(1.2, corridor);
   const blockedZones = exits.length ? keepOuts(doc.W, doc.D, cores, exits) : cores;
-  const order: DoorSide[] = doc.W >= doc.D ? ["n", "s", "e", "w"] : ["e", "w", "n", "s"];
-  for (const side of order) {
-    const bay = sideBay(doc.W, doc.D, side, specs, walk, blockedZones);
-    if (bay) return bay;
+  const order = sideOrder(doc.W, doc.D);
+  for (const strict of [true, false]) {
+    for (const side of order) {
+      const bay = sideBay(doc.W, doc.D, side, specs, walk, blockedZones, strict);
+      if (bay) return bay;
+    }
   }
   return null;
 }
 
 function placeInBay(doc: LayoutDoc, bay: Bay) {
   const alongX = bay.side === "n" || bay.side === "s";
-  let cursor = alongX ? bay.rooms.x + 0.12 : bay.rooms.y + 0.12;
   const placed: Entity[] = [];
-  for (const spec of bay.specs) {
-    if (spec.k !== "staircase" && doc.ents.some((entity) => entity.k === spec.k)) continue;
-    if (spec.k === "staircase" && doc.ents.filter((entity) => entity.k === "staircase").length >= bay.specs.filter((item) => item.k === "staircase").length) continue;
-    const along = spec.w;
-    const across = Math.min(spec.d, alongX ? bay.rooms.d : bay.rooms.w);
-    const x = alongX ? cursor + along / 2 : bay.side === "w" ? bay.rooms.x + across / 2 : bay.rooms.x + bay.rooms.w - across / 2;
-    const y = alongX ? (bay.side === "n" ? bay.rooms.y + across / 2 : bay.rooms.y + bay.rooms.d - across / 2) : cursor + along / 2;
-    const room = roomOf({ ...spec, w: alongX ? along : across, d: alongX ? across : along }, x, y);
-    const box = rect(room);
-    if (!inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) {
-      cursor += along + 0.12;
-      continue;
+  const gap = bay.rows.length > 1 ? Math.max(1.5, alongX ? bay.walk.d : bay.walk.w) : 0.12;
+  let stacked = 0;
+  for (const [index, row] of bay.rows.entries()) {
+    if (index) {
+      const strip = alongX
+        ? bay.side === "n"
+          ? { x: bay.rooms.x, y: bay.rooms.y + stacked, w: bay.rooms.w, d: gap }
+          : { x: bay.rooms.x, y: bay.rooms.y + bay.rooms.d - stacked - gap, w: bay.rooms.w, d: gap }
+        : bay.side === "w"
+          ? { x: bay.rooms.x + stacked, y: bay.rooms.y, w: gap, d: bay.rooms.d }
+          : { x: bay.rooms.x + bay.rooms.w - stacked - gap, y: bay.rooms.y, w: gap, d: bay.rooms.d };
+      clear(doc, strip);
+      stacked += gap;
     }
-    clear(doc, box);
-    doc.ents.push(room);
-    placed.push(room);
-    cursor += along + 0.12;
+    let cursor = alongX ? bay.rooms.x + 0.12 : bay.rooms.y + 0.12;
+    const rowDepth = bayDepth(row);
+    for (const spec of row) {
+      if (spec.k !== "staircase" && doc.ents.some((entity) => entity.k === spec.k)) continue;
+      if (spec.k === "staircase" && doc.ents.filter((entity) => entity.k === "staircase").length >= bay.specs.filter((item) => item.k === "staircase").length) continue;
+      const along = spec.w;
+      const across = Math.min(spec.d, rowDepth);
+      const inward = stacked + across / 2;
+      const door: DoorSide = bay.side === "n" ? "s" : bay.side === "s" ? "n" : bay.side === "w" ? "e" : "w";
+      const x = alongX ? cursor + along / 2 : bay.side === "w" ? bay.rooms.x + inward : bay.rooms.x + bay.rooms.w - inward;
+      const y = alongX ? (bay.side === "n" ? bay.rooms.y + inward : bay.rooms.y + bay.rooms.d - inward) : cursor + along / 2;
+      const room = roomOf({ ...spec, door, w: alongX ? along : across, d: alongX ? across : along }, x, y);
+      const box = rect(room);
+      if (!inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) {
+        cursor += along + 0.12;
+        continue;
+      }
+      clear(doc, box);
+      doc.ents.push(room);
+      placed.push(room);
+      cursor += along + 0.12;
+    }
+    stacked += rowDepth;
   }
   clear(doc, bay.walk);
   return placed;
 }
 
-function placeOn(doc: LayoutDoc, spec: Spec, context: BuildingContext): Entity | null {
+function keptClear(box: Rect, doc: LayoutDoc, corridor: number) {
+  const keep = Math.max(1.5, corridor);
+  const padded = {
+    x: box.x <= 0.2 ? box.x : box.x - keep,
+    y: box.y <= 0.2 ? box.y : box.y - keep,
+    w: (box.x <= 0.2 ? 0 : keep) + box.w + (box.x + box.w >= doc.W - 0.2 ? 0 : keep),
+    d: (box.y <= 0.2 ? 0 : keep) + box.d + (box.y + box.d >= doc.D - 0.2 ? 0 : keep),
+  };
+  return !doc.ents.some((entity) => isRoom(entity) && hit(padded, rect(entity), 0.02));
+}
+
+function tryPlace(doc: LayoutDoc, spec: Spec, x: number, y: number, door: DoorSide, context: BuildingContext, corridor: number): Entity | null {
+  const room = roomOf({ ...spec, door }, x, y);
+  const box = rect(room);
+  const gap = Math.max(1.5, corridor);
+  const approach = door === "s" ? { x: box.x, y: box.y + box.d, w: box.w, d: gap } : door === "n" ? { x: box.x, y: box.y - gap, w: box.w, d: gap } : door === "e" ? { x: box.x + box.w, y: box.y, w: gap, d: box.d } : { x: box.x - gap, y: box.y, w: gap, d: box.d };
+  const onEdge = box.x <= 0.2 || box.y <= 0.2 || box.x + box.w >= doc.W - 0.2 || box.y + box.d >= doc.D - 0.2;
+  if (!onEdge || !inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) return null;
+  if (context.core.some((core) => hit(box, core, 0.05))) return null;
+  if (keepOuts(doc.W, doc.D, context.core, context.exits).some((zone) => hit(box, zone, 0.05) || hit(approach, zone, 0.02))) return null;
+  if (overlaps(box, doc, new Set()) || overlaps(approach, doc, new Set()) || !keptClear(box, doc, corridor)) return null;
+  clear(doc, box);
+  doc.ents.push(room);
+  return room;
+}
+
+function placeBesideBay(doc: LayoutDoc, spec: Spec, bay: Bay | null, context: BuildingContext, corridor: number): Entity | null {
+  if (!bay) return null;
+  const alongX = bay.side === "n" || bay.side === "s";
+  const door: DoorSide = bay.side === "n" ? "s" : bay.side === "s" ? "n" : bay.side === "w" ? "e" : "w";
+  const margin = 0.12;
+  if (alongX) {
+    const y = bay.side === "n" ? spec.d / 2 + margin : doc.D - spec.d / 2 - margin;
+    for (let x = spec.w / 2 + margin; x <= doc.W - spec.w / 2 - margin; x += 0.4) {
+      const placed = tryPlace(doc, spec, x, y, door, context, corridor);
+      if (placed) return placed;
+    }
+  } else {
+    const x = bay.side === "w" ? spec.d / 2 + margin : doc.W - spec.d / 2 - margin;
+    for (let y = spec.w / 2 + margin; y <= doc.D - spec.w / 2 - margin; y += 0.4) {
+      const placed = tryPlace(doc, { ...spec, w: spec.d, d: spec.w }, x, y, door, context, corridor);
+      if (placed) return placed;
+    }
+  }
+  return null;
+}
+
+function placeOn(doc: LayoutDoc, spec: Spec, context: BuildingContext, corridor: number, bay: Bay | null = null): Entity | null {
+  const beside = placeBesideBay(doc, spec, bay, context, corridor);
+  if (beside) return beside;
   const sides: Array<{ door: DoorSide; spots: Array<[number, number]> }> = [
     { door: "s", spots: [] },
     { door: "n", spots: [] },
@@ -241,15 +442,8 @@ function placeOn(doc: LayoutDoc, spec: Spec, context: BuildingContext): Entity |
   for (const index of order) {
     const side = sides[index];
     for (const [x, y] of side.spots) {
-      const room = roomOf({ ...spec, door: side.door }, x, y);
-      const box = rect(room);
-      const approach = side.door === "s" ? { x: box.x, y: box.y + box.d, w: box.w, d: 1.2 } : side.door === "n" ? { x: box.x, y: box.y - 1.2, w: box.w, d: 1.2 } : side.door === "e" ? { x: box.x + box.w, y: box.y, w: 1.2, d: box.d } : { x: box.x - 1.2, y: box.y, w: 1.2, d: box.d };
-      if (!inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) continue;
-      if (context.core.some((core) => hit(box, core, 0.05))) continue;
-      if (overlaps(box, doc, new Set()) || overlaps(approach, doc, new Set())) continue;
-      clear(doc, box);
-      doc.ents.push(room);
-      return room;
+      const placed = tryPlace(doc, spec, x, y, side.door, context, corridor);
+      if (placed) return placed;
     }
   }
   return null;
@@ -342,16 +536,17 @@ export function fitServiceRooms(doc: LayoutDoc, context: BuildingContext = defau
     const bay = locateBay(next, context, count, corridor, context.core, context.exits);
     if (bay) {
       for (const room of placeInBay(next, bay)) added.push(room.name ?? ROOMS[room.k as RoomKind].n);
-    } else {
-      for (const spec of plannedServiceRooms(next.W, next.D, context, count)) {
-        if (spec.k !== "staircase" && have(spec.k)) continue;
-        if (spec.k === "staircase" && next.ents.filter((entity) => entity.k === "staircase").length >= plannedServiceRooms(next.W, next.D, context, count).filter((item) => item.k === "staircase").length) continue;
-        if (spec.k === "menwc" || spec.k === "womenwc") {
-          if ([...next.ents].some((entity) => isWashroomKind(entity.k) && entity.k !== "wc" && entity.k !== "accessible")) continue;
-        }
-        const room = placeOn(next, spec, context);
-        if (room) added.push(room.name ?? ROOMS[spec.k].n);
+      for (const zone of bayZones(bay, next.W, next.D, corridor)) clear(next, zone);
+    }
+    for (const spec of plannedServiceRooms(next.W, next.D, context, count)) {
+      if (spec.k !== "staircase" && have(spec.k)) continue;
+      if (spec.k === "staircase" && next.ents.filter((entity) => entity.k === "staircase").length >= plannedServiceRooms(next.W, next.D, context, count).filter((item) => item.k === "staircase").length) continue;
+      if (spec.k === "menwc" || spec.k === "womenwc") {
+        if ([...next.ents].some((entity) => isWashroomKind(entity.k) && entity.k !== "wc" && entity.k !== "accessible")) continue;
       }
+      if (bay && spec.k !== "sitout" && spec.k !== "wellness") continue;
+      const room = placeOn(next, spec, context, corridor, bay);
+      if (room) added.push(room.name ?? ROOMS[spec.k].n);
     }
   } else if (!context.sharedToilets) {
     for (const room of next.ents.filter((entity) => isWashroomKind(entity.k))) {
