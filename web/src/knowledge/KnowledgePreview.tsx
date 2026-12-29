@@ -11,6 +11,7 @@ import { compliantLayout } from "@/compliance/generate";
 import { analyzeFloor } from "@/studio/layout";
 import { fitOut } from "@/studio/outfit";
 import { architectProgram } from "@/studio/program";
+import { designReview } from "@/studio/review";
 import type { OptionId } from "@/studio/types";
 import { activateKnowledge } from "./catalogSync";
 import { evaluateLayout } from "./evaluate";
@@ -45,6 +46,7 @@ export function KnowledgePreview({ base }: { base: KnowledgeBase }) {
         svg: thumbnailSvg(doc, option, look),
         stats: metrics(doc, look, {}, brief.budget),
         report: evaluateLayout(doc),
+        review: designReview(doc),
         error: null,
       };
     } catch (error) {
@@ -97,6 +99,7 @@ export function KnowledgePreview({ base }: { base: KnowledgeBase }) {
                 ["Adjacency", pct(result.report.adjacency.score)],
                 ["Zoning", pct(result.report.zoning.score)],
                 ["Clearance", pct(result.report.clearance.score)],
+                ["Design review", pct(result.review.score)],
               ] as const
             ).map(([label, value]) => (
               <div key={label} className="flex justify-between gap-2 border-b border-white/5 pb-1">

@@ -36855,7 +36855,7 @@
   {
    "key": "design_map",
    "name": "Design Map",
-   "summary": "Floor topologies, layout strategies, and architect schemes that turn the program into a plan.",
+   "summary": "Floor topologies, layout strategies, architect schemes, and design-review weights that turn the program into a plan.",
    "entries": [
     {
      "key": "topology",
@@ -38725,6 +38725,135 @@
         "cool"
        ],
        "rationale": "Default lighting temperature."
+      }
+     ]
+    },
+    {
+     "key": "review",
+     "name": "Design review weights",
+     "summary": "How strongly each architect criterion counts when candidate arrangements are compared.",
+     "group": "floor",
+     "parameters": [
+      {
+       "key": "arrival",
+       "label": "Arrival sequence",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for reception and visitor rooms sitting toward the entry."
+      },
+      {
+       "key": "privacy",
+       "label": "Visitor privacy",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for quiet rooms sitting deeper than the visitor arrival."
+      },
+      {
+       "key": "adjacency",
+       "label": "Adjacency",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for rooms keeping the knowledge-base adjacency distances."
+      },
+      {
+       "key": "acoustics",
+       "label": "Acoustics",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for cabins and focus rooms staying off the pantry and lounge."
+      },
+      {
+       "key": "zoning",
+       "label": "Zoning",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for arrival, work, and quiet zones following the planned depths."
+      },
+      {
+       "key": "daylight",
+       "label": "Daylight",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for occupied rooms taking a facade for daylight."
+      },
+      {
+       "key": "services",
+       "label": "Wet and dry services",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for wet rooms clustering together and staying off IT and electrical rooms."
+      },
+      {
+       "key": "walking",
+       "label": "Walking distance",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for workstations keeping a short walk to an exit."
+      },
+      {
+       "key": "escape",
+       "label": "Escape distance",
+       "type": "number",
+       "value": 1.2,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for cabins staying within the cabin-to-exit travel limit."
+      },
+      {
+       "key": "proportion",
+       "label": "Proportion",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for rooms keeping a usable width-to-depth ratio."
+      },
+      {
+       "key": "walls",
+       "label": "Shared walls",
+       "type": "number",
+       "value": 1,
+       "unit": "weight",
+       "min": 0,
+       "max": 3,
+       "step": 0.1,
+       "rationale": "Weight for neighbouring rooms sharing walls instead of leaving leftover gaps."
       }
      ]
     }

@@ -9,6 +9,7 @@ import type { FixOutcome } from "@/compliance/generate";
 import { checkedCount, nbcCompliance, STATUS_COLORS, STATUS_LABELS } from "@/compliance/present";
 import type { ComplianceReport } from "@/compliance/types";
 import { schemeFromNotes } from "./architects";
+import { designReview } from "./review";
 import { FINISHES, formatInr, OPTIONS } from "./catalog";
 import { thumbnailSvg } from "./draw";
 import type { Look, Metrics, OptionId, StudioState } from "./types";
@@ -47,6 +48,7 @@ export function CompareView({
     const status = reports[option].results.find((item) => item.topic === result.topic)?.status;
     return status === "pass" || status === "fail" || status === "warning";
   }));
+  const reviews = useMemo(() => Object.fromEntries((["A", "B", "C"] as OptionId[]).map((option) => [option, designReview(state.opt[option])])) as Record<OptionId, ReturnType<typeof designReview>>, [state.opt]);
   const open = Object.values(reports).reduce((sum, report) => sum + report.results.filter(canApply).length, 0);
   return (
     <div className="studio-page">
@@ -113,6 +115,15 @@ export function CompareView({
                   </div>
                 );
               })}
+              <div className="studio-compare-row" data-review={option}>
+                <div>
+                  <span>Design review</span>
+                  <strong>{Math.round(reviews[option].score * 100)}%</strong>
+                </div>
+                <div className="studio-bar">
+                  <i style={{ width: `${reviews[option].score * 100}%` }} />
+                </div>
+              </div>
               <div className="studio-compare-row" data-compliance={option}>
                 <div>
                   <span>Guidelines followed</span>

@@ -7,6 +7,7 @@ import { hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
 import { architectProgram } from "./program";
 import { doorLane, exitApproach, exitLane } from "./reserve";
+import { designReview, reviewNote, tidyFurniture } from "./review";
 import { plannedServiceRooms } from "./serviceRooms";
 import type { Brief, DoorSide, Entity, LayoutDoc, OptionId, Rect, RoomKind } from "./types";
 
@@ -346,5 +347,8 @@ export function completeFacilities(doc: LayoutDoc, brief: Brief, option: OptionI
   if (added.length && !next.notes.some((note) => note.startsWith("Completed facilities:"))) {
     next.notes.splice(Math.max(0, next.notes.length - 1), 0, `Completed facilities: ${added.join(", ")}.`);
   }
-  return next;
+  const tidied = tidyFurniture(next);
+  const note = reviewNote(designReview(tidied));
+  if (!tidied.notes.some((item) => item.startsWith("Design review "))) tidied.notes.splice(Math.max(0, tidied.notes.length - 1), 0, note);
+  return tidied;
 }

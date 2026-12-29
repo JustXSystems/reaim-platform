@@ -4,6 +4,7 @@ import { isRoom } from "../src/studio/catalog";
 import { hit, inside, rect } from "../src/studio/geometry";
 import { sanitizeDoc } from "../src/studio/document";
 import { analyzeFloor, generateOptions, generateOptionsFromPlan, hasPlanGeometry } from "../src/studio/layout";
+import { tidyFurniture } from "../src/studio/review";
 import { schemeFromNotes } from "../src/studio/architects";
 import { architectProgram } from "../src/studio/program";
 import type { Brief, Entity, LayoutDoc, OptionId, Rect } from "../src/studio/types";
@@ -550,5 +551,20 @@ describe("layout engine across floor sizes", () => {
       const after = roomsOf(second[option]).map((room) => `${room.id}:${room.x}:${room.y}:${room.w}:${room.d}`).sort().join("|");
       if (before !== after) fail(`converted option ${option}`, "Generate moved uploaded rooms");
     }
+  });
+
+  test("furniture tidy clears filler from a door passage", () => {
+    const doc = tidyFurniture({
+      W: 12,
+      D: 8,
+      fin: "signature",
+      notes: [],
+      ents: [
+        { id: "r1", k: "cabin", x: 4, y: 3, r: 0, w: 3.6, d: 4.2, door: "s", wall: "glass", name: "Cabin" },
+        { id: "p1", k: "plant", x: 5.08, y: 5.25, r: 0 },
+      ],
+    });
+    assert.equal(doc.ents.some((entity) => entity.id === "p1"), false);
+    assert.ok(doc.ents.some((entity) => entity.id === "r1"));
   });
 });

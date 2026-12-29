@@ -14,12 +14,12 @@ Open **Knowledge** in the header (`/knowledge`) to browse, search, and refine va
 | Furniture clearance | Front, back, and side clearance per item, plus aisle and door clearances |
 | Adjacency Intelligence | Affinity from -3 (keep apart) to +3 (keep together) and a distance for each pair of spaces |
 | Zoning Intelligence | Room band depths and the position, share, privacy, noise, and daylight of each zone |
-| Design Map | Floor topology thresholds, the Optimized, Balanced, and Premium strategies, architect schemes, and the default look |
+| Design Map | Floor topology thresholds, the Optimized, Balanced, and Premium strategies, architect schemes, design-review weights, and the default look |
 | Cost and scoring | Budget per m², finish multipliers, works rates, and scoring targets |
 
 ## Refining values
 
-1. Generate layouts in the studio and review the **Planning intelligence** section in Insights.
+1. Generate layouts in the studio and review the **Design review** and **Planning intelligence** sections in Insights. Compare shows the design review for options A, B, and C.
 2. Change the relevant values in the knowledge base. The live preview redraws a sample floor with unsaved changes.
 3. Add a note explaining the change and save. Each save becomes a revision that can be reverted.
 

@@ -7,9 +7,11 @@ import { nextEntityId, rememberIds, resetIds } from "./ids";
 import { architectFor, schemeLabel, type ArchitectScheme } from "./architects";
 import { architectProgram, conceptNotes, type ArchitectProgram } from "./program";
 import { blockedBy, doorLane, exitApproach, fixedZones, freeSpans, roomLanes } from "./reserve";
+import { designReview, tidyFurniture } from "./review";
 import type { Brief, DoorSide, Entity, FinishId, FurnitureKind, LayoutDoc, LayoutLimits, OptionId, Rect, RoomKind, WallKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
+let arrange = { mirror: false, reverse: false };
 
 type Topology = "compact" | "wide" | "deep" | "square" | "campus";
 
@@ -103,12 +105,17 @@ function edge(fallback: number) {
 
 function strategyFor(option: OptionId, floor: Floor, variation: number): Strategy {
   const strategy = plannedStrategy(option, floor, variation);
-  if (!limits) return strategy;
-  return {
+  const next = {
     ...strategy,
-    aisle: Math.max(strategy.aisle, limits.aisle),
-    gap: Math.max(strategy.gap, limits.aisle),
-    campusGap: Math.max(strategy.campusGap, limits.corridor),
+    spineEast: arrange.mirror ? !strategy.spineEast : strategy.spineEast,
+    reverseBand: arrange.reverse ? !strategy.reverseBand : strategy.reverseBand,
+  };
+  if (!limits) return next;
+  return {
+    ...next,
+    aisle: Math.max(next.aisle, limits.aisle),
+    gap: Math.max(next.gap, limits.aisle),
+    campusGap: Math.max(next.campusGap, limits.corridor),
   };
 }
 
@@ -1442,14 +1449,41 @@ function bounded<T>(next: LayoutLimits | undefined, run: () => T): T {
     return run();
   } finally {
     limits = previous;
+    arrange = { mirror: false, reverse: false };
     fixed = [];
     lanes = [];
     assumed = [];
   }
 }
 
+function rankLayout(doc: LayoutDoc) {
+  const seats = doc.ents.filter((entity) => entity.k === "desk" || entity.k === "bench").length;
+  return designReview(doc).score * 100 + seats * 0.02;
+}
+
+function drawCandidates(brief: Brief, option: OptionId, variation: number) {
+  const drawn: LayoutDoc[] = [];
+  try {
+    for (const candidate of [
+      { mirror: false, reverse: false },
+      { mirror: true, reverse: false },
+      { mirror: false, reverse: true },
+    ]) {
+      arrange = candidate;
+      drawn.push(drawBrief(brief, option, variation));
+    }
+  } finally {
+    arrange = { mirror: false, reverse: false };
+  }
+  return drawn;
+}
+
+export function layoutCandidatesFromBrief(brief: Brief, option: OptionId, variation = 0, bound?: LayoutLimits): LayoutDoc[] {
+  return bounded(bound, () => drawCandidates(brief, option, variation));
+}
+
 export function layoutFromBrief(brief: Brief, option: OptionId, variation = 0, bound?: LayoutLimits): LayoutDoc {
-  return bounded(bound, () => drawBrief(brief, option, variation));
+  return layoutCandidatesFromBrief(brief, option, variation, bound).sort((a, b) => rankLayout(b) - rankLayout(a) || 0)[0];
 }
 
 function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc {
@@ -1481,14 +1515,14 @@ function drawBrief(brief: Brief, option: OptionId, variation: number): LayoutDoc
   if (reserving()) pullCabins(entities, limits!.exits.length ? limits!.exits : assumed, limits!.cabinTravel + 4.2);
   packLeftovers(entities, brief, option, floor, notes);
   reconcileNotes(notes, entities);
-  return {
+  return tidyFurniture({
     W: brief.W,
     D: brief.D,
     ents: entities,
     fin: strategyFinish(option),
     notes,
     ...(assumed.length ? { exits: assumed.slice(0, 12) } : {}),
-  };
+  });
 }
 
 export function generateOptions(brief: Brief, variation = 0) {
@@ -1547,14 +1581,14 @@ function drawPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation: num
   }
   packLeftovers(furnished.entities, optionBrief, option, floor, notes);
   reconcileNotes(notes, furnished.entities);
-  return {
+  return tidyFurniture({
     W: doc.W,
     D: doc.D,
     ents: furnished.entities,
     fin: strategyFinish(option),
     notes,
     ...(assumed.length ? { exits: assumed.slice(0, 12) } : {}),
-  };
+  });
 }
 
 export function generateOptionsFromPlan(brief: Brief, doc: LayoutDoc, variation = 0) {

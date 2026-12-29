@@ -2,7 +2,8 @@ import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
 import { completeFacilities } from "@/studio/facilities";
 import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
-import { hasPlanGeometry, layoutFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
+import { hasPlanGeometry, layoutCandidatesFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
+import { designReview } from "@/studio/review";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { constraintsFor } from "./constraints";
@@ -93,16 +94,40 @@ function reserved(limits: LayoutLimits, context: BuildingContext, plate: Plate |
   return plate && !keepDoors ? withServiceReserve(limits, plate.W, plate.D, context, plate.seats) : limits;
 }
 
-function best(build: (limits: LayoutLimits) => LayoutDoc, limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate, program?: { brief: Brief; option: OptionId }) {
+function asDocs(built: LayoutDoc | LayoutDoc[]) {
+  return Array.isArray(built) ? built : [built];
+}
+
+function preferSettled(next: Settled, current: Settled) {
+  const nextPenalty = penalty(next.report);
+  const currentPenalty = penalty(current.report);
+  if (nextPenalty !== currentPenalty) return nextPenalty < currentPenalty;
+  return designReview(next.doc).score > designReview(current.doc).score;
+}
+
+function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate, program?: { brief: Brief; option: OptionId }) {
   const hold = reserved(limits, context, plate, keepDoors);
-  const draw = (bound: LayoutLimits) => {
-    const next = reserved(bound, context, plate, keepDoors);
-    const drawn = build(next);
+  const finish = (drawn: LayoutDoc, next: LayoutLimits) => {
     const seats = plate?.seats ?? Math.max(deskSeats(drawn), 0);
     const fitted = fitServiceRooms(drawn, context, seats, next.corridor);
     if (keepDoors) return fitted;
     const exits = context.exits.length ? context.exits : fitted.exits ?? [];
     return pullFarCabins(fitted, exits, next.cabinTravel + 4.2);
+  };
+  const draw = (bound: LayoutLimits) => {
+    const next = reserved(bound, context, plate, keepDoors);
+    const docs = asDocs(build(next));
+    let winner = finish(docs[0], next);
+    let chosen = settle(winner, context, reserved(bound, context, plate, keepDoors), keepDoors);
+    for (const doc of docs.slice(1)) {
+      const candidate = finish(doc, next);
+      const scored = settle(candidate, context, reserved(bound, context, plate, keepDoors), keepDoors);
+      if (preferSettled(scored, chosen)) {
+        winner = candidate;
+        chosen = scored;
+      }
+    }
+    return winner;
   };
   let chosen = settle(draw(limits), context, hold, keepDoors);
   // Failures fixed by the building itself, such as stairs or washrooms, never improve on a redraw.
@@ -143,7 +168,7 @@ export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defau
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
   const planning = withPlanningHeadcount(context, brief.ws);
-  return best((limits) => layoutFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws }, { brief, option });
+  return best((limits) => layoutCandidatesFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws }, { brief, option });
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {

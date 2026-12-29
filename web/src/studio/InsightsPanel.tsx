@@ -3,6 +3,7 @@
 import type { IntelligenceReport } from "@/knowledge/evaluate";
 import { gstLabel } from "./analysis";
 import { formatInr } from "./catalog";
+import type { DesignReview } from "./review";
 import type { Metrics } from "./types";
 
 const pct = (value: number) => `${Math.round(value * 100)}%`;
@@ -12,6 +13,7 @@ export function InsightsPanel({
   budget,
   stats,
   intelligence,
+  review,
   notes,
   onClash,
 }: {
@@ -19,6 +21,7 @@ export function InsightsPanel({
   budget: number;
   stats: Metrics;
   intelligence: IntelligenceReport;
+  review: DesignReview;
   notes: string[];
   onClash: (id: string) => void;
 }) {
@@ -110,6 +113,24 @@ export function InsightsPanel({
       ) : (
         <p className="studio-muted">No overlaps.{stats.ws ? " Every workstation can reach the exit." : ""}</p>
       )}
+      <section className="studio-knowledge" aria-label="Design review">
+        <strong>Design review</strong>
+        <div className="studio-metric">
+          <span>Overall</span>
+          <strong>{pct(review.score)}</strong>
+        </div>
+        {review.criteria.map((item) => (
+          <div key={item.key} className="studio-metric">
+            <span>{item.name}</span>
+            <strong>{pct(item.score)}</strong>
+          </div>
+        ))}
+        {review.notes.slice(0, 3).map((note) => (
+          <p key={note} className="studio-muted">
+            {note}
+          </p>
+        ))}
+      </section>
       <section className="studio-knowledge" aria-label="Planning intelligence">
         <strong>Planning intelligence</strong>
         <div className="studio-metric">

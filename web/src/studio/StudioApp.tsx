@@ -37,6 +37,7 @@ import { CopilotPanel } from "./CopilotPanel";
 import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
+import { designReview } from "./review";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { measurePlan } from "./measurePlan";
 import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from "./importPlan";
@@ -160,6 +161,7 @@ export function StudioApp({
   const showUnderlay = underlayVisible(state.under, state.cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
+  const review = useMemo(() => designReview(doc, intelligence), [doc, intelligence]);
   const building = useMemo(() => withPlanningHeadcount(state.building ?? defaultContext(project?.city), state.brief.ws), [state.building, project?.city, state.brief.ws]);
   const checkedDoc = useDeferredValue(doc);
   const compliance = useMemo(() => evaluateCompliance(checkedDoc, building), [checkedDoc, building]);
@@ -1380,6 +1382,7 @@ export function StudioApp({
               budget={state.brief.budget}
               stats={stats}
               intelligence={intelligence}
+              review={review}
               notes={doc.notes}
               onClash={(id) => {
                 setSelected(id);

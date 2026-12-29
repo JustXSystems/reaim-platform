@@ -10,7 +10,7 @@ Later phases add photoreal renders, production BOQ and budgets, vendor bidding, 
 
 1. Start from a brief or a PDF/image floor plan.
 2. Confirm scale, walls, doors, and rooms.
-3. Generate three layout options.
+3. Generate three layout options. The studio compares candidate arrangements and keeps the best compliant design review.
 4. Edit furniture and rooms on the 2D plan.
 5. Preview the same measured layout in 3D.
 6. Save, compare, and export files for approval.

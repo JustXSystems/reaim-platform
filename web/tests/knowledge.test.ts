@@ -11,6 +11,7 @@ import { architectFor } from "../src/studio/architects";
 import { clone, FURNITURE, isRoom, ROOMS } from "../src/studio/catalog";
 import { briefFromProject, createStudioState, parseProjectFile, planBrief } from "../src/studio/document";
 import { analyzeFloor, generateOptions, layoutFromBrief } from "../src/studio/layout";
+import { designReview } from "../src/studio/review";
 import { architectProgram } from "../src/studio/program";
 import type { RoomKind } from "../src/studio/types";
 
@@ -118,6 +119,26 @@ describe("architectural knowledge base", () => {
       assert.ok(report.clearance.total > 0);
       assert.ok(doc.ents.some(isRoom));
     }
+  });
+
+  test("design review uses tunable knowledge weights", () => {
+    const doc = layoutFromBrief(deriveBrief(32, 18), "B");
+    const review = designReview(doc);
+    assert.equal(review.criteria.length, 11);
+    assert.ok(review.score >= 0 && review.score <= 1);
+    for (const item of review.criteria) {
+      assert.ok(item.score >= 0 && item.score <= 1);
+      assert.ok(item.weight >= 0);
+    }
+    const escape = review.criteria.find((item) => item.key === "escape");
+    assert.ok(escape);
+    assert.equal(escape.weight, 1.2);
+    const weighted = review.criteria.reduce((sum, item) => sum + item.score * item.weight, 0) / review.criteria.reduce((sum, item) => sum + item.weight, 0);
+    assert.ok(Math.abs(review.score - weighted) < 1e-9);
+    refine([["design_map", "review", "escape", 3]]);
+    const tuned = designReview(doc);
+    assert.equal(tuned.criteria.find((item) => item.key === "escape")?.weight, 3);
+    if (Math.abs((escape?.score ?? 0) - review.score) > 0.01) assert.notEqual(tuned.score, review.score);
   });
 
   test("extreme refinements still generate layouts", () => {
