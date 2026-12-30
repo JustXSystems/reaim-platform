@@ -23,6 +23,9 @@ export type Health = {
 
 const OFFLINE = process.env.NODE_ENV === "production" ? "The project service is not answering. Try again in a minute." : `Cannot reach the API at ${apiBase}. Start the API on port 8000.`;
 
+/** A page being rendered on the server says the API is not answering instead of waiting for it. */
+const limit = () => (typeof window === "undefined" ? AbortSignal.timeout(8000) : undefined);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -33,6 +36,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...(init?.headers ?? {}),
       },
       cache: "no-store",
+      signal: init?.signal ?? limit(),
     });
   } catch {
     throw new Error(OFFLINE);
@@ -113,7 +117,7 @@ export type StudioDocumentResponse = {
 export async function getStudioDocument(id: string) {
   let response: Response;
   try {
-    response = await fetch(`${apiBase}/projects/${id}/studio`, { cache: "no-store" });
+    response = await fetch(`${apiBase}/projects/${id}/studio`, { cache: "no-store", signal: limit() });
   } catch {
     throw new Error(OFFLINE);
   }

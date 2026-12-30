@@ -18,6 +18,7 @@ Layout Studio and commercial fit-out platform for **ReAIM AI**, built by **JustX
 | Phase 1 scope | [`docs/PHASE1.md`](docs/PHASE1.md) |
 | Knowledge base | [`docs/KNOWLEDGE.md`](docs/KNOWLEDGE.md) |
 | Building compliance | [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md) |
+| Pre-production | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
 
 ## Local development
 
@@ -51,5 +52,6 @@ GitHub Actions runs API tests, web lint, TypeScript checks, and the Next.js buil
 web/         Next.js dashboard and Layout Studio
 api/         FastAPI project API
 prototype/   Original Layout Studio HTML reference
+deploy/      Pre-production setup and deployment
 docs/        Product and architecture notes
 ```

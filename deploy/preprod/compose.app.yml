@@ -18,7 +18,7 @@ services:
     working_dir: /srv/api
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
     environment:
-      DATABASE_URL: postgresql+psycopg://reaim:${DB_PASSWORD:?}@reaim-db:5432/reaim
+      DATABASE_URL: postgresql+psycopg://reaim:${DB_PASSWORD:?}@reaim-db:5432/reaim?connect_timeout=5
       CORS_ORIGINS: ${PUBLIC_ORIGIN:?}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
