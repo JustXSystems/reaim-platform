@@ -1,4 +1,4 @@
-import { isDoorLayer, isOpenLayer, isWallLayer, type CadFitting } from "./cadDraw";
+import { isDoorLayer, isOpenLayer, isStairLayer, isWallLayer, type CadFitting } from "./cadDraw";
 import type { CadLabelModel, CadModel } from "./cadModel";
 import { classifyLabel, roomTitle } from "./planLabels";
 import {
@@ -31,7 +31,7 @@ import { polygonArea, polygonBox, polygonCentroid, polygonPerimeter, type Ring }
 import { mapShell, type Shell, type ShellDoor, type ShellFixture, type ShellRoom, type ShellSpaceKind, type ShellStair } from "./shell";
 
 type Pt = [number, number];
-type Seg = { a: Pt; b: Pt; len: number; ux: number; uy: number; layer: string; group?: number };
+type Seg = { a: Pt; b: Pt; len: number; ux: number; uy: number; layer: string; group?: number; curve?: boolean };
 type Leaf = { hinge: Pt; jamb: Pt; tip: Pt; r: number };
 
 /** Walls closer than this are one construction, so the gap between them is never a room. */
@@ -50,6 +50,16 @@ const along = (seg: Seg, point: Pt) => (point[0] - seg.a[0]) * seg.ux + (point[1
 const across = (seg: Seg, point: Pt) => (point[1] - seg.a[1]) * seg.ux - (point[0] - seg.a[0]) * seg.uy;
 const parallel = (left: Seg, right: Seg, tolerance: number) => Math.abs(left.ux * right.uy - left.uy * right.ux) < tolerance;
 
+/** Marks the short pieces that make up a rounded corner or a curved wall, so they are not mistaken for stray marks. */
+function markCurves(segs: Seg[]) {
+  if (segs.reduce((sum, seg) => sum + seg.len, 0) < 0.5) return segs;
+  segs.forEach((seg, index) => {
+    const follows = (other?: Seg) => Boolean(other && seg.ux * other.ux + seg.uy * other.uy > 0.8 && seg.ux * other.ux + seg.uy * other.uy < 0.9999);
+    if (seg.len <= 0.25 && follows(segs[index - 1]) && follows(segs[index + 1])) seg.curve = true;
+  });
+  return segs;
+}
+
 /** Joins the tiny steps of a drawn curve into chords that stay within two millimetres of it. */
 function chords(points: Pt[], tolerance = 0.002): Pt[] {
   if (points.length < 4) return points;
@@ -67,9 +77,35 @@ function chords(points: Pt[], tolerance = 0.002): Pt[] {
 
 function indexed(shapes: Shape[]) {
   const boxes = shapes.map((shape) => ({ shape, box: polygonBox(shape.ring) }));
+  // Most questions are about the next few centimetres, so edges are kept by the square metre they cross.
+  const cells = new Map<string, Array<[Pt, Pt]>>();
+  for (const shape of shapes) {
+    for (const ring of [shape.ring, ...shape.holes]) {
+      ring.forEach((a, index) => {
+        const b = ring[(index + 1) % ring.length];
+        for (let x = Math.floor(Math.min(a[0], b[0])); x <= Math.floor(Math.max(a[0], b[0])); x += 1) {
+          for (let y = Math.floor(Math.min(a[1], b[1])); y <= Math.floor(Math.max(a[1], b[1])); y += 1) (cells.get(`${x}:${y}`) ?? cells.set(`${x}:${y}`, []).get(`${x}:${y}`)!).push([a, b]);
+        }
+      });
+    }
+  }
+  const inside = ([x, y]: Pt) => boxes.some(({ shape, box }) => x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.d && shapeHas(shape, x, y));
   /** Distance to the nearest solid. Zero inside one. */
   return (point: Pt, limit = Infinity) => {
     let best = limit;
+    if (limit <= 1) {
+      if (inside(point)) return 0;
+      for (let x = Math.floor(point[0] - limit); x <= Math.floor(point[0] + limit); x += 1) {
+        for (let y = Math.floor(point[1] - limit); y <= Math.floor(point[1] + limit); y += 1) {
+          for (const [a, b] of cells.get(`${x}:${y}`) ?? []) {
+            const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+            const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+            best = Math.min(best, Math.hypot(point[0] - a[0] - t * dx, point[1] - a[1] - t * dy));
+          }
+        }
+      }
+      return best;
+    }
     for (const { shape, box } of boxes) {
       const dx = Math.max(box.x - point[0], 0, point[0] - box.x - box.w);
       const dy = Math.max(box.y - point[1], 0, point[1] - box.y - box.d);
@@ -202,9 +238,37 @@ function swingOf(points: Pt[], arc?: { x: number; y: number; r: number }) {
   return { hinge: center, ends: [start, end] as [Pt, Pt], r };
 }
 
+/** Rounded wall corners run on smoothly from the walls at both ends. A door swing meets its leaf and its jamb at a right angle. */
+function roundedCorners(cad: CadModel) {
+  const ends = new Map<string, Array<{ at: Pt; ux: number; uy: number }>>();
+  const cell = (value: number) => Math.floor(value / 0.05);
+  const curves = cad.paths.filter((path) => isWallLayer(path.layer) && path.points.length > 5 && swingOf(path.points, path.arc));
+  if (!curves.length) return new Set<CadModel["paths"][number]>();
+  const known = new Set(curves);
+  for (const path of cad.paths) {
+    if (!isWallLayer(path.layer) || known.has(path) || path.points.length < 2) continue;
+    for (const seg of path.points.slice(1).map((point, index) => segment(path.points[index], point, ""))) {
+      // The end of a door leaf and the end of a wall also line up with a swing, but they are only a wall's thickness long.
+      if (seg.len < 0.45) continue;
+      for (const at of [seg.a, seg.b]) (ends.get(`${cell(at[0])}:${cell(at[1])}`) ?? ends.set(`${cell(at[0])}:${cell(at[1])}`, []).get(`${cell(at[0])}:${cell(at[1])}`)!).push({ at, ux: seg.ux, uy: seg.uy });
+    }
+  }
+  const joins = (at: Pt, next: Pt) => {
+    const way = segment(at, next, "");
+    for (let x = cell(at[0]) - 1; x <= cell(at[0]) + 1; x += 1) {
+      for (let y = cell(at[1]) - 1; y <= cell(at[1]) + 1; y += 1) {
+        if (ends.get(`${x}:${y}`)?.some((end) => dist(end.at, at) < 0.03 && Math.abs(end.ux * way.uy - end.uy * way.ux) < 0.2)) return true;
+      }
+    }
+    return false;
+  };
+  return new Set(curves.filter(({ points }) => joins(points[0], points[1]) && joins(points[points.length - 1], points[points.length - 2])));
+}
+
 /** Finds which end of each swing is the jamb, using the drawn leaf and the walls beside it. */
-function readLeaves(cad: CadModel, solid: (point: Pt, limit?: number) => number): Leaf[] {
+function readLeaves(cad: CadModel, solid: (point: Pt, limit?: number) => number, corners: Set<CadModel["paths"][number]>): Leaf[] {
   const swings = cad.paths
+    .filter((path) => !corners.has(path))
     .filter((path) => isDoorLayer(path.layer) || isWallLayer(path.layer))
     .map((path) => ({ path, swing: swingOf(path.points, path.arc) }))
     .filter((item) => item.swing)
@@ -303,16 +367,38 @@ const SERVICES = /^(?:hvac|elec(?:trical)?|com|comms?|phe|plumbing|fhr|fhc|fire|
 /** A shower stands inside its washroom, so its name never divides one. */
 const SHOWER = /^showers?$/i;
 
+/** Notes, equipment, and sheet titles that use the same words as rooms. */
+const NOTES = /\b(?:scheduler|position|(?:data|power|ups|access) points?|sockets?|satellite|sensors?|detectors?|duct|pipes?|bench(?:es)?|racks?|kva|kw|kgs?|panel|distribution board|db|msb|cylinder|consultants?|architects?|total area|carpet area|legend|below|above|void|machine room|dispenser|refrigerator|ceiling|gyp|alu|blinds?|provision|trap door|ffl|idu)\b|^(?:loc|note|ref)\b ?:|^(?:workstations?|wi-?fi \d.*)$/i;
+
+/** Layers that hold the notes of one trade. Only a real room name is taken from them. */
+const NOTE_LAYER = /ceil|light|lite|elec|power|ups|hvac|vrf|cable|cctv|fire|sprink|smoke|door|finish|floor|sched|comm|access|wld|rodent|nxg|novec|bill|equip|eqpn|speaker|grid|note|(?:^|[-_ ])(?:ac|tv)(?:$|[-_ ])/i;
+
+/** Drops what is written under a room name, such as its area and wall height. */
+function shortName(text: string) {
+  const short = text
+    .replace(/\b(?:room size|wall height|clear height|ceiling height|size)\b.*$/i, "")
+    .replace(/[-\u2013,/ ]*\(?\b\d[\d,.]* ?(?:(?:sq\.? ?(?:ft|mt?r?s?|m)|sft|m2)\b|m\u00b2)\.?\)?/gi, "")
+    .replace(/^(?:\d+ ?\/ ?\d+\b|\/)\s*/, "")
+    .replace(/\b\d[\d.]* ?(?:m|mm|mts?)? ?[xX\u00d7] ?\d[\d.]* ?(?:m|mm|mts?)?\b/gi, "")
+    .replace(/^\d{3,4} ?mm wide /i, "")
+    .replace(/_+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[-\u2013,\s]+|[-\u2013,\s]+$/g, "");
+  return short || text;
+}
+
 type Tag = { name: string; text: string; at: Pt; size: number; rank: number; added?: boolean };
 
 function readTags(labels: CadLabelModel[]): Tag[] {
   return labels.flatMap((label) => {
-    const text = label.text.replace(/\s+/g, " ").trim();
-    if (!text || text.length > 48 || CODES.test(text)) return [];
+    const text = shortName(label.text.replace(/\s+/g, " ").trim());
+    if (!text || text.length > 48 || CODES.test(text) || NOTES.test(label.text.replace(/\s+/g, " ").trim())) return [];
     const service = SERVICES.test(text);
     const words = ROOM_WORDS.test(text) || /\blift\b/i.test(text.replace(/\./g, " "));
     if (EQUIPMENT.test(text) && !/\b(?:room|area|store)\b/i.test(text)) return [];
-    const rank = words ? 3 : service ? 2 : classifyLabel(text) || /^[A-Z][A-Za-z' .-]{3,}$/.test(text) ? 1 : 0;
+    // A width written along a passage describes it and does not divide the space it runs through.
+    const rank = /^\d{3,4} ?mm wide/i.test(label.text.trim()) ? 1 : words ? 3 : service ? 2 : classifyLabel(text) || /^[A-Z][A-Za-z' .-]{3,}$/.test(text) ? 1 : 0;
+    if (rank === 1 && NOTE_LAYER.test(label.layer ?? "")) return [];
     return rank ? [{ name: roomTitle(text), text, at: [label.x, label.y] as Pt, size: label.size ?? 0.15, rank }] : [];
   });
 }
@@ -406,20 +492,14 @@ function readFixtures(fittings: CadFitting[], labels: CadLabelModel[]): ShellFix
 export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number } | null {
   const issues: string[] = [];
   const hatches = (cad.hatches ?? []).filter((hatch) => polygonArea(hatch.ring) > 0.004);
-  const hatchArea = new Map<string, number>();
-  for (const hatch of hatches) hatchArea.set(hatch.layer, (hatchArea.get(hatch.layer) ?? 0) + polygonArea(hatch.ring));
-  const hatched = (layer: string) => (hatchArea.get(layer) ?? 0) > 3;
-
-  const swings = new Set(cad.paths.filter((path) => swingOf(path.points, path.arc)));
+  const corners = roundedCorners(cad);
+  const swings = new Set(cad.paths.filter((path) => !corners.has(path) && swingOf(path.points, path.arc)));
   const segsOf = (test: (layer: string) => boolean): Seg[] =>
     cad.paths.flatMap((path) => {
-      if (!test(path.layer) || swings.has(path) || (path.arc && path.arc.r < 1.6)) return [];
+      if (!test(path.layer) || swings.has(path) || (path.arc && path.arc.r < 1.6 && !corners.has(path))) return [];
       const points = chords(path.points);
-      return points.slice(1).map((point, index) => segment(points[index], point, path.layer, path.group)).filter((seg) => seg.len > 0.015);
+      return markCurves(points.slice(1).map((point, index) => segment(points[index], point, path.layer, path.group))).filter((seg) => seg.len > 0.015);
     });
-  const partitionSegs = segsOf((layer) => isWallLayer(layer) && !hatched(layer) && !/clad/i.test(layer));
-  const baseSegs = segsOf((layer) => isWallLayer(layer) && hatched(layer));
-  const glassSegs = segsOf((layer) => isOpenLayer(layer) && !isDoorLayer(layer));
 
   const wallHatches = hatches.filter((hatch) => !/hatch/i.test(hatch.layer) || !hatches.some((other) => isWallLayer(other.layer)));
   const hatchWalls = region(wallHatches.map((hatch) => ({ ring: hatch.ring, holes: hatch.holes ?? [] })));
@@ -433,7 +513,28 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
     if (!columns.some((ring) => dist(polygonCentroid(ring), [box.x, box.y]) < 0.2)) columns.push(tidyRing(hatch.ring));
   }
 
-  const stairs = readStairs([...baseSegs, ...partitionSegs]);
+  // Many drawings fill only their columns or a few walls, so those fills say nothing about how the other walls are drawn.
+  const filledWalls = subtract(hatchWalls, grow(fromRings(columns), 0.05));
+  const drawnWalls = isEmpty(filledWalls) ? 0 : regionArea(fromRings(pairedWalls(segsOf((layer) => isWallLayer(layer) && !/clad/i.test(layer)), 0.3).quads));
+  const linesOnly = isEmpty(filledWalls) || regionArea(filledWalls) < drawnWalls * 0.25;
+  const hatchArea = new Map<string, { all: number; posts: number }>();
+  for (const hatch of hatches) {
+    const entry = hatchArea.get(hatch.layer) ?? { all: 0, posts: 0 };
+    const area = polygonArea(hatch.ring);
+    entry.all += area;
+    if (columns.some((ring) => dist(polygonCentroid(ring), polygonCentroid(hatch.ring)) < 0.3)) entry.posts += area;
+    hatchArea.set(hatch.layer, entry);
+  }
+  const hatched = (layer: string) => {
+    const { all, posts } = hatchArea.get(layer) ?? { all: 0, posts: 0 };
+    return all > 3 && (!linesOnly || posts > all * 0.5);
+  };
+  const partitionSegs = segsOf((layer) => isWallLayer(layer) && !hatched(layer) && !/clad/i.test(layer));
+  const baseSegs = segsOf((layer) => isWallLayer(layer) && hatched(layer));
+  const glassSegs = segsOf((layer) => isOpenLayer(layer) && !isDoorLayer(layer));
+  const stairSegs = segsOf((layer) => isStairLayer(layer) && !isWallLayer(layer));
+
+  const stairs = readStairs([...baseSegs, ...partitionSegs, ...stairSegs]);
   const crosses = readCrosses([...baseSegs, ...partitionSegs]);
   for (const path of cad.paths) {
     if (!path.arc || path.arc.r < 0.15 || path.arc.r > 0.6 || !isWallLayer(path.layer) || dist(path.points[0], path.points[path.points.length - 1]) > 0.01) continue;
@@ -449,14 +550,15 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
   // Drawings that draw each wall as one line have no pairs, so the line itself is the wall.
   const paired = faces.reduce((sum, seg) => sum + (pairs.covered.has(seg) ? seg.len : 0), 0);
   const total = faces.reduce((sum, seg) => sum + seg.len, 0);
-  const lone = faces.filter((seg) => !pairs.covered.has(seg) && seg.len > 0.25);
+  const lone = faces.filter((seg) => !pairs.covered.has(seg) && (seg.len > 0.25 || seg.curve));
   let partitions = fromRings(pairs.quads);
+  // Walls whose two faces are both drawn. A single line may just be a railing or the edge of a slab.
+  const thick = partitions;
   let base = hatchWalls;
   const singleLine = paired < total * 0.4;
   // Without hatched walls every wall line counts, including an outer face whose inner face is drawn room by room.
-  const linesOnly = isEmpty(hatchWalls);
   if (singleLine) partitions = union(partitions, fromRings(lone.map((seg) => strip(seg.a, seg.b, 0.1, 0.05))));
-  else if (linesOnly) partitions = union(partitions, fromRings(faces.filter((seg) => seg.len > 0.25).map((seg) => (pairs.covered.has(seg) ? strip(seg.a, seg.b, 0.01, 0.005) : strip(seg.a, seg.b, 0.06, 0.03)))));
+  else if (linesOnly) partitions = union(partitions, fromRings(faces.filter((seg) => seg.len > 0.25 || seg.curve).map((seg) => (pairs.covered.has(seg) ? strip(seg.a, seg.b, 0.01, 0.005) : strip(seg.a, seg.b, 0.06, 0.03)))));
   else {
     const touches = indexed(shapesOf(union(partitions, base)));
     partitions = union(partitions, fromRings(lone.filter((seg) => seg.len > 0.6 && touches(seg.a, 0.2) < 0.08 && touches(seg.b, 0.2) < 0.08).map((seg) => strip(seg.a, seg.b, 0.05, 0.02))));
@@ -465,8 +567,9 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
 
   // A free-standing row of small closed boxes is a line of panels or racks. Hatched walls are always walls.
   const racks = shapesOf(union(base, partitions)).filter((shape) => {
-    if (shape.holes.length < 3 || regionArea(intersect(region([shape]), base)) > shapeArea(shape) * 0.1) return false;
-    const cells = shape.holes.map(polygonArea);
+    // The hollow core of a wall drawn as two faces is a long sliver, never a cell.
+    const cells = shape.holes.filter((hole) => orientedBox(hole).short > 0.3).map(polygonArea);
+    if (cells.length < 3 || cells.reduce((sum, cell) => sum + cell, 0) < polygonArea(shape.ring) * 0.4 || regionArea(intersect(region([shape]), base)) > shapeArea(shape) * 0.1) return false;
     const around = { ring: shape.ring, holes: [] };
     return cells.every((cell) => cell < 3) && polygonArea(shape.ring) < 40 && !crosses.rings.some((ring) => shapeHas(around, ...polygonCentroid(ring))) && !cad.labels.some((label) => ROOM_WORDS.test(label.text) && shapeHas(around, label.x, label.y));
   });
@@ -476,12 +579,27 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
     partitions = subtract(partitions, taken);
   }
 
+  // Symbols drawn on a wall layer are specks standing clear of everything else. Pieces of one wall lie close together, so they are judged as a group.
+  const clusters = shapesOf(grow(union(base, partitions), 0.15));
+  const large = indexed(clusters.filter((shape) => orientedBox(shape.ring).long > 1.3));
+  // The short stub a door hangs on is a wall, however small it is.
+  const hinges = cad.paths.flatMap((path) => {
+    const swing = isDoorLayer(path.layer) ? swingOf(path.points, path.arc) : null;
+    return swing ? [swing.hinge, ...swing.ends] : [];
+  });
+  const specks = clusters.filter((shape) => {
+    const box = orientedBox(shape.ring);
+    const at: Pt = [box.x, box.y];
+    return box.long <= 1 && large(at, 1) >= 1 && !hinges.some((hinge) => dist(hinge, at) < box.long / 2 + 0.15) && !columns.some((ring) => dist(polygonCentroid(ring), at) < 0.6) && !glassSegs.some((seg) => dist(mid(seg.a, seg.b), at) < seg.len / 2 + 0.6);
+  });
+  if (specks.length) partitions = subtract(partitions, region(specks));
+
   const glassPairs = pairedWalls(glassSegs, 0.04, 0.008);
   const glass = union(fromRings(glassPairs.quads), fromRings(glassSegs.filter((seg) => !glassPairs.covered.has(seg) && seg.len > 0.4).map((seg) => strip(seg.a, seg.b, 0.05))));
 
   const solidAt = (...extra: Region[]) => indexed(shapesOf(union(base, partitions, glass, ...extra)));
   const solid = solidAt();
-  const doors = pairLeaves(readLeaves(cad, solid));
+  const doors = pairLeaves(readLeaves(cad, solid, corners));
   for (const fitting of cad.fittings ?? []) {
     if (fitting.kind !== "glassdoor") continue;
     const box = orientedBox(convexHull(fitting.points));
@@ -562,7 +680,7 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
   const drawnOnce = new Set([...stairs.used, ...crosses.used].map((seg) => keyOf(seg.a, seg.b)));
   const weak: Cut[] = cad.paths.flatMap((path) => {
     if (!isWallLayer(path.layer) && !(isOpenLayer(path.layer) && !isDoorLayer(path.layer))) return [];
-    if (swings.has(path) || (path.arc && path.arc.r < 1.6)) return [];
+    if (swings.has(path) || (path.arc && path.arc.r < 1.6 && !corners.has(path))) return [];
     const points = chords(path.points);
     const segs = points.slice(1).map((point, index) => segment(points[index], point, path.layer)).filter((seg) => seg.len > 0.015 && !drawnOnce.has(keyOf(seg.a, seg.b)));
     if (segs.reduce((sum, seg) => sum + seg.len, 0) < 0.6) return [];
@@ -598,7 +716,8 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
 
   const doorSides = doors.flatMap((door) => [0.35, -0.35].map((reach): Pt => [door.at[0] - Math.sin(door.angle) * reach, door.at[1] + Math.cos(door.angle) * reach]));
   // A name printed across a wall belongs to the side that has no name of its own.
-  const main3 = (shape: Shape) => tags.filter((tag) => tag.rank === 3 && shapeHas(shape, ...tag.at));
+  // Lift cars are read on their own, so their names never crowd out the lobby they stand in.
+  const main3 = (shape: Shape) => tags.filter((tag) => tag.rank === 3 && spaceKind(tag.name) !== "lift" && shapeHas(shape, ...tag.at));
   for (const tag of tags) {
     const host = tag.rank === 3 ? hostOf(faces2, tag.at) : undefined;
     if (!host || main3(host).length < 2) continue;
@@ -664,6 +783,8 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
       .filter((tag) => tag.rank !== 2 || area < 12)
       .map((tag) => ({ ...tag, clear: edgeDistance(shape, ...tag.at) }))
       .sort((a, b) => b.rank - a.rank || Number(SHOWER.test(a.name)) - Number(SHOWER.test(b.name)) || (area > 60 ? b.clear - a.clear : b.size - a.size || b.clear - a.clear));
+    // A minor name, such as a booth or a passage, marks one spot on a large open floor and is not the name of the floor.
+    const spots = area > 80 && ranked.length && !ranked.some((tag) => tag.rank === 3 && !/^(?:passage|corridor)$/i.test(tag.name)) ? ranked.splice(0) : [];
     const lead = ranked[0];
     const doorCount = doors.filter((door) => sides(door).includes(space)).length;
     const treads = stairs.stairs.some((stair) => contains(shape, polygonCentroid(stair.ring)));
@@ -672,12 +793,12 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
     // A space with no name, no door, and no stair, touching the outside, is an apron or a canopy.
     if (!lead && !doorCount && area < 0.8 && !crossed) continue;
     if (!lead && lifts.some((lift) => contains({ ring: shape.ring, holes: [] }, lift.tag.at))) continue;
-    const doubtful = (!lead || lead.name === "Shaft") && !doorCount && !treads && !wet && !(crossed && area < 14) && !(area < 14 && enclosed(shape, base) > 0.75) && !(linesOnly && enclosed(shape, grow(partitions, 0.1)) > 0.95);
+    const doubtful = (!lead || lead.name === "Shaft") && !doorCount && !treads && !wet && !(crossed && area < 14) && !(area < 14 && enclosed(shape, base) > 0.75) && !(linesOnly && enclosed(shape, grow(singleLine ? partitions : thick, 0.1)) > 0.95);
     const shape2 = orientedBox(shape.ring);
-    const guess: [string, ShellSpaceKind] = doorCount > 1 && !treads && !wet && (shape2.long > shape2.short * 3 || (doorCount > 2 && (2 * area) / polygonPerimeter(shape.ring) < 2)) ? ["Corridor", "other"] : treads ? ["Staircase", "staircase"] : wet ? ["Washroom", "wc"] : (crossed && area < 14) || area < 3 || (!doorCount && ((2 * area) / polygonPerimeter(shape.ring) < 0.9)) ? ["Shaft", "shaft"] : ["Unnamed Space", "other"];
+    const guess: [string, ShellSpaceKind] = doorCount > 1 && !treads && !wet && (shape2.long > shape2.short * 3 || (doorCount > 2 && (2 * area) / polygonPerimeter(shape.ring) < 2)) ? ["Corridor", "other"] : treads ? ["Staircase", "staircase"] : wet ? ["Washroom", "wc"] : (crossed && area < 14) || area < 3 || (!doorCount && ((2 * area) / polygonPerimeter(shape.ring) < 0.9)) ? ["Shaft", "shaft"] : [area > 80 ? "Open Area" : "Unnamed Space", "other"];
     const spot = labelPoint(shape);
     const box = orientedBox(shape.ring);
-    const zones = ranked.slice(1).filter((tag) => (tag.rank === 3 || tag.rank === lead!.rank) && tag.rank !== 2 && tag.name !== lead!.name);
+    const zones = lead ? ranked.slice(1).filter((tag) => tag.rank === 3 && tag.name !== lead.name) : spots.filter((tag, index) => spots.findIndex((other) => other.name === tag.name) === index);
     named.push({
       name: lead?.name ?? guess[0],
       kind: lead ? spaceKind(lead.name) : guess[1],
@@ -813,6 +934,8 @@ function dissolve(cells: Shape[], candidates: Cut[], blocked: (point: Pt) => boo
   const parent = cells.map((_, index) => index);
   const members = new Map(cells.map((_, index) => [index, [index]]));
   const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
+  const regions: Region[] = [];
+  const regionOf = (index: number) => (regions[index] ??= region([cells[index]]));
   // The same line can be offered twice, and what faces it never changes.
   const faced = new Map<unknown, Array<{ left: number; right: number; count: number }>>();
   const pairs = (cut: Cut) => {
@@ -838,7 +961,7 @@ function dissolve(cells: Shape[], candidates: Cut[], blocked: (point: Pt) => boo
         const box = boxes[index];
         if (box.x > around.x + around.w || box.y > around.y + around.d || box.x + box.w < around.x || box.y + box.d < around.y) return [];
         // Meeting at a corner is not an opening between two cells.
-        return regionArea(intersect(within(region([shape]), around), rim)) > 0.0003 ? [index] : [];
+        return regionArea(intersect(within(regionOf(index), around), rim)) > 0.0003 ? [index] : [];
       });
       beside.forEach((left, index) => beside.slice(index + 1).forEach((right) => note(left, right)));
       return [...found.values()];
@@ -916,7 +1039,10 @@ function splitByNames(space: Named, tagged: (shape: Shape) => Named, weak: Cut[]
   const lines = weak.filter((line) => !isEmpty(intersect(line.item, near(face, line.item))));
   const cuts: Cut[] = openings(space.shape).map((opening) => ({ item: fromRings([strip(opening.from, opening.to, 0.004, 0.01)]), lines: [[opening.from, opening.to]], width: 0.004, length: opening.length, drawn: false }));
   const cells = shapesOf(subtract(face, union(...cuts.map((item) => item.item), ...lines.map((line) => line.item))));
-  const owner = cells.map((cell) => names.some((tag) => shapeHas(cell, ...tag.at)));
+  const titles = cells.map((cell) => names.filter((tag) => shapeHas(cell, ...tag.at)).map((tag) => tag.name));
+  const owner = titles.map((list) => list.length > 0);
+  // One open space is often labelled with the same name several times.
+  const alike = (left: number[], right: number[]) => new Set([...left, ...right].flatMap((index) => titles[index])).size === 1;
   const doorsIn = cells.map((cell) => doorSides.filter((at) => shapeHas(cell, ...at)).length);
   const soft = cells.map((cell) => softly.some((tag) => shapeHas(cell, ...tag.at)));
   const areas = cells.map(shapeArea);
@@ -930,7 +1056,7 @@ function splitByNames(space: Named, tagged: (shape: Shape) => Named, weak: Cut[]
   // Door-sized openings wait their turn, or loose cells on both sides of one would join through it.
   const early = tight.filter((item) => item.length > 1.5).map((item) => ({ ...item, early: true }));
   const { kept, groups } = dissolve(cells, [...wide, ...early, ...tight, ...lines], (point) => !shapeHas(space.shape, ...point), (left, right, item) => {
-    if (named(left) && named(right)) return true;
+    if (named(left) && named(right)) return item.drawn || !alike(left, right);
     if (!item.length) return false;
     const least = Math.min(total(left, areas), total(right, areas));
     // Nobody walks through less than half a metre.

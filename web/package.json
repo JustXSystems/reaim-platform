@@ -12,7 +12,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts tests/cadRooms.test.ts tests/cadShell.test.ts tests/shellViews.test.ts tests/collide.test.ts tests/furnishShell.test.ts tests/share.test.ts tests/edit.test.ts tests/verify.test.ts tests/walk.test.ts tests/measure.test.ts tests/scene.test.ts tests/knowledge.test.ts tests/compliance.test.ts tests/autofix.test.ts tests/library.test.ts tests/outfit.test.ts"
+    "test": "tsx --test tests/layout.test.ts tests/samples.test.ts tests/import.test.ts tests/cadRooms.test.ts tests/cadShell.test.ts tests/cadForeign.test.ts tests/shellViews.test.ts tests/collide.test.ts tests/furnishShell.test.ts tests/share.test.ts tests/edit.test.ts tests/verify.test.ts tests/walk.test.ts tests/measure.test.ts tests/scene.test.ts tests/knowledge.test.ts tests/compliance.test.ts tests/autofix.test.ts tests/library.test.ts tests/outfit.test.ts"
   },
   "dependencies": {
     "@mlightcad/libredwg-web": "^0.10.4",

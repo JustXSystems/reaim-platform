@@ -1,6 +1,7 @@
 import { countFixtures, FIXTURE_KINDS, fixtureForBlock } from "./fixtures";
 import { classifyLabel } from "./planLabels";
 import { buildShell } from "./cadShell";
+import { inferLayers, inferUnit } from "./cadInfer";
 import { moveCadModel, type CadModel } from "./cadModel";
 import { pointInPolygon, polygonArea, polygonPerimeter } from "./roomShape";
 import { paintShell } from "./shellDraw";
@@ -17,8 +18,8 @@ export type Vertex = [number, number, number];
 
 export const CAD_UNITS: Record<number, number> = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
 
-const WALL_LAYER = /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing/i;
-const WALL_SKIP = /hatch|patt|text|name|tag|dim|area|furn|light/i;
+const WALL_LAYER = /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing|(?:^|[-_ .])(?:part|mur[os]?|muros|wand|w(?:ä|ae)nde|pared(?:es)?|parede|tabique|cloison)(?:$|[-_ .])/i;
+const WALL_SKIP = /hatch|patt|text|name|tag|dim|area|furn|light|speaker|cctv|camera|smoke|(?:^|[-_ .])pa$/i;
 const PRIMARY_WALL = /(?:^|[-_$])A-WALL(?:$|[-_./])|(?:^|[-_])WALL(?:$|[-_./0-9])/i;
 const OCCUPY_LAYER = /wall|door|partn|prtn|part-gyp|partition|glaz|col(?:umn)?|existing/i;
 const OCCUPY_SKIP = /hatch|patt|legend|detail|furn|text|name|tag|dim|area|light/i;
@@ -26,28 +27,38 @@ const OPEN_LAYER = /door|glaz|glass/i;
 const CLUTTER_LAYER =
   /light|lite|sprinkl|hvac|vrf|elect|cable|legend|ceil|grid|detector|speaker|furn|busbar|power.?point|switch.?board|patt|hatch|detail|finish|schedule|coding|door type|title|railing|ovhd|anno|note|^symbol$|^dim$|^ll$|plant|human|char|signage|plnt|wks|elev/i;
 
+/** Drawings bound into another file carry its name in front, such as `FURNITURE PLAN$0$WALL`. Only the last part is the layer. */
+const ownName = (name: string) => name.split(/\$\d+\$|\|/).pop()!;
+
 export function isClutterLayer(name: string) {
-  return CLUTTER_LAYER.test(name);
+  return CLUTTER_LAYER.test(ownName(name));
+}
+
+export function isStairLayer(name: string) {
+  return /stair|(?:^|[-_ ])strs?(?:$|[-_ ])|treppe|escalera|escalier/i.test(ownName(name)) && !/text|dim|anno|rail/i.test(ownName(name));
 }
 
 export function isWallLayer(name: string) {
-  return WALL_LAYER.test(name) && !WALL_SKIP.test(name) && !isClutterLayer(name);
+  const own = ownName(name);
+  return WALL_LAYER.test(own) && !WALL_SKIP.test(own) && !isClutterLayer(own);
 }
 
 export function isWallHatchLayer(name: string) {
-  return /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing|glaz|glass|hatch|struct|rcc|concrete/i.test(name) && !/furn|plnt|equip|title|text/i.test(name) && !isClutterLayer(name);
+  const own = ownName(name);
+  return (/glaz|glass|hatch|struct|rcc|concrete/i.test(own) || WALL_LAYER.test(own)) && !/furn|plnt|equip|title|text/i.test(own) && !isClutterLayer(own);
 }
 
 export function isOccupyLayer(name: string) {
-  return OCCUPY_LAYER.test(name) && !OCCUPY_SKIP.test(name) && !isClutterLayer(name);
+  const own = ownName(name);
+  return OCCUPY_LAYER.test(own) && !OCCUPY_SKIP.test(own) && !isClutterLayer(own);
 }
 
 export function isOpenLayer(name: string) {
-  return OPEN_LAYER.test(name) && !isClutterLayer(name);
+  return OPEN_LAYER.test(ownName(name)) && !isClutterLayer(name);
 }
 
 export function isDoorLayer(name: string) {
-  return /door/i.test(name) && !isClutterLayer(name);
+  return /door/i.test(ownName(name)) && !isClutterLayer(name);
 }
 
 export function isSanitaryLayer(name: string) {
@@ -83,18 +94,26 @@ export function cadLabelCenter(label: CadLabel): Point {
 
 export function cleanCadText(text: string) {
   return text
-    .replace(/\\P/gi, " ")
-    .replace(/\\~/g, " ")
-    .replace(/\\[Ff][^;]*;/g, "")
-    .replace(/\\[A-Za-z][^;\\]*;?/g, "")
+    .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+    // A capital P starts a new line. A small p sets the paragraph and carries its settings up to the semicolon.
+    .replace(/\\[PXN~]/g, " ")
+    .replace(/\\S([^;]*);/g, (_, stacked: string) => stacked.replace(/[\^#]/g, "/"))
+    .replace(/\\[LlOoKk]/g, "")
+    .replace(/\\[A-Za-z][^;\\]*;/g, "")
+    .replace(/\\([\\{}])/g, "$1")
+    .replace(/%%[uok]/gi, "")
+    .replace(/%%c/gi, "\u00d8")
+    .replace(/%%d/gi, "\u00b0")
+    .replace(/%%p/gi, "\u00b1")
     .replace(/(?:^|[\s{;])(?:\\)?p?[it]-?\d+(?:\.\d+)?;/gi, " ")
     .replace(/[{}]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 60);
+    .slice(0, 160);
 }
 
-export type CadHatchRing = { layer: string; ring: Point[]; holes?: Point[][]; solid?: boolean };
+/** `unknown` marks a fill whose layer name does not say what it is. */
+export type CadHatchRing = { layer: string; ring: Point[]; holes?: Point[][]; solid?: boolean; unknown?: boolean };
 
 type HatchEdge = {
   type?: number;
@@ -395,6 +414,66 @@ function floorPlate(wallPaths: CadPath[], occupyPaths: CadPath[], seeds: Point[]
   return structural ?? (wallPoints.length >= 8 ? plateBox(wallPoints) : spanOf(wallPoints));
 }
 
+/**
+ * Finds the floor plan on a sheet that may also hold elevations, details, or plans of other floors.
+ * Walls that stand within a few metres of each other belong together, and the group with the most walls and room names wins.
+ */
+function mainPlan(paths: CadPath[], seeds: Point[], metre: number): { box: Box; others: number } | null {
+  const size = 2 * metre;
+  const reach = (path: CadPath) => {
+    const box = spanOf(path)!;
+    return Math.max(box.x1 - box.x0, box.y1 - box.y0);
+  };
+  const cells = new Map<string, { x: number; y: number; length: number; box: Box }>();
+  for (const path of paths) {
+    for (let index = 1; index < path.length; index += 1) {
+      const [a, b] = [path[index - 1], path[index]];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      // Symbols and hatching are made of tiny strokes. Curved walls are too, but they come as one long path.
+      if (length < 0.5 * metre && (path.length < 12 || reach(path) < 2 * metre)) continue;
+      if (length > 500 * metre) continue;
+      const steps = Math.max(1, Math.ceil(length / (size / 2)));
+      for (let step = 0; step < steps; step += 1) {
+        const part = (at: number): Point => [a[0] + ((b[0] - a[0]) * at) / steps, a[1] + ((b[1] - a[1]) * at) / steps];
+        const piece = spanOf([part(step), part(step + 1)])!;
+        const [x, y] = [Math.floor(part(step + 0.5)[0] / size), Math.floor(part(step + 0.5)[1] / size)];
+        const cell = cells.get(`${x}:${y}`);
+        if (cell) {
+          cell.length += length / steps;
+          cell.box = unionBox(cell.box, piece);
+        } else cells.set(`${x}:${y}`, { x, y, length: length / steps, box: piece });
+      }
+    }
+  }
+  const groups: Array<{ box: Box; score: number }> = [];
+  const seen = new Set<string>();
+  for (const [key, first] of cells) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const stack = [first];
+    const group = { box: first.box, score: 0 };
+    while (stack.length) {
+      const cell = stack.pop()!;
+      group.box = unionBox(group.box, cell.box);
+      group.score += cell.length / metre;
+      for (let dx = -3; dx <= 3; dx += 1) {
+        for (let dy = -3; dy <= 3; dy += 1) {
+          const next = `${cell.x + dx}:${cell.y + dy}`;
+          if (seen.has(next) || !cells.has(next)) continue;
+          seen.add(next);
+          stack.push(cells.get(next)!);
+        }
+      }
+    }
+    group.score += 8 * seeds.filter((point) => inside(point, group.box, 0)).length;
+    groups.push(group);
+  }
+  groups.sort((left, right) => right.score - left.score);
+  const [best] = groups;
+  if (!best || best.box.x1 - best.box.x0 < 2 * metre || best.box.y1 - best.box.y0 < 2 * metre) return null;
+  return { box: best.box, others: groups.filter((group) => group !== best && group.score > best.score * 0.25).length };
+}
+
 function plateSource(wallPaths: CadPath[]) {
   const primary = wallPaths.filter((path) => PRIMARY_WALL.test(path.layer || ""));
   if (primary.length < 4) return wallPaths;
@@ -411,16 +490,47 @@ function strokeKind(path: CadPath): "wall" | "open" | "fine" {
   return "fine";
 }
 
-export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = [], fittings: CadFitting[] = []) {
+/** The size of the drawing without the few stray items that often sit far away from it. */
+function coreSpan(paths: CadPath[]) {
+  const ends = paths.flatMap((path) => [path[0], path[path.length - 1]]);
+  const along = (axis: 0 | 1) => {
+    const sorted = ends.map((point) => point[axis]).sort((left, right) => left - right);
+    return percentile(sorted, 0.95) - percentile(sorted, 0.05);
+  };
+  return Math.max(along(0), along(1), 0.001);
+}
+
+type Assembled = ReturnType<typeof assembleOnce>;
+
+/** How much of a building a reading explains: its floor, and the printed rooms found inside it. */
+function readingScore({ cad: { shell } }: Assembled) {
+  return shell ? (shell.gross * (1 + shell.rooms.filter((room) => room.printed).length)) / shell.outline.length : 0;
+}
+
+/** Reads a drawing by its layer names first, then by the shape of its lines when the names do not lead to a building. */
+export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = [], fittings: CadFitting[] = []): Assembled {
   if (!paths.length) {
     throw new Error("No lines were found in this drawing. Export the plan view from model space and import it again.");
   }
+  const unitScale = inferUnit(paths, coreSpan(paths), CAD_UNITS[unit]);
+  const metre = 1 / unitScale;
+  const named = assembleOnce(paths, labels, symbols, unitScale, hatches.filter((hatch) => !hatch.unknown), fittings);
+  const walls = paths.reduce((sum, path) => sum + (path.wl ? path.slice(1).reduce((length, point, index) => length + Math.hypot(point[0] - path[index][0], point[1] - path[index][1]), 0) : 0), 0);
+  if (named.cad.shell && named.cad.shell.outline.length < 3 && walls > 20 * metre) return named;
+  let shaped = named;
+  for (const found of inferLayers(paths, hatches, metre)) {
+    const next = assembleOnce(found.paths, labels, symbols, unitScale, found.hatches, fittings);
+    if (readingScore(next) > readingScore(shaped)) shaped = next;
+  }
+  if (shaped === named) return named;
+  shaped.cad.shell!.issues.unshift("The layer names in this file do not say which lines are walls, so walls and doors were recognised by their shape. Check them against the drawing.");
+  return shaped;
+}
 
+function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unitScale: number, hatches: CadHatchRing[], fittings: CadFitting[]) {
   const wallPaths = paths.filter((path) => path.wl);
   const occupyPaths = paths.filter((path) => isOccupyLayer(path.layer || ""));
   const raw = spanOf(paths.flatMap((path) => path))!;
-  const rawWidth = Math.max(raw.x1 - raw.x0, 0.001);
-  const unitScale = CAD_UNITS[unit] ?? (rawWidth > 1000 ? 0.001 : 1);
   const metre = 1 / Math.max(unitScale, 1e-9);
   const seeds = labels
     .filter(([, , label]) => {
@@ -429,7 +539,9 @@ export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols
     })
     .map(([point]) => point);
   const source = plateSource(wallPaths);
+  const plan = mainPlan(paths.filter((path) => path.wl || path.kind === "open"), seeds, metre);
   const plate =
+    plan?.box ??
     floorPlate(source.length ? source : wallPaths, occupyPaths.length >= 4 ? occupyPaths : source, seeds, metre) ??
     plateBox(paths.flatMap((path) => [path[0], path[path.length - 1]])) ??
     raw;
@@ -544,6 +656,7 @@ export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols
   };
 
   const built = buildShell(cad);
+  if (built && plan?.others) built.shell.issues.unshift(`This file holds ${plan.others + 1} separate plans. The largest one was imported.`);
   if (!built) return { canvas, widthMetres: width * unitScale, labels: read, cad, plate: [36, 36, width * scale, height * scale] as Plate };
   const moved: CadModel = { ...moveCadModel(cad, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
   // The import preview shows the structure that will be converted, at the same crop.

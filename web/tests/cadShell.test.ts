@@ -190,6 +190,17 @@ describe("structure from CAD vectors", () => {
     assert.deepEqual(shell.doors.map((item) => item.kind), ["exit"]);
   });
 
+  test("a door hung on a short free-standing stub is kept, and a stray mark is not a wall", () => {
+    const shell = read({
+      paths: [...door([6, 4], 0.65, Math.PI / 2, 0, 1), line("N-PRTN-GYP", [9, 5], [9.3, 5], [9.3, 5.3], [9, 5.3], [9, 5])],
+      hatches: [...shellWalls, base(box(5.85, 3.95, 6, 4.05)), base(box(6, 4.65, 6.1, 4.8))],
+      labels: [{ text: "LADIES TOILET", x: 3, y: 4 }],
+    });
+    assert.equal(shell.doors.length, 1);
+    assert.equal(shell.walls.some((wall) => shapeHas(wall, 5.92, 4)), true, "the stub was removed");
+    assert.equal(shell.walls.some((wall) => shapeHas(wall, 9, 5.15)), false, "the stray mark became a wall");
+  });
+
   test("a service name printed inside a room never turns its door into a shaft door", () => {
     const shell = read({
       paths: [...faces(5.95, 0.2, 6.05, 3), ...faces(5.95, 3.9, 6.05, 7.8), ...door([6, 3], 0.9, Math.PI / 2, 0, 1)],

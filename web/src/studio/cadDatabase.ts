@@ -6,6 +6,7 @@ import {
   hatchRings,
   isClutterLayer,
   isOpenLayer,
+  isWallLayer,
   isSanitaryLayer,
   isWallHatchLayer,
   markPath,
@@ -44,12 +45,13 @@ type EntityCircle = CadEntity & { center: EntityPoint; radius: number };
 type EntitySpline = CadEntity & { controlPoints?: EntityPoint[]; fitPoints?: EntityPoint[] };
 type EntityText = CadEntity & { text: string; startPoint?: EntityPoint; insertionPoint?: EntityPoint; endPoint?: EntityPoint; textHeight?: number; rotation?: number; halign?: number; valign?: number; attachmentPoint?: number; extentsWidth?: number };
 type EntityHatch = CadEntity & { solidFill?: number; boundaryPaths?: Parameters<typeof hatchRings>[0] };
+export type CadLayer = { name: string; off?: boolean; frozen?: boolean };
 export type CadBlock = { name: string; basePoint: EntityPoint; entities: CadEntity[] };
 /** What either file format is read into. Angles are in radians. */
 export type CadDatabase = {
   header: { INSUNITS?: number };
   entities: CadEntity[];
-  tables: { BLOCK_RECORD: { entries: CadBlock[] } };
+  tables: { BLOCK_RECORD: { entries: CadBlock[] }; LAYER?: { entries: CadLayer[] } };
 };
 
 function layerOf(entity: CadEntity, fallback: string) {
@@ -71,13 +73,31 @@ export function drawingFromDatabase(db: CadDatabase) {
   const fittings: CadFitting[] = [];
   let count = 0;
   let groups = 0;
+  const off = new Set<string>();
+  const frozen = new Set<string>();
+  for (const layer of db.tables.LAYER?.entries ?? []) {
+    if (layer.off) off.add(layer.name);
+    if (layer.frozen) frozen.add(layer.name);
+  }
+
+  const wallCounts = new Map<string, number>();
+  /** How many wall lines a block holds, with everything placed inside it. */
+  const wallsIn = (name: string, depth = 0): number => {
+    const known = wallCounts.get(name);
+    if (known !== undefined || depth > 7) return known ?? 0;
+    wallCounts.set(name, 0);
+    const total = (blocks.get(name)?.entities ?? []).reduce((sum, entity) => sum + (entity.type === "INSERT" ? wallsIn((entity as EntityInsert).name, depth + 1) : Number(isWallLayer(entity.layer ?? ""))), 0);
+    wallCounts.set(name, total);
+    return total;
+  };
 
   const walk = (items: CadEntity[], transform: (point: Point) => Point, depth: number, layer = "0", inFixture = false, group = 0) => {
     for (let index = 0; index < items.length && count < 180000; index += 1) {
       const entity = items[index];
       if (entity.isInPaperSpace || entity.isVisible === false) continue;
       const name = layerOf(entity, layer);
-      const clutter = isClutterLayer(name);
+      if (frozen.has(name)) continue;
+      const clutter = isClutterLayer(name) || off.has(name);
       const put = (points: Point[], arc?: CadArc) => {
         if (points.length < 2 || clutter) return;
         const path = markPath(points.map(transform), name);
@@ -107,11 +127,12 @@ export function drawingFromDatabase(db: CadDatabase) {
         const arc = entity as EntityArc;
         put(arcPoints(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.endAngle, true), { ...arc.center, r: arc.radius });
       } else if (entity.type === "HATCH") {
-        if (!clutter && isWallHatchLayer(name)) {
+        if (!clutter) {
+          const unknown = !isWallHatchLayer(name);
           const hatch = entity as EntityHatch;
           for (const { ring, holes } of nestRings(hatchRings(hatch.boundaryPaths).map((item) => item.map(transform)))) {
-            hatches.push({ layer: name, ring, holes, solid: Boolean(hatch.solidFill) });
-            count += 1;
+            hatches.push({ layer: name, ring, holes, solid: Boolean(hatch.solidFill), ...(unknown ? { unknown } : {}) });
+            if (!unknown) count += 1;
           }
         }
       } else if (entity.type === "SPLINE") {
@@ -125,7 +146,7 @@ export function drawingFromDatabase(db: CadDatabase) {
         const mapped = transform(point);
         const top = transform([point[0], point[1] + height]);
         const value = cleanCadText(String(text.text ?? ""));
-        if (value) {
+        if (value && !off.has(name)) {
           const size = Math.hypot(mapped[0] - top[0], mapped[1] - top[1]);
           const item: CadLabel = [mapped, size, value, entity.type];
           item.layer = name;
@@ -136,7 +157,8 @@ export function drawingFromDatabase(db: CadDatabase) {
         }
       } else if (entity.type === "INSERT" && depth < 8) {
         const insert = entity as EntityInsert;
-        if (clutter && !fixtureForBlock(insert.name)) continue;
+        // A whole building is often placed as one block on whatever layer was current, and its own layers still show.
+        if (clutter && !fixtureForBlock(insert.name) && wallsIn(insert.name) < 40) continue;
         const block = blocks.get(insert.name);
         if (!block) continue;
         const sx = insert.xScale || 1;

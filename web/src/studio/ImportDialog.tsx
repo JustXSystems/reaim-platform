@@ -126,6 +126,16 @@ export function ImportDialog({
           <p>{plan.cropLocked ? "Crop locked onto the floor plate." : "Crop is using the sheet bounds. Check the amber corners."}</p>
           <p>{labels.length ? `Labels: ${labels.join(", ")}` : "No room labels were read from this sheet."}</p>
           {plan.unread ? <p className="studio-import-warn">This sheet looks unread. Confirm the crop and width before converting.</p> : null}
+          {plan.cad && !plan.cad.shell ? (
+            <p className="studio-import-warn">
+              No closed building outline was found in this drawing. Check that the floor plan is in model space, that its wall layers are switched on, and that linked drawings (xrefs) are bound into the file.
+            </p>
+          ) : null}
+          {plan.cad?.shell?.issues.filter((issue) => /^(?:The layer names in this file|This file holds)/.test(issue)).map((issue) => (
+            <p key={issue} className="studio-import-warn">
+              {issue}
+            </p>
+          ))}
         </div>
         {plan.pages > 1 ? (
           <label>

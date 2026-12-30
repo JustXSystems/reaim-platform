@@ -67,9 +67,10 @@ export function roomTitle(value: string) {
   const mixed = /[a-z]/.test(text);
   return text.replace(/[A-Za-z][A-Za-z.'\u2019]*/g, (word) => {
     const upper = word.toUpperCase();
-    if (ACRONYMS.test(upper) || (mixed && word.length > 1 && word === upper)) return upper;
+    // A short word without a vowel is an abbreviation, apart from the usual shortened words.
+    if (ACRONYMS.test(upper) || (/^[B-DF-HJ-NP-TV-XZ]{2,4}$/.test(upper) && !/^(?:RM|DR|MR|MRS|ST|NR|DN)$/.test(upper)) || (mixed && word.length > 1 && word === upper)) return upper;
     return upper[0] + word.slice(1).toLowerCase();
-  });
+  }).replace(/\bAt&t\b/gi, "AT&T");
 }
 
 function title(value: string) {
