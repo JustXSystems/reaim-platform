@@ -47,7 +47,7 @@ describe("compliance rule packs", () => {
 
   test("a published pack version keeps its content", () => {
     // Existing databases ignore edits to a published version. Give a changed pack a new version and a later date.
-    const published: Record<string, string> = { "in@2026.2": "2aa4d81639d24b8f", "in-ka@2026.1": "ae852c96460eb35b", "in-ka-bengaluru@2026.1": "fd26f2b214ce3351" };
+    const published: Record<string, string> = { "in@2026.3": "72312970f44c6950", "in-ka@2026.1": "ae852c96460eb35b", "in-ka-bengaluru@2026.1": "fd26f2b214ce3351" };
     for (const pack of BUNDLED_PACKS) {
       const key = `${pack.id}@${pack.version}`;
       assert.equal(createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16), published[key], `${key} changed without a new version`);

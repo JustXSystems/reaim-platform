@@ -77,7 +77,7 @@ snippet_conf() {
     gzip_min_length 1024;
     gzip_types application/json text/x-component text/css application/javascript text/plain image/svg+xml;"
   cat <<EOF
-# ReAIM Layout Studio, pre-production. Written by $NAME; changes made here are replaced by the next deployment.
+# ViDiT Layout Studio, pre-production. Written by $NAME; changes made here are replaced by the next deployment.
 
 # Files with their content in the name. They come straight from disk, compressed in advance, and never change.
 location ^~ $BASE/_next/static/ {
@@ -188,7 +188,7 @@ write_access() { # open|protected
   if [ "$1" = open ]; then
     echo "# Anyone can use this site." | put "$ACCESS"
   else
-    printf 'auth_basic "ReAIM pre-production";\nauth_basic_user_file %s;\n' "$PASSWORDS" | put "$ACCESS"
+    printf 'auth_basic "ViDiT pre-production";\nauth_basic_user_file %s;\n' "$PASSWORDS" | put "$ACCESS"
   fi
 }
 

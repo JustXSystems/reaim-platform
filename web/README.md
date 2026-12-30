@@ -1,3 +1,3 @@
-# ReAIM AI web
+# ViDiT web
 
 Next.js dashboard and studio shell. See the repository root [`README.md`](../README.md) for local setup.

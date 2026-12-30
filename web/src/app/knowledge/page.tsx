@@ -3,7 +3,7 @@ import { KnowledgeEditor } from "@/knowledge/KnowledgeEditor";
 import type { KnowledgeBase, KnowledgeRevision } from "@/knowledge/types";
 import { getKnowledge, listKnowledgeRevisions } from "@/lib/api";
 
-export const metadata = { title: "Knowledge Base · ReAIM AI" };
+export const metadata = { title: "Knowledge Base · ViDiT" };
 
 export default async function KnowledgePage() {
   let base: KnowledgeBase | null = null;

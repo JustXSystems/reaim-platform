@@ -1,10 +1,10 @@
-# ReAIM AI Platform
+# ViDiT Platform
 
-Layout Studio and commercial fit-out platform for **ReAIM AI**, built by **JustXSystems**.
+Layout Studio and commercial fit-out platform for **ViDiT**, built by **JustXSystems**.
 
 | | |
 |--|--|
-| **Client** | ReAIM AI |
+| **Client** | ViDiT |
 | **Phase 1** | Layout Studio — brief or floor plan to an editable 2D/3D design |
 | **Stack** | Next.js · FastAPI · PostgreSQL |
 | **Repo** | https://github.com/JustXSystems/reaim-platform |

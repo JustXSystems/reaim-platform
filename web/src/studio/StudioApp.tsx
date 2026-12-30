@@ -856,7 +856,7 @@ export function StudioApp({
         setSelected(null);
         setToast(`Opened ${next.meta.proj}.`);
       } catch (error) {
-        setToast(error instanceof Error ? error.message : "This is not a ReAIM project file. Choose a .json file made with Save file.");
+        setToast(error instanceof Error ? error.message : "This is not a ViDiT project file. Choose a .json file made with Save file.");
       }
       return;
     }

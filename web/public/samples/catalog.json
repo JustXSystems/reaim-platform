@@ -285,7 +285,7 @@
       "scale": "sheet",
       "topology": "compact",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-wide-plate",
@@ -298,7 +298,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-deep-plate",
@@ -311,7 +311,7 @@
       "scale": "sheet",
       "topology": "deep",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-square-plate",
@@ -324,7 +324,7 @@
       "scale": "sheet",
       "topology": "square",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-campus-plate",
@@ -337,7 +337,7 @@
       "scale": "sheet",
       "topology": "campus",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-centimetre-plate",
@@ -350,7 +350,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-core-shell",
@@ -363,7 +363,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-l-wing",
@@ -376,7 +376,7 @@
       "scale": "sheet",
       "topology": "deep",
       "license": "Original",
-      "source": "Original ReAIM CAD sample with title-block dimensions."
+      "source": "Original ViDiT CAD sample with title-block dimensions."
     },
     {
       "id": "cad-cowork-loft",
@@ -389,7 +389,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "cad-clinic-floor",
@@ -402,7 +402,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "cad-tower-typical",
@@ -415,7 +415,7 @@
       "scale": "sheet",
       "topology": "square",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "cad-warehouse-office",
@@ -428,7 +428,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "cad-courtyard",
@@ -441,7 +441,7 @@
       "scale": "sheet",
       "topology": "square",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "cad-dual-core",
@@ -454,7 +454,7 @@
       "scale": "sheet",
       "topology": "wide",
       "license": "Original",
-      "source": "Original ReAIM CAD PDF sheet with title-block dimensions."
+      "source": "Original ViDiT CAD PDF sheet with title-block dimensions."
     },
     {
       "id": "dxf-compact-suite",

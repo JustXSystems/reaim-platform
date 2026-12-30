@@ -3,11 +3,11 @@
     {
       "id": "in",
       "name": "India · NBC 2016",
-      "version": "2026.2",
+      "version": "2026.3",
       "jurisdiction": {
         "country": "IN"
       },
-      "effectiveFrom": "2026-12-29",
+      "effectiveFrom": "2026-12-30",
       "status": "published",
       "rules": [
         {
@@ -188,7 +188,7 @@
           "category": "fire",
           "severity": "mandatory",
           "source": {
-            "code": "ReAIM workplace planning standard",
+            "code": "ViDiT workplace planning standard",
             "clause": "about 150 persons per staircase, based on NBC 2016 Part 4, Table 4"
           },
           "measure": "egress.stairCapacity",
@@ -373,7 +373,7 @@
           "category": "access",
           "severity": "mandatory",
           "source": {
-            "code": "ReAIM workplace planning standard",
+            "code": "ViDiT workplace planning standard",
             "clause": "secondary passages, above the 0.75 m minimum of NBC 2016 Part 3, 12.12"
           },
           "measure": "access.aisleWidth",
@@ -391,7 +391,7 @@
           "category": "access",
           "severity": "mandatory",
           "source": {
-            "code": "ReAIM workplace planning standard",
+            "code": "ViDiT workplace planning standard",
             "clause": "facade clearance"
           },
           "measure": "access.facadeClearance",

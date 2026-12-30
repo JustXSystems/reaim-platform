@@ -56,7 +56,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="ReAIM AI API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="ViDiT API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

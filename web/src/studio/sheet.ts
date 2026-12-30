@@ -302,7 +302,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     ${grid}${dims}
     <g transform="translate(${ox} ${oy}) scale(${k})">${drawing}</g>
     ${labels}${key}${schedule}${scaleBar}
-    <text x="306" y="213" font-size="6" fill="${ink}" font-weight="700">ReAIM AI</text>
+    <text x="306" y="213" font-size="6" fill="${ink}" font-weight="700">ViDiT</text>
     <text x="306" y="226" font-size="2.7" fill="${muted}">Project</text>
     <text x="306" y="232" font-size="4.4" fill="${ink}" font-weight="700">${escapeHtml(meta.proj)}</text>
     <text x="306" y="244" font-size="2.7" fill="${muted}">Drawing</text>
@@ -314,7 +314,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     <text x="306" y="276" font-size="2.7" fill="${muted}">Date</text>
     <text x="306" y="282" font-size="3.4" fill="${ink}">${date}</text>
     <text x="361" y="276" font-size="2.7" fill="${muted}">Drawn by</text>
-    <text x="361" y="282" font-size="3.2" fill="${ink}">${escapeHtml(meta.by || "ReAIM AI studio")}</text>
+    <text x="361" y="282" font-size="3.2" fill="${ink}">${escapeHtml(meta.by || "ViDiT studio")}</text>
     <text x="361" y="288" font-size="3.2" fill="${accent}">Not for construction</text>
   </svg>`;
 }

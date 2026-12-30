@@ -233,7 +233,7 @@ function cleanEntity(value: unknown, index: number): Entity | null {
 
 export function sanitizeDoc(value: unknown): LayoutDoc {
   const doc = value as Partial<LayoutDoc> | undefined;
-  if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
+  if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ViDiT project file. Choose a .json file made with Save file.");
   const shell = cleanShell(doc.shell);
   const made = Array.isArray(doc.made) ? doc.made.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
   return {
@@ -263,7 +263,7 @@ function cleanDoc(value: unknown): LayoutDoc {
 export function parseProjectFile(raw: string): Partial<StudioState> {
   const parsed = JSON.parse(raw) as Record<string, unknown>;
   if (parsed.app !== "reaim" || !parsed.opt) {
-    throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
+    throw new Error("This is not a ViDiT project file. Choose a .json file made with Save file.");
   }
   const options = parsed.opt as Record<string, unknown>;
   const briefIn = (parsed.brief ?? {}) as Partial<Brief>;

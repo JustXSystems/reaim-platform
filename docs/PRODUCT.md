@@ -1,6 +1,6 @@
-# ReAIM AI product
+# ViDiT product
 
-ReAIM AI is a commercial office fit-out platform. The long-term product runs from layout to handover: design, estimate, BOQ, vendors, procurement, site execution, and ESG.
+ViDiT is a commercial office fit-out platform. The long-term product runs from layout to handover: design, estimate, BOQ, vendors, procurement, site execution, and ESG.
 
 Phase 1 is **Layout Studio**. A designer starts from a short brief or an uploaded floor plan, reviews three layout options, edits the plan in 2D, previews it in 3D, and saves or exports the result.
 

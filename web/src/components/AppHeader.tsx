@@ -13,10 +13,10 @@ export function AppHeader({
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
         <Link href="/" className="flex items-center gap-3">
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-amber text-sm font-bold text-midnight">
-            R
+            V
           </span>
           <span>
-            <span className="block text-lg font-semibold tracking-tight">ReAIM AI</span>
+            <span className="block text-lg font-semibold tracking-tight">ViDiT</span>
             <span className="block text-xs text-platinum/70">Layout Studio</span>
           </span>
         </Link>

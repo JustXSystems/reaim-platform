@@ -8,8 +8,8 @@ const hanken = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "ReAIM AI Layout Studio",
-  description: "Commercial fit-out design studio by JustXSystems for ReAIM AI",
+  title: "ViDiT Layout Studio",
+  description: "ViDiT, the commercial fit-out design studio by JustXSystems",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

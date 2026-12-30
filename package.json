@@ -2,7 +2,7 @@
   "name": "reaim-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "ReAIM AI Layout Studio and commercial fit-out platform",
+  "description": "ViDiT Layout Studio and commercial fit-out platform",
   "scripts": {
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
