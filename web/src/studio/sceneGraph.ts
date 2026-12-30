@@ -322,7 +322,20 @@ export function populateStudioScene(
         const [x1, y1] = entity.poly[(index + 1) % entity.poly.length];
         const length = Math.hypot(x1 - x0, y1 - y0);
         if (length < 0.08) continue;
-        add("b", glass ? "glass" : "wall", (x0 + x1) / 2, (y0 + y1) / 2, 0, length, glass ? 0.03 : 0.12, wallHeight, 0, -Math.atan2(y1 - y0, x1 - x0));
+        const [ux, uy] = [(x1 - x0) / length, (y1 - y0) / length];
+        const wall = (name: string, from: number, to: number, base: number, partHeight: number, thickness: number) => {
+          if (to - from > 0.02) add("b", name, x0 + (ux * (from + to)) / 2, y0 + (uy * (from + to)) / 2, base, to - from, thickness, partHeight, 0, -Math.atan2(uy, ux));
+        };
+        const along = (door.x - x0) * ux + (door.y - y0) * uy;
+        const opens = along > 0 && along < length && Math.abs((door.y - y0) * ux - (door.x - x0) * uy) < 0.02;
+        const half = (entity.dw ?? 0.9) / 2;
+        const [left, right] = [Math.max(0, along - half), Math.min(length, along + half)];
+        for (const [from, to] of opens ? [[0, left], [right, length]] : [[0, length]]) {
+          wall(glass ? "glass" : "wall", from, to, glass ? 0.05 : 0, glass ? wallHeight - 0.1 : wallHeight, glass ? 0.03 : 0.12);
+          if (glass) wall("dark", from, to, 0, 0.06, 0.06);
+        }
+        if (glass) wall("dark", 0, length, wallHeight - 0.06, 0.06, 0.06);
+        else if (opens && detailed) wall("wall", left, right, 2.1, wallHeight - 2.1, 0.12);
       }
       continue;
     }

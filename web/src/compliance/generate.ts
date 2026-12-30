@@ -1,6 +1,7 @@
 import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
 import { completeFacilities } from "@/studio/facilities";
+import { furnishShell } from "@/studio/furnishShell";
 import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import { hasPlanGeometry, layoutCandidatesFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
 import { designReview } from "@/studio/review";
@@ -168,6 +169,8 @@ function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: 
 
 /** Repairs an edited layout in place and reports what changed. */
 export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defaultContext()) {
+  // The walls of a drawn building are fixed, so there is nothing to move.
+  if (doc.shell) return { doc, changed: false };
   const limits = constraintsFor(doc.W, doc.D, deskSeats(doc), context);
   const settled = settle(doc, context, limits, hasPlanGeometry(doc));
   if (settled.doc === doc) return { doc, changed: false };
@@ -190,6 +193,10 @@ export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, va
   const planning = withPlanningHeadcount(context, brief.ws);
   const limits = constraintsFor(doc.W, doc.D, brief.ws, planning);
   const shell = planShell(doc, limits, planning);
+  if (doc.shell) {
+    const furnished = furnishShell(shell, brief, option, variation, planning);
+    return annotate(furnished, evaluateCompliance(furnished, planning));
+  }
   return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true, { W: doc.W, D: doc.D, seats: brief.ws });
 }
 

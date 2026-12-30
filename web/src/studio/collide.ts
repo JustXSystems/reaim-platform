@@ -14,22 +14,23 @@ export function overlapDepth(a: Ring, b: Ring) {
   let depth = Infinity;
   for (const ring of [a, b]) {
     for (let index = 0; index < ring.length; index += 1) {
-      const [x1, y1] = ring[index];
-      const [x2, y2] = ring[(index + 1) % ring.length];
-      const length = Math.hypot(x2 - x1, y2 - y1);
+      const p = ring[index];
+      const q = ring[(index + 1) % ring.length];
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (length < 1e-9) continue;
-      const [nx, ny] = [(y2 - y1) / length, (x1 - x2) / length];
-      const span = (points: Ring) => {
-        let [low, high] = [Infinity, -Infinity];
-        for (const [x, y] of points) {
-          const value = x * nx + y * ny;
-          low = Math.min(low, value);
-          high = Math.max(high, value);
-        }
-        return [low, high];
-      };
-      const [a0, a1] = span(a);
-      const [b0, b1] = span(b);
+      const nx = (q[1] - p[1]) / length;
+      const ny = (p[0] - q[0]) / length;
+      let [a0, a1, b0, b1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const point of a) {
+        const value = point[0] * nx + point[1] * ny;
+        if (value < a0) a0 = value;
+        if (value > a1) a1 = value;
+      }
+      for (const point of b) {
+        const value = point[0] * nx + point[1] * ny;
+        if (value < b0) b0 = value;
+        if (value > b1) b1 = value;
+      }
       depth = Math.min(depth, Math.min(a1, b1) - Math.max(a0, b0));
       if (depth <= 0) return depth;
     }
@@ -38,13 +39,16 @@ export function overlapDepth(a: Ring, b: Ring) {
 }
 
 /** True when a line passes through a convex outline whose corners run clockwise on the plan. */
-function enters([ax, ay]: Pt, [bx, by]: Pt, ring: Ring) {
-  let [from, to] = [0, 1];
+function enters(a: Pt, b: Pt, ring: Ring) {
+  let from = 0;
+  let to = 1;
   for (let index = 0; index < ring.length; index += 1) {
-    const [x1, y1] = ring[index];
-    const [x2, y2] = ring[(index + 1) % ring.length];
-    const side = (x: number, y: number) => (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
-    const [start, end] = [side(ax, ay), side(bx, by)];
+    const p = ring[index];
+    const q = ring[index + 1 < ring.length ? index + 1 : 0];
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const start = dx * (a[1] - p[1]) - dy * (a[0] - p[0]);
+    const end = dx * (b[1] - p[1]) - dy * (b[0] - p[0]);
     if (start <= 0 && end <= 0) return false;
     if (start < 0) from = Math.max(from, start / (start - end));
     else if (end < 0) to = Math.min(to, start / (start - end));
@@ -54,7 +58,16 @@ function enters([ax, ay]: Pt, [bx, by]: Pt, ring: Ring) {
 }
 
 /** True when a convex outline crosses the line of a ring of any shape. */
-export const crossesRing = (item: Ring, ring: Ring) => ring.some((point, index) => enters(point, ring[(index + 1) % ring.length], item));
+export function crossesRing(item: Ring, ring: Ring) {
+  const { x, y, w, d } = polygonBox(item);
+  for (let index = 0; index < ring.length; index += 1) {
+    const a = ring[index];
+    const b = ring[index + 1 < ring.length ? index + 1 : 0];
+    if ((a[0] < x && b[0] < x) || (a[0] > x + w && b[0] > x + w) || (a[1] < y && b[1] < y) || (a[1] > y + d && b[1] > y + d)) continue;
+    if (enters(a, b, item)) return true;
+  }
+  return false;
+}
 
 /** True when a convex outline lies fully inside a ring of any shape. */
 export const insideRing = (item: Ring, ring: Ring) => pointInPolygon(item[0], ring) && !crossesRing(item, ring);

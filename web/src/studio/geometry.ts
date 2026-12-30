@@ -80,13 +80,14 @@ export function solidBox(entity: Entity): Rect {
   return { x: entity.x + x - w / 2, y: entity.y + y - d / 2, w, d };
 }
 
-export function doorAt(entity: Entity) {
+/** Centre of a room door. `h` is 1 on a wall that runs mostly left to right, and `tilt` is how far that wall leans, in radians. */
+export function doorAt(entity: Entity): { x: number; y: number; h: number; tilt: number } {
   const box = rect(entity);
   if (entity.poly && entity.poly.length >= 3) return doorOnRing(entity, entity.poly, box);
   if (entity.door === "s" || entity.door === "n") {
-    return { x: box.x + box.w * (entity.dp ?? 0.8), y: entity.door === "s" ? box.y + box.d : box.y, h: 1 };
+    return { x: box.x + box.w * (entity.dp ?? 0.8), y: entity.door === "s" ? box.y + box.d : box.y, h: 1, tilt: 0 };
   }
-  return { x: entity.door === "e" ? box.x + box.w : box.x, y: box.y + box.d * (entity.dp ?? 0.8), h: 0 };
+  return { x: entity.door === "e" ? box.x + box.w : box.x, y: box.y + box.d * (entity.dp ?? 0.8), h: 0, tilt: 0 };
 }
 
 /** Puts the door of a room with a free shape on the wall that faces its side. */
@@ -96,15 +97,18 @@ function doorOnRing(entity: Entity, ring: Ring, box: Rect) {
   const [low, size] = upright ? [box.x, box.w] : [box.y, box.d];
   const along = Math.min(low + size * 0.98, Math.max(low + size * 0.02, low + size * (entity.dp ?? 0.8)));
   let at = far ? -Infinity : Infinity;
+  let slope = 0;
   ring.forEach((a, index) => {
     const b = ring[(index + 1) % ring.length];
     const [p, q] = upright ? [a, b] : [[a[1], a[0]], [b[1], b[0]]];
     if (p[0] > along === q[0] > along) return;
     const value = p[1] + ((q[1] - p[1]) * (along - p[0])) / (q[0] - p[0]);
-    at = far ? Math.max(at, value) : Math.min(at, value);
+    if (far ? value <= at : value >= at) return;
+    at = value;
+    slope = Math.atan((q[1] - p[1]) / (q[0] - p[0]));
   });
   if (!Number.isFinite(at)) at = upright ? (far ? box.y + box.d : box.y) : far ? box.x + box.w : box.x;
-  return upright ? { x: along, y: at, h: 1 } : { x: at, y: along, h: 0 };
+  return upright ? { x: along, y: at, h: 1, tilt: slope } : { x: at, y: along, h: 0, tilt: -slope };
 }
 
 export function entityName(entity: Entity) {

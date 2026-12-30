@@ -75,7 +75,9 @@ function drawnDoor(doc: LayoutDoc, room: Room): DoorFact[] {
 
 export function doorFact(room: Room): DoorFact {
   const door = doorAt(room);
-  const [nx, ny] = OUT[room.door ?? "s"];
+  const [ox, oy] = OUT[room.door ?? "s"];
+  const [cos, sin] = [Math.cos(door.tilt), Math.sin(door.tilt)];
+  const [nx, ny] = door.tilt ? [ox * cos - oy * sin, ox * sin + oy * cos] : [ox, oy];
   return { room, x: door.x, y: door.y, nx, ny, width: doorWidth(room), swing: doorSwing(room) };
 }
 
@@ -181,8 +183,8 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
       grid.owner[c] = index;
       const inset = ring ? edgeDistance({ ring, holes: [] }, x, y) : Math.min(x - box.x, box.x + box.w - x, y - box.y, box.y + box.d - y);
       if (inset >= wall) return;
-      const along = door.ny ? Math.abs(x - door.x) : Math.abs(y - door.y);
-      const across = door.ny ? Math.abs(y - door.y) : Math.abs(x - door.x);
+      const along = Math.abs((x - door.x) * door.ny - (y - door.y) * door.nx);
+      const across = Math.abs((x - door.x) * door.nx + (y - door.y) * door.ny);
       if (along <= half && across <= wall + g) return;
       grid.blocked[c] = 1;
     });

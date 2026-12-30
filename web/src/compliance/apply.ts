@@ -564,9 +564,11 @@ function improved(before: RuleResult, after: RuleResult) {
  * and only a change that improves the layout is kept.
  */
 export function applyGuideline(source: LayoutDoc, context: BuildingContext, topic: string, known?: ComplianceReport): ApplyResult {
+  const nothing = { doc: source, context, changes: [] };
+  // These fixes move rooms and walls, which a drawn building does not allow.
+  if (source.shell) return nothing;
   const report = known ?? evaluateCompliance(source, context);
   const result = report.results.find((item) => item.topic === topic);
-  const nothing = { doc: source, context, changes: [] };
   if (!result || !canApply(result)) return nothing;
   const limits = constraintsFor(source.W, source.D, seatCount(source), context);
   let fallback: Attempt | null = null;

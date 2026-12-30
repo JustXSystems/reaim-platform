@@ -1413,7 +1413,7 @@ function drawnSeats(entities: Entity[]) {
   return entities.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? FURNITURE[entity.k].seats || 1 : 0), 0);
 }
 
-function strategyFinish(option: OptionId) {
+export function strategyFinish(option: OptionId) {
   return kbStr<FinishId>("design_map", STRATEGY[option], "finish");
 }
 

@@ -60,10 +60,11 @@ function doorMarkup(room: LayoutDoc["ents"][number], paper: string, ink: string,
   const half = leaf / 2;
   const swing = (room.door === "s" || room.door === "e" ? -1 : 1) * (room.ds === "out" ? -1 : 1);
   const gap = door.h ? `<path d="M${door.x - half} ${door.y}h${leaf}" stroke="${paper}" stroke-width=".2"/>` : `<path d="M${door.x} ${door.y - half}v${leaf}" stroke="${paper}" stroke-width=".2"/>`;
-  if (room.ds === "slide") return gap;
-  return gap + (door.h
+  const lean = (markup: string) => (door.tilt ? `<g transform="rotate(${(door.tilt * 180) / Math.PI} ${door.x} ${door.y})">${markup}</g>` : markup);
+  if (room.ds === "slide") return lean(gap);
+  return lean(gap + (door.h
     ? `<path d="M${door.x - half} ${door.y}v${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 0 : 1} ${door.x + half} ${door.y}" fill="none" stroke="${ink}" stroke-width="${width}"/>`
-    : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="${ink}" stroke-width="${width}"/>`);
+    : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="${ink}" stroke-width="${width}"/>`));
 }
 
 function wrap(value: string, size = 64) {

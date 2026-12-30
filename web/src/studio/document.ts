@@ -220,6 +220,7 @@ export function sanitizeDoc(value: unknown): LayoutDoc {
   const doc = value as Partial<LayoutDoc> | undefined;
   if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
   const shell = cleanShell(doc.shell);
+  const made = Array.isArray(doc.made) ? doc.made.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
   return {
     W: clamp(Number(doc.W) || 30, 2, 200),
     D: clamp(Number(doc.D) || 18, 2, 200),
@@ -227,6 +228,7 @@ export function sanitizeDoc(value: unknown): LayoutDoc {
     fin: asFinish(doc.fin),
     notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 40) : [],
     ...(shell ? { shell } : {}),
+    ...(shell && made.length ? { made } : {}),
     ...(typeof doc.fit === "number" && Number.isFinite(doc.fit) ? { fit: clamp(Math.round(doc.fit), 0, 3) } : {}),
     ...(Array.isArray(doc.exits) && doc.exits.length
       ? {

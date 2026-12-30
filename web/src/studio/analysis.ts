@@ -1,8 +1,8 @@
 import { kbNum } from "@/knowledge/runtime";
 import { clamp, COVER_LABEL, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom, onFloor, type FurnitureSpec, type LibraryGroup } from "./catalog";
 import { crossesRing, overlapDepth, shellBlock, type ShellBlock } from "./collide";
-import { doorAt, entityName, footprint, hit, inside, rect, solidBox, solidRing, turn } from "./geometry";
-import { fromRings, intersect, regionArea } from "./planGeometry";
+import { boxRing, doorAt, entityName, footprint, hit, inside, rect, solidBox, solidRing, turn } from "./geometry";
+import { edgeDistance, fromRings, intersect, regionArea } from "./planGeometry";
 import { pointInPolygon, polygonPerimeter, roomArea } from "./roomShape";
 import { floorArea, floorPerimeter, outsideDoors, shellBlocked, shellRoomOf } from "./shell";
 import type { BoqResult, Clash, Entity, LayoutDoc, Look, Metrics, WalkResult } from "./types";
@@ -57,6 +57,12 @@ export function clashes(doc: LayoutDoc): Clash[] {
       if ((partA && partB) || ((partA || partB) && !hit(a.box, b.box, 0.25))) continue;
       if (drawn.has(a.entity.id) && drawn.has(b.entity.id)) continue;
       if (roomA === roomB) {
+        // A room added inside one drawn space is a partitioned part of it, not a clash.
+        if (roomA && drawn.has(a.entity.id) !== drawn.has(b.entity.id)) {
+          const [added, around] = drawn.has(a.entity.id) ? [b.entity, a.entity] : [a.entity, b.entity];
+          const own = fromRings([footprint(added)]);
+          if (regionArea(own) - regionArea(intersect(own, fromRings([footprint(around)]))) < 0.1) continue;
+        }
         if (shapesClash(a.entity, b.entity)) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${roomA ? entityName(b.entity) : entityName(b.entity).toLowerCase()}`]);
       } else {
         const room = roomA ? a : b;
@@ -91,6 +97,11 @@ export function walk(doc: LayoutDoc): WalkResult {
       const box = rect(entity);
       const door = doorAt(entity);
       const open = (x: number, y: number) => Math.hypot(x - door.x, y - door.y) > 0.6;
+      if (entity.poly && entity.poly.length >= 3) {
+        const shape = { ring: entity.poly, holes: [] };
+        fill({ x: box.x - 0.16, y: box.y - 0.16, w: box.w + 0.32, d: box.d + 0.32 }, (x, y) => open(x, y) && edgeDistance(shape, x, y) < 0.16);
+        continue;
+      }
       for (const side of [
         { x: box.x - 0.16, y: box.y - 0.16, w: box.w + 0.32, d: 0.32 },
         { x: box.x - 0.16, y: box.y + box.d - 0.16, w: box.w + 0.32, d: 0.32 },
@@ -207,7 +218,15 @@ export function wallLengths(doc: LayoutDoc) {
   for (const wall of doc.shell?.walls ?? []) if (wall.kind === "partition") lengths.solid += [wall.ring, ...wall.holes].reduce((sum, ring) => sum + polygonPerimeter(ring), 0) / 2;
   for (const entity of doc.ents) {
     if (isRoom(entity) && shellRoomOf(doc.shell, entity)) continue;
-    if (isRoom(entity) && entity.wall !== "open") {
+    if (isRoom(entity) && entity.wall !== "open" && doc.shell && entity.poly) {
+      // The side that lies on a drawn wall needs no partition of its own.
+      entity.poly.forEach(([x1, y1], index) => {
+        const [x2, y2] = entity.poly![(index + 1) % entity.poly!.length];
+        const count = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 0.2));
+        const free = Array.from({ length: count }, (_, step) => (step + 0.5) / count).filter((t) => !shellBlock(doc.shell!, boxRing(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 0.12, 0.12, 0), ["door"])).length;
+        lengths[entity.wall === "glass" ? "glass" : "solid"] += (Math.hypot(x2 - x1, y2 - y1) * free) / count;
+      });
+    } else if (isRoom(entity) && entity.wall !== "open") {
       const box = rect(entity);
       const edges: Array<[number, number, number, number]> = [
         [1, box.y, box.x, box.x + box.w],

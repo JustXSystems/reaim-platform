@@ -137,6 +137,8 @@ export type LayoutDoc = {
   shell?: import("./shell").Shell;
   /** Richness (0-3) of the fittings placed automatically. Absent on layouts made before fittings. */
   fit?: number;
+  /** Rooms the generator added inside a drawn building. The next run designs them again. */
+  made?: string[];
 };
 
 export type VersionRecord = {

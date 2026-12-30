@@ -280,9 +280,11 @@ export function drawPlan(
       const half = leaf / 2;
       const swing = (entity.door === "s" || entity.door === "e" ? -1 : 1) * (entity.ds === "out" ? -1 : 1);
       const arc = options.thumbnail || entity.ds === "slide";
+      if (door.tilt) markup += `<g transform="rotate(${(door.tilt * 180) / Math.PI} ${door.x} ${door.y})">`;
       markup += door.h
         ? `<path d="M${door.x - half} ${door.y}H${door.x + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x - half} ${door.y}v${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 0 : 1} ${door.x + half} ${door.y}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`
         : `<path d="M${door.x} ${door.y - half}V${door.y + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
+      if (door.tilt) markup += "</g>";
     }
     if (!options.thumbnail) {
       markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(roomArea(entity))} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;
