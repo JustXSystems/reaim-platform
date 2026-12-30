@@ -1,3 +1,4 @@
+import { asset } from "@/lib/paths";
 import { readCadFile, type CadDrawing, type CadFormat, type CadStage } from "./cadFile";
 import { rotateCadModel, type CadModel } from "./cadModel";
 import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
@@ -81,7 +82,7 @@ async function withCrop(plan: Omit<ImportedPlan, "crop"> & { crop?: CropBox }, r
 
 export async function renderPdfPage(pdf: ArrayBuffer, pageNumber: number) {
   const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
+  pdfjs.GlobalWorkerOptions.workerSrc = asset("/vendor/pdfjs/pdf.worker.min.mjs");
   const document = await pdfjs.getDocument({ data: pdf.slice(0) }).promise;
   const page = await document.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });

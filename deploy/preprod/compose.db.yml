@@ -1,0 +1,36 @@
+# The pre-production database. It outlives every release and is only reachable from the API containers.
+name: reaim-db
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: reaim-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reaim
+      POSTGRES_USER: reaim
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run setup first}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=384MB", "-c", "work_mem=8MB", "-c", "max_connections=40", "-c", "wal_compression=on"]
+    volumes:
+      - reaim_preprod_pg:/var/lib/postgresql/data
+    networks: [reaim]
+    mem_limit: 512m
+    cpus: 1.0
+    shm_size: 128m
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reaim -d reaim"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  reaim:
+    name: reaim-preprod
+
+volumes:
+  reaim_preprod_pg:
+    name: reaim_preprod_pg

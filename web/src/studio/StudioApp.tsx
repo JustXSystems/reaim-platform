@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/paths";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -923,7 +924,7 @@ export function StudioApp({
 
   const shareStudio = async () => {
     persist(state);
-    const link = studioShareLink(window.location.origin, project?.id, view);
+    const link = studioShareLink(window.location.origin + asset(""), project?.id, view);
     const text = studioShareText(state.meta.proj, link, Boolean(project?.id));
     const payload = studioSharePayload(slimState(state), state.under ?? null);
     const file = new File([payload], `${state.meta.proj}.json`, { type: "application/json" });

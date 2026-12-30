@@ -44,7 +44,7 @@ export default async function HomePage() {
 
         {loadError ? (
           <p className="rounded-md border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-amber">
-            Start Postgres and the API to load live projects. {loadError}
+            Projects could not be loaded. {loadError}
           </p>
         ) : null}
 

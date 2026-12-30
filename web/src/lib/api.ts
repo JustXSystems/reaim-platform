@@ -1,5 +1,6 @@
 import type { RulePack } from "@/compliance/types";
 import type { KnowledgeBase, KnowledgeChange, KnowledgeRevision } from "@/knowledge/types";
+import { apiBase, PUBLIC_API } from "./paths";
 
 export type Project = {
   id: string;
@@ -20,7 +21,7 @@ export type Health = {
   database: string;
 };
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+const OFFLINE = process.env.NODE_ENV === "production" ? "The project service is not answering. Try again in a minute." : `Cannot reach the API at ${apiBase}. Start the API on port 8000.`;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -34,7 +35,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       cache: "no-store",
     });
   } catch {
-    throw new Error(`Cannot reach the API at ${apiBase}. Start the API on port 8000.`);
+    throw new Error(OFFLINE);
   }
   if (!response.ok) {
     if (path.startsWith("/knowledge")) {
@@ -114,7 +115,7 @@ export async function getStudioDocument(id: string) {
   try {
     response = await fetch(`${apiBase}/projects/${id}/studio`, { cache: "no-store" });
   } catch {
-    throw new Error(`Cannot reach the API at ${apiBase}. Start the API on port 8000.`);
+    throw new Error(OFFLINE);
   }
   if (response.status === 404) {
     return null;
@@ -159,7 +160,7 @@ export function studioQuery(project: Project) {
     seats: String(project.seats),
     density_sqft: String(project.density_sqft ?? 0),
     finish_level: project.finish_level,
-    api: apiBase,
+    api: PUBLIC_API,
   }).toString();
 }
 

@@ -1,3 +1,4 @@
+import { asset } from "@/lib/paths";
 import { isRoom } from "./catalog";
 import { countFixtures, FIXTURE_KINDS, fixtureName, hasFixtures, totalFixtures, type FixtureCounts } from "./fixtures";
 import { pointInPolygon } from "./roomShape";
@@ -168,7 +169,7 @@ export function parsePlanSize(text: string) {
 async function readPdfPage(pdf: ArrayBuffer, pageNumber: number) {
   const browser = !(typeof process !== "undefined" && process.versions?.node) && typeof window !== "undefined";
   const pdfjs = browser ? await import("pdfjs-dist") : await import("pdfjs-dist/legacy/build/pdf.mjs");
-  if (browser) pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
+  if (browser) pdfjs.GlobalWorkerOptions.workerSrc = asset("/vendor/pdfjs/pdf.worker.min.mjs");
   const document = await pdfjs.getDocument({ data: pdf.slice(0), disableWorker: !browser } as never).promise;
   return document.getPage(pageNumber);
 }
@@ -265,9 +266,9 @@ export async function readImageReading(src: string | HTMLCanvasElement) {
 function tesseractOptions() {
   if (isNodeRuntime()) return undefined;
   return {
-    workerPath: "/vendor/tesseract/worker.min.js",
-    corePath: "/vendor/tesseract/core",
-    langPath: "/vendor/tesseract/lang",
+    workerPath: asset("/vendor/tesseract/worker.min.js"),
+    corePath: asset("/vendor/tesseract/core"),
+    langPath: asset("/vendor/tesseract/lang"),
     gzip: true,
     workerBlobURL: false,
   };

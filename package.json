@@ -12,6 +12,9 @@
     "lint:web": "npm run lint --prefix web",
     "typecheck:web": "npm run typecheck --prefix web",
     "test:web": "npm test --prefix web",
-    "build:web": "npm run build --prefix web"
+    "build:web": "npm run build --prefix web",
+    "preprod": "node deploy/preprod.mjs",
+    "preprod:setup": "node deploy/preprod.mjs setup",
+    "preprod:deploy": "node deploy/preprod.mjs deploy"
   }
 }

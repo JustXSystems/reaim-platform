@@ -1,7 +1,6 @@
+import { apiBase } from "@/lib/paths";
 import { slimState } from "./document";
 import type { StudioState, Underlay } from "./types";
-
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
 export function cacheKey(projectId?: string) {
   return projectId ? `reaim1:${projectId}` : "reaim1";

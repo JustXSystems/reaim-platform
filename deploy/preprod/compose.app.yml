@@ -1,0 +1,68 @@
+# One release of the web app and API. Two of these take turns, `reaim-blue` and `reaim-green`, so a new
+# release is running and checked before nginx sends anyone to it. Nothing listens beyond this machine.
+x-common: &common
+  restart: unless-stopped
+  init: true
+  read_only: true
+  user: "1000:1000"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  api:
+    <<: *common
+    image: ${API_IMAGE:?}
+    working_dir: /srv/api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://reaim:${DB_PASSWORD:?}@reaim-db:5432/reaim
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:?}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${RELEASE_DIR:?}/api:/srv/api:ro
+    tmpfs: [/tmp]
+    networks: [default, reaim]
+    ports: ["127.0.0.1:${API_PORT:?}:8000"]
+    mem_limit: 384m
+    cpus: 1.0
+    healthcheck:
+      # A degraded API still answers, so the database is checked too.
+      test: ["CMD", "python", "-c", "import json,urllib.request as r,sys; sys.exit(json.load(r.urlopen('http://127.0.0.1:8000/health', timeout=4))['database'] != 'ok')"]
+      interval: 5s
+      timeout: 6s
+      retries: 18
+      start_period: 5s
+
+  web:
+    <<: *common
+    image: node:22-bookworm-slim
+    working_dir: /app
+    command: ["node", "server.js"]
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      API_INTERNAL_URL: http://api:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=384
+    volumes:
+      - ${RELEASE_DIR:?}/web:/app:ro
+    tmpfs: [/tmp, "/app/.next/cache:uid=1000,gid=1000"]
+    ports: ["127.0.0.1:${WEB_PORT:?}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000${BASE_PATH}/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 6s
+      retries: 18
+
+networks:
+  reaim:
+    name: reaim-preprod
+    external: true

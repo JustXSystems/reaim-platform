@@ -1,3 +1,4 @@
+import { asset } from "@/lib/paths";
 import { drawingFromDatabase } from "./cadDatabase";
 import { convertLean, type LibreDwgInstance } from "./dwgLean";
 
@@ -15,7 +16,8 @@ function wasmDirectory() {
   if (typeof process !== "undefined" && process.versions?.node) {
     return `${process.cwd().replace(/\\/g, "/")}/node_modules/@mlightcad/libredwg-web/wasm`;
   }
-  return "/vendor/libredwg";
+  // The version is part of the address, so browsers can keep the file for good.
+  return asset(`/vendor/libredwg/${process.env.NEXT_PUBLIC_LIBREDWG}`);
 }
 
 function looksLikeDwg(bytes: ArrayBuffer) {
