@@ -1,7 +1,7 @@
 "use client";
 
-import { asset } from "@/lib/paths";
 import { useRouter } from "next/navigation";
+import { asset } from "@/lib/paths";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { studioFloorFromArea, updateProject } from "@/lib/api";

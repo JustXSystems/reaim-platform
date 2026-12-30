@@ -5,6 +5,7 @@
  *   npm run preprod:setup [-- --open | --protected]   prepare the server. Safe to repeat.
  *   npm run preprod:deploy [-- <commit>]              build a commit, upload it, and switch to it
  *   npm run preprod -- rollback | status | access | logs | detach
+ *   npm run preprod -- build [<commit>]               build only, without touching the server
  *
  * The app is built here from a clean copy of the commit. The server only receives the result, because it also
  * runs other live products and has no memory to spare for a build.
@@ -154,6 +155,11 @@ const commands = {
     say("Set up. Deploy with: npm run preprod:deploy");
   },
 
+  async build(commit = "HEAD") {
+    const id = read("git", ["-C", repo, "rev-parse", "--short=10", "--verify", `${commit}^{commit}`]);
+    console.log(build(id, id).out);
+  },
+
   async deploy(commit = "HEAD") {
     const id = read("git", ["-C", repo, "rev-parse", "--short=10", "--verify", `${commit}^{commit}`]);
     if (commit === "HEAD" && read("git", ["-C", repo, "status", "--porcelain", "--untracked-files=no"])) console.warn("Changes that are not committed are left out of this release.");
@@ -182,7 +188,7 @@ for (const name of ["rollback", "status", "access", "logs", "detach"]) {
 
 const [command, ...args] = process.argv.slice(2);
 if (!Object.hasOwn(commands, command ?? "")) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(2, 11).map((line) => line.replace(/^ \* ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(2, 12).map((line) => line.replace(/^ \* ?/, "")).join("\n"));
   process.exit(command ? 1 : 0);
 }
 await commands[command](...args);
