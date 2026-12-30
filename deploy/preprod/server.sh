@@ -306,7 +306,7 @@ release() {
   local source; for source in "$dir" ${before:+"$ROOT/releases/$(release_in "$before")"}; do [ ! -d "$source/static" ] || cp -r "$source/static/." "$ROOT/assets/_next/static/"; done
   compress "$ROOT/assets/_next/static"
 
-  local image; image=$(sha256sum "$dir/api/requirements.txt" "$dir/ops/api.Dockerfile" | sha256sum | cut -c1-12)
+  local image; image=$(cat "$dir/api/requirements.txt" "$dir/ops/api.Dockerfile" | sha256sum | cut -c1-12)
   echo "$image" >"$dir/api-image"
   if ! docker image inspect "reaim-api:$image" >/dev/null 2>&1; then
     say "Python packages"
