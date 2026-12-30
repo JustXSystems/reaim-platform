@@ -5,8 +5,12 @@ import { billOfQuantities } from "./analysis";
 import { clamp, FURNITURE, furnitureSpec, isRoom, onFloor, type Part } from "./catalog";
 import type { FitoutKind } from "./fitout";
 import { hasFixtures } from "./fixtures";
-import { doorAt, hit, inside, rect, solidBox, spin, turn } from "./geometry";
-import { settleMount, sideTurn, surfaceAt } from "./mounts";
+import { insideRing, overlapDepth, shellBlock } from "./collide";
+import { boxRing, doorAt, footprint, hit, inside, rect, solidBox, spin, turn } from "./geometry";
+import { settleMount, sideTurn, surfaceAt, wallHolds, wallTurn } from "./mounts";
+import { orientedBox, wallEdges, type WallEdge } from "./planGeometry";
+import { pointInPolygon, polygonArea, polygonBox, type Ring } from "./roomShape";
+import { doorsOf, outsideDoors, outward, shellRoomOf } from "./shell";
 import { doorFront, doorLane, exitApproach } from "./reserve";
 import type { DoorSide, Entity, FinishId, LayoutDoc, Look, OptionId, Rect, StudioState } from "./types";
 
@@ -1205,6 +1209,237 @@ class Outfitter {
   }
 }
 
+/** Rooms of a drawn building that hold plant, not people. */
+const PLANT_ROOM = /\bahu\b|a\.h\.u|hvac|\bphe\b|\bfhr\b|electric|\belec\b|unnamed/i;
+
+/**
+ * Fits out a building read from a drawing. Fittings hang on the real walls at their real angle, and
+ * ceiling items follow the direction and the true outline of each room.
+ */
+class DrawnOutfitter extends Outfitter {
+  private readonly high: Array<{ ring: Ring; box: Rect }> = [];
+  private readonly low: Ring[] = [];
+  private readonly hung: Ring[] = this.manual.filter((e) => furnitureSpec(e).mount === "wall").map((e) => footprint(e));
+  private readonly walls = new Map<string, WallEdge[]>();
+
+  buildFaces() {
+    // Walls are read from the room outlines when something is hung.
+  }
+  private find(x: number, y: number, enclosed: boolean) {
+    let best: { room: Room; size: number } | null = null;
+    for (const { room, box } of this.rooms) {
+      if ((enclosed && room.wall === "open") || !within(box, x, y) || (best && box.w * box.d >= best.size)) continue;
+      if (pointInPolygon([x, y], footprint(room))) best = { room, size: box.w * box.d };
+    }
+    return best?.room ?? null;
+  }
+  roomAt(x: number, y: number) {
+    return this.find(x, y, false);
+  }
+  enclosedAt(x: number, y: number) {
+    return this.find(x, y, true);
+  }
+  private edges(room: Room) {
+    let found = this.walls.get(room.id);
+    if (!found) this.walls.set(room.id, (found = wallEdges(footprint(room))));
+    return found;
+  }
+  private doors(room: Room): Array<[number, number]> {
+    const drawn = shellRoomOf(this.doc.shell, room);
+    if (drawn) return doorsOf(this.doc.shell!, drawn).map(({ door }) => door.at);
+    const door = doorAt(room);
+    return room.wall === "open" ? [] : [[door.x, door.y]];
+  }
+
+  hang(k: Kind, x: number, y: number, o: { room?: Room | null; reach?: number; only?: (f: Face) => boolean } = {}) {
+    const room = o.room ?? this.roomAt(x, y);
+    if (!room || o.only) return null;
+    const s = FURNITURE[k];
+    const w = Math.max(0.28, s.w);
+    const spots: Array<{ edge: WallEdge; at: number; gap: number }> = [];
+    for (const edge of this.edges(room)) {
+      for (let at = w / 2 + 0.08; at <= edge.length - w / 2 - 0.08; at += 0.2) {
+        const gap = Math.hypot(edge.a[0] + edge.u[0] * at - x, edge.a[1] + edge.u[1] * at - y);
+        if (gap <= (o.reach ?? 60)) spots.push({ edge, at, gap });
+      }
+    }
+    spots.sort((a, b) => a.gap - b.gap);
+    const [low] = zSpan(k);
+    const outlet = s.w < 0.35 && s.d <= 0.1;
+    const ring = footprint(room);
+    const off = (shellRoomOf(this.doc.shell, room) ? 0.02 : 0.07) + s.d / 2;
+    for (const { edge, at } of spots) {
+      const [px, py] = [edge.a[0] + edge.u[0] * at + edge.n[0] * off, edge.a[1] + edge.u[1] * at + edge.n[1] * off];
+      const r = wallTurn(edge);
+      const box = boxRing(px, py, w, s.d, r);
+      if (this.hung.some((other) => overlapDepth(other, boxRing(px, py, w + 0.12, s.d + 0.1, r)) > 0)) continue;
+      if (!insideRing(box, ring) || shellBlock(this.doc.shell!, box)) continue;
+      if (![at - w / 2, at, at + w / 2].every((along) => wallHolds(this.doc, room, edge, along))) continue;
+      if (!outlet && this.hosts.some((h) => h.top > Math.max(low, 0.3) + 0.15 && !DESKS.has(h.e.k) && !PRIVATE.has(h.e.k) && h.e.k !== "plant" && Math.hypot(h.e.x - px, h.e.y - py) < 4 && overlapDepth(footprint(h.e), box) > 0.01)) continue;
+      this.hung.push(box);
+      return this.add(k, px, py, r, { on: room.id });
+    }
+    return null;
+  }
+
+  over(k: Kind, x: number, y: number, r = 0, extra: Partial<Entity> = {}, shift = 1.2) {
+    const home = this.roomAt(x, y);
+    if (!home) return null;
+    for (let g = 0; g <= shift + 1e-6; g += 0.3) {
+      for (const [dx, dy] of g ? [[g, 0], [-g, 0], [0, g], [0, -g], [g, g], [-g, -g], [g, -g], [-g, g]] : [[0, 0]]) {
+        const [mx, my] = turn(dx, dy, r);
+        const probe = { id: "", k, x: x + mx, y: y + my, r: spin(r), ...extra };
+        const ring = footprint(probe);
+        const wide = footprint(probe, 0.12);
+        const box = polygonBox(wide);
+        if (!ring.every(([a, b]) => this.roomAt(a, b) === home) || shellBlock(this.doc.shell!, ring, ["door", "fixture"])) continue;
+        if (this.high.some((other) => hit(other.box, box) && overlapDepth(other.ring, wide) > 0)) continue;
+        this.high.push({ ring, box: polygonBox(ring) });
+        return this.add(k, probe.x, probe.y, r, { on: home.id, ...extra });
+      }
+    }
+    return null;
+  }
+
+  stand(k: Kind, x: number, y: number, r: number, host: Entity | undefined, home: Room | null) {
+    const ring = footprint({ id: "", k, x, y, r }, 0.04);
+    const room = home ?? this.roomAt(x, y);
+    if (!room || !ring.every(([a, b]) => this.roomAt(a, b) === room) || shellBlock(this.doc.shell!, ring)) return null;
+    if (this.low.some((other) => overlapDepth(other, ring) > 0) || this.hosts.some((h) => Math.hypot(h.e.x - x, h.e.y - y) < 5 && overlapDepth(footprint(h.e), ring) > 0)) return null;
+    if (this.doors(room).some(([a, b]) => Math.hypot(a - x, b - y) < 1.2)) return null;
+    this.low.push(ring);
+    return this.add(k, x, y, r, host ? { on: host.id } : {});
+  }
+  corner(room: Room, k: Kind) {
+    const s = FURNITURE[k];
+    const doors = this.doors(room);
+    const spots = this.edges(room).filter((edge) => edge.length > 0.8).flatMap((edge) =>
+      [s.w / 2 + 0.14, edge.length - s.w / 2 - 0.14].map((at) => {
+        const [x, y] = [edge.a[0] + edge.u[0] * at + edge.n[0] * (s.d / 2 + 0.12), edge.a[1] + edge.u[1] * at + edge.n[1] * (s.d / 2 + 0.12)];
+        return { x, y, r: wallTurn(edge), far: Math.min(20, ...doors.map(([a, b]) => Math.hypot(a - x, b - y))) };
+      }),
+    );
+    for (const spot of spots.sort((a, b) => b.far - a.far)) {
+      const made = this.stand(k, spot.x, spot.y, spot.r, room, room);
+      if (made) return made;
+    }
+    return null;
+  }
+
+  /** An even ceiling grid in the room's own direction. */
+  private lattice(room: Room, pitch: number, visit: (x: number, y: number, q: number) => void) {
+    const ring = footprint(room);
+    const q = orientedBox(ring).angle / (Math.PI / 2);
+    const local = ring.map(([x, y]) => turn(x - room.x, y - room.y, -q));
+    const box = polygonBox(local as Ring);
+    this.grid(box, pitch, (u, v) => {
+      const [x, y] = turn(u, v, q);
+      if (this.roomAt(room.x + x, room.y + y) === room) visit(room.x + x, room.y + y, q);
+    });
+  }
+
+  fitRoom({ room }: { room: Room; box: Rect }) {
+    const name = room.name ?? "";
+    if (baseBuilding(room) || PLANT_ROOM.test(name)) return;
+    const items = this.contents(room);
+    const area = polygonArea(footprint(room));
+    const { k } = room;
+    const ac = this.ctx.airConditioned !== false;
+    const holds = (...kinds: string[]) => items.find((h) => kinds.includes(h.e.k));
+    const lived = items.some((h) => h.e.k !== "plant" && h.e.k !== "tallplant") && k !== "storeroom" && k !== "it";
+    const door = this.doors(room)[0];
+    const [dx, dy] = door ?? [room.x, room.y];
+    const far = [...this.edges(room)].filter((edge) => edge.length > 1).map((edge): [number, number] => [edge.a[0] + (edge.u[0] * edge.length) / 2, edge.a[1] + (edge.u[1] * edge.length) / 2]).sort((a, b) => Math.hypot(b[0] - dx, b[1] - dy) - Math.hypot(a[0] - dx, a[1] - dy))[0] ?? [room.x, room.y];
+    const near = (kind: Kind, reach = 5) => this.hang(kind, dx, dy, { room, reach });
+    const deep = (kind: Kind) => this.hang(kind, far[0], far[1], { room });
+
+    if (door) near("switchboard");
+    if (ac && (lived || k === "it")) near("thermostat");
+    if (lived) deep("socket");
+    if (k === "meeting" || k === "board") {
+      const screen = holds("display");
+      if (screen && this.videoFor(room, items.filter((h) => MEETING.has(h.e.k)))) this.at(screen, "videobar", 0, 0.07);
+      if (!holds("wboard")) deep("glassboard");
+      this.corner(room, "wastebin");
+      if (this.has(1)) near("clock", 8);
+    } else if (k === "training") {
+      this.corner(room, "wastebin");
+      if (this.has(1)) near("clock", 8);
+    } else if (k === "cabin") {
+      deep("datapoint");
+      if (this.has(2)) deep("artwork");
+    } else if (k === "pantry") {
+      near("extinguisher", 12);
+      if (this.has(1)) deep("firstaid");
+      const counter = holds("counter");
+      if (counter) this.over("exhaust", counter.e.x, counter.e.y, counter.e.r);
+      this.corner(room, "recyclebin");
+    } else if (k === "it") {
+      near("co2ext", 12);
+      deep("distboard");
+      if (this.has(1)) near("cardreader");
+    } else if (k === "storeroom") {
+      near("extinguisher", 12);
+      if (this.has(1)) near("keybox", 12);
+    } else if (k === "reception" || k === "lounge") {
+      const desk = holds("recep", "recepsmall");
+      if (desk && this.has(2)) this.hang("logosign", desk.e.x, desk.e.y, { room, reach: 6 });
+      if (desk) this.beside(desk, this.has(2) ? "sanitizerstand" : "umbrella");
+      if (this.has(2) && !desk) deep("artwork");
+    }
+    if (this.has(1)) {
+      for (const h of items.filter((item) => item.e.k === "coffee")) {
+        const mat: Entity = { id: "", k: "rug", x: h.e.x, y: h.e.y, r: h.e.r, len: 2.4, dep: 2.6 };
+        const ring = footprint(mat);
+        if (ring.every(([x, y]) => this.roomAt(x, y) === room) && !shellBlock(this.doc.shell!, ring)) this.add("rug", mat.x, mat.y, mat.r, { on: room.id, len: 2.4, dep: 2.6 });
+      }
+    }
+
+    // Ceiling services keep clear of the pendants already hung over tables.
+    if (ac && (lived || k === "it")) {
+      if (area > 30) this.lattice(room, this.pitch(5.5), (x, y, q) => this.over("cassette", x, y, q));
+      else this.lattice(room, 6, (x, y, q) => this.over("diffuser", x, y, q));
+    }
+    this.lattice(room, 7, (x, y, q) => this.over(k === "pantry" ? "heatdet" : "smokedet", x + 0.5, y + 0.4, q));
+    const soft = this.has(2) && lived && area < 120;
+    this.lattice(room, this.pitch(soft ? 1.9 : 2.6), (x, y, q) => this.over(soft ? "downlight" : "panellight", x, y, q, {}, 0.6));
+    if (this.sprinklered && k !== "it") this.lattice(room, this.pitch(3.5), (x, y, q) => this.over("sprinkler", x - 0.4, y + 0.3, q));
+    if (area > 60) this.lattice(room, this.pitch(12), (x, y, q) => this.over("wifi", x, y, q));
+    if (this.has(1) && area > 100) this.lattice(room, this.pitch(14), (x, y, q) => this.over("cctv", x, y, q));
+  }
+
+  fitFloor() {
+    const { shell } = this.doc;
+    const ways = outsideDoors(shell).map((door) => {
+      const [ox, oy] = outward(shell!, door);
+      return { x: door.at[0] - ox * 0.8, y: door.at[1] - oy * 0.8 };
+    });
+    const exits = ways.length ? ways : this.exits.map(({ x, y }) => ({ x, y }));
+    for (const { x, y } of exits) {
+      this.hang("exitsign", x, y, { reach: 8 });
+      this.hang("callpoint", x, y, { reach: 12 });
+      this.over("emlight", x, y);
+      if (this.gapTo(["extinguisher"], x, y) > 8) this.hang("extinguisher", x, y, { reach: 12 });
+    }
+    const hub = exits[0] ?? { x: this.doc.W / 2, y: this.doc.D / 2 };
+    this.hang("firepanel", hub.x, hub.y, { reach: 16 });
+    if (this.has(1)) this.hang("evacmap", hub.x, hub.y, { reach: 16 });
+    if (!this.count("firstaid")) this.hang("firstaid", hub.x, hub.y, { reach: 20 });
+    // One extinguisher within reach everywhere, and alarms and emergency lights on the way out.
+    for (const { room } of this.rooms) {
+      if (baseBuilding(room)) continue;
+      this.lattice(room, 10, (x, y, q) => {
+        if (this.gapTo(["extinguisher", "co2ext"], x, y) > 10) this.hang("extinguisher", x, y, { room, reach: 12 });
+        if (this.gapTo(["emlight"], x, y) > 8) this.over("emlight", x, y, q);
+        if (this.gapTo(["hooter"], x, y) > 14) this.hang("hooter", x, y, { room, reach: 14 });
+        if (this.gapTo(["hosereel"], x, y) > 25) this.hang("hosereel", x, y, { room, reach: 14 });
+      });
+    }
+  }
+}
+
+const outfitterFor = (doc: LayoutDoc, base: Entity[], ctx: BuildingContext, level: number) => new (doc.shell ? DrawnOutfitter : Outfitter)(doc, base, ctx, level);
+
 export type FitOptions = { building?: BuildingContext; budget?: number; look?: Look; rates?: Record<string, number> };
 type FitState = Pick<StudioState, "brief" | "look" | "rates" | "building">;
 export const fitFor = (s: FitState, building = s.building): FitOptions => ({ building, budget: s.brief.budget, look: s.look, rates: s.rates });
@@ -1226,7 +1461,7 @@ export function fitOut(doc: LayoutDoc, o: FitOptions = {}, keep = false): Layout
   const base = doc.ents.filter((e) => !isFitted(e));
   if (!base.some((e) => onFloor(e) && !furnitureSpec(e).part)) return { ...doc, ents: base, fit: doc.fit ?? 0 };
   const ctx = o.building ?? defaultContext();
-  const build = (level: number): LayoutDoc => ({ ...doc, ents: [...base, ...new Outfitter(doc, base, ctx, level).run()], fit: level });
+  const build = (level: number): LayoutDoc => ({ ...doc, ents: [...base, ...outfitterFor(doc, base, ctx, level).run()], fit: level });
   if (keep && doc.fit !== undefined) return build(doc.fit);
   let level = LEVEL[doc.fin] ?? 2;
   let result = build(level);
@@ -1245,7 +1480,7 @@ export function fitAll(options: Record<OptionId, LayoutDoc>, o: FitOptions): Rec
 export function fitItem(doc: LayoutDoc, item: Entity, building: BuildingContext = defaultContext()): LayoutDoc {
   if (doc.fit === undefined || !onFloor(item) || furnitureSpec(item).part) return doc;
   const others = doc.ents.filter((e) => e.id !== item.id && !isMounted(e));
-  const fitter = new Outfitter(doc, [...others, ...doc.ents.filter((e) => furnitureSpec(e)?.mount === "ceiling"), item], building, doc.fit);
+  const fitter = outfitterFor(doc, [...others, ...doc.ents.filter((e) => furnitureSpec(e)?.mount === "ceiling"), item], building, doc.fit);
   const host = fitter.hosts.find((h) => h.e.id === item.id);
   if (!host || (host.room && baseBuilding(host.room))) return doc;
   fitter.seed(doc.ents.reduce((top, e) => (isFitted(e) ? Math.max(top, Number(e.id.slice(1))) : top), 0) + 1, fitter.seats);

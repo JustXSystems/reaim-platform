@@ -264,3 +264,23 @@ export function tidyRing(ring: Ring, tolerance = 0.002): Ring {
   const out = loop.filter((_, index) => index < loop.length - 1 && keep.has(index));
   return out.length < 3 ? points : out;
 }
+
+/** One straight wall of a room. `n` points into the room. */
+export type WallEdge = { a: [number, number]; u: [number, number]; n: [number, number]; length: number };
+
+const signed = (ring: Ring) => ring.reduce((sum, [x, y], index) => sum + x * ring[(index + 1) % ring.length][1] - ring[(index + 1) % ring.length][0] * y, 0);
+export const clockwise = (ring: Ring): Ring => (signed(ring) < 0 ? [...ring].reverse() : ring);
+
+/** The straight walls of a room, longest first. Small steps in a drawn wall are ignored. */
+export function wallEdges(source: Ring): WallEdge[] {
+  const ring = clockwise(tidyRing(source, 0.08));
+  return ring
+    .map((a, index): WallEdge => {
+      const b = ring[(index + 1) % ring.length];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const u: [number, number] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      return { a, u, n: [-u[1], u[0]], length };
+    })
+    .filter((edge) => edge.length > 0.3)
+    .sort((left, right) => right.length - left.length);
+}

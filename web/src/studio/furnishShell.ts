@@ -8,7 +8,7 @@ import { crossesRing, insideRing, overlapDepth, shellBlock } from "./collide";
 import { boxRing, doorAt, footprint, spin, turn } from "./geometry";
 import { nextEntityId } from "./ids";
 import { strategyFinish } from "./layout";
-import { edgeDistance, intersect, labelPoint, orientedBox, region, regionArea, shapeArea, shapesOf, tidyRing, type Shape } from "./planGeometry";
+import { clockwise, edgeDistance, intersect, labelPoint, orientedBox, region, regionArea, shapeArea, shapesOf, tidyRing, wallEdges, type Shape, type WallEdge as Edge } from "./planGeometry";
 import { fitRoomToPoly, pointInPolygon, polygonArea, polygonBox, type Ring } from "./roomShape";
 import { doorsOf, shellRoomOf, type Shell } from "./shell";
 import type { Brief, Entity, FurnitureKind, LayoutDoc, OptionId, Rect, RoomKind, WallKind } from "./types";
@@ -22,8 +22,6 @@ import type { Brief, Entity, FurnitureKind, LayoutDoc, OptionId, Rect, RoomKind,
 type Pt = [number, number];
 type Room = Entity & { k: RoomKind; w: number; d: number };
 type Space = Shape & { room: Room; drawn: boolean; area: number; turn: number; doors: Pt[]; edges: Edge[] };
-/** One straight wall of a room. `n` points into the room. */
-type Edge = { a: Pt; u: Pt; n: Pt; length: number };
 /** One item of a group, placed relative to the group's centre and direction. */
 type Part = { k: FurnitureKind; x: number; y: number; q: number };
 type Module = { w: number; d: number; parts: Part[] };
@@ -113,7 +111,7 @@ class Furnisher {
       area: drawn?.area ?? polygonArea(shape.ring),
       turn: (drawn?.angle ?? orientedBox(shape.ring).angle) / QUARTER,
       doors: drawn ? doorsOf(this.shell, drawn).map((item) => item.door.at) : room.wall === "open" ? [] : [[door.x, door.y]],
-      edges: edgesOf(shape.ring),
+      edges: wallEdges(shape.ring),
     };
   }
 
@@ -398,7 +396,7 @@ class Furnisher {
       }
     }
     // One table alone in a far corner looks like a mistake, so it is left out.
-    const group = [...winner, ...this.out.filter((item) => module.parts.some((part) => FURNITURE[part.k].seats && item.k === part.k))];
+    const group = [...winner, ...this.out.filter((item) => item.k !== "plant" && item.k !== "tallplant" && pointInPolygon([item.x, item.y], space.ring))];
     if (group.length > 4) winner = winner.filter((item) => group.some((other) => other !== item && gap([item.x, item.y], [other.x, other.y]) < Math.max(module.w + o.gapU, module.d + o.gapV) * 1.7));
     const near = o.toward;
     if (near) winner.sort((left, right) => gap([left.x, left.y], near) - gap([right.x, right.y], near));
@@ -780,23 +778,6 @@ class Heap {
 }
 
 const middleOf = (edge: Edge): Pt => [edge.a[0] + (edge.u[0] * edge.length) / 2, edge.a[1] + (edge.u[1] * edge.length) / 2];
-const signed = (ring: Ring) => ring.reduce((sum, [x, y], index) => sum + x * ring[(index + 1) % ring.length][1] - ring[(index + 1) % ring.length][0] * y, 0);
-const clockwise = (ring: Ring): Ring => (signed(ring) < 0 ? [...ring].reverse() : ring);
-
-/** The straight walls of a room, longest first. Small steps in a drawn wall are ignored. */
-function edgesOf(source: Ring): Edge[] {
-  const ring = clockwise(tidyRing(source, 0.08));
-  return ring
-    .map((a, index): Edge => {
-      const b = ring[(index + 1) % ring.length];
-      const length = gap(a, b) || 1;
-      const u: Pt = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-      return { a, u, n: [-u[1], u[0]], length };
-    })
-    .filter((edge) => edge.length > 0.3)
-    .sort((left, right) => right.length - left.length);
-}
-
 const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
 
 /** Designs the interior of a drawn building without changing the building. */

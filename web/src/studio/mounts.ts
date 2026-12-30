@@ -1,5 +1,9 @@
 import { clamp, furnitureSpec, isRoom, onFloor } from "./catalog";
-import { doorAt, inside, rect, spin, turn } from "./geometry";
+import { shellBlock } from "./collide";
+import { boxRing, doorAt, footprint, inside, rect, spin, turn } from "./geometry";
+import { wallEdges, type WallEdge } from "./planGeometry";
+import { pointInPolygon } from "./roomShape";
+import { shellRoomOf } from "./shell";
 import type { DoorSide, Entity, LayoutDoc } from "./types";
 
 const r2 = (value: number) => Math.round(value * 100) / 100;
@@ -24,9 +28,22 @@ export function surfaceAt(host: Entity, x: number, y: number) {
 export function hostAt(ents: Entity[], x: number, y: number) {
   return ents.find((entity) => {
     if (!onFloor(entity) || furnitureSpec(entity).part || ["plant", "booth", "tallplant", "trough", "column"].includes(entity.k)) return false;
-    const box = rect(entity);
-    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.d && surfaceAt(entity, x, y) > 0.25;
+    return pointInPolygon([x, y], footprint(entity)) && surfaceAt(entity, x, y) > 0.25;
   });
+}
+
+/** Rotation that turns an item's back to a wall of any direction. */
+export const wallTurn = (edge: WallEdge) => spin(Math.atan2(-edge.n[0], edge.n[1]) / (Math.PI / 2));
+
+/** True when something can hang on a wall here: solid wall behind it, and not a door, window, or open side. */
+export function wallHolds(doc: LayoutDoc, room: Entity, edge: WallEdge, along: number) {
+  const x = edge.a[0] + edge.u[0] * along;
+  const y = edge.a[1] + edge.u[1] * along;
+  const behind = doc.shell && shellBlock(doc.shell, boxRing(x - edge.n[0] * 0.07, y - edge.n[1] * 0.07, 0.04, 0.04, 0), ["door", "outside", "fixture", "stairs", "lift"]);
+  if (behind === "wall" || behind === "column") return true;
+  if (behind || room.wall === "open" || shellRoomOf(doc.shell, room)) return false;
+  const door = doorAt(room);
+  return Math.hypot(door.x - x, door.y - y) > (room.dw ?? 0.9) / 2 + 0.05;
 }
 
 type WallSpot = { x: number; y: number; r: number; gap: number; host?: string };
@@ -43,12 +60,27 @@ export function nearestWall(doc: LayoutDoc, item: Entity, reach = 1.2): WallSpot
     const r = vertical ? (face > 0 ? 3 : 1) : face > 0 ? 0 : 2;
     spots.push({ x: vertical ? across : pos, y: vertical ? pos : across, r, gap, host });
   };
+  // Walls of a drawn building or a free-form room can run in any direction.
+  for (const room of doc.ents) {
+    if (!isRoom(room) || !room.poly || (!doc.shell && room.wall === "open")) continue;
+    const half = furnitureSpec(item).w / 2;
+    for (const edge of wallEdges(room.poly)) {
+      const [dx, dy] = [item.x - edge.a[0], item.y - edge.a[1]];
+      const at = clamp(dx * edge.u[0] + dy * edge.u[1], Math.min(half, edge.length / 2), Math.max(edge.length - half, edge.length / 2));
+      const [x, y] = [edge.a[0] + edge.u[0] * at, edge.a[1] + edge.u[1] * at];
+      const gap = Math.hypot(item.x - x, item.y - y);
+      if (gap > reach || dx * edge.n[0] + dy * edge.n[1] < -0.1 || !wallHolds(doc, room, edge, at)) continue;
+      const off = (shellRoomOf(doc.shell, room) ? 0.02 : 0.07) + depth / 2;
+      spots.push({ x: x + edge.n[0] * off, y: y + edge.n[1] * off, r: wallTurn(edge), gap, host: room.id });
+    }
+  }
+  if (doc.shell) return spots.sort((a, b) => a.gap - b.gap)[0] ?? null;
   along(false, 0, 0, doc.W, 1, 0.02);
   along(false, doc.D, 0, doc.W, -1, 0.02);
   along(true, 0, 0, doc.D, 1, 0.02);
   along(true, doc.W, 0, doc.D, -1, 0.02);
   for (const room of doc.ents) {
-    if (!isRoom(room) || room.wall === "open") continue;
+    if (!isRoom(room) || room.wall === "open" || room.poly) continue;
     const b = rect(room);
     const face = (inside: boolean): 1 | -1 => (inside ? 1 : -1);
     const within = (v: number, lo: number, hi: number) => v >= lo && v <= hi;

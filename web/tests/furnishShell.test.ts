@@ -10,11 +10,13 @@ import { crossesRing, shellBlock } from "../src/studio/collide";
 import { sanitizeDoc } from "../src/studio/document";
 import { seatsNamed } from "../src/studio/furnishShell";
 import { footprint } from "../src/studio/geometry";
+import { settleMount } from "../src/studio/mounts";
+import { fitOut } from "../src/studio/outfit";
 import { strip } from "../src/studio/planGeometry";
 import { pointInPolygon, type Ring } from "../src/studio/roomShape";
 import type { Shell } from "../src/studio/shell";
 import type { Brief, LayoutDoc, OptionId } from "../src/studio/types";
-import { buildingShell, structure } from "./shellFixture";
+import { buildingShell, item, structure } from "./shellFixture";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
 const brief = (doc: LayoutDoc, ws: number) => ({ W: doc.W, D: doc.D, ws, cab: 2, meet: 2, booth: 1 }) as Brief;
@@ -90,6 +92,26 @@ describe("furnishing a drawn building", () => {
     sound(again);
     assert.equal(again.ents.filter(isRoom).length - again.made!.length, doc.ents.filter(isRoom).length);
     assert.notEqual(JSON.stringify(items(again).map(({ x, y }) => [x, y])), JSON.stringify(items(first).map(({ x, y }) => [x, y])));
+  });
+
+  it("hangs fittings on the real walls and keeps ceiling items inside the building", () => {
+    const plan = compliantPlan(brief(structure(openFloor()), 40), "C", structure(openFloor()));
+    const out = fitOut(plan);
+    const shell = out.shell!;
+    const fitted = out.ents.filter((entity) => !isRoom(entity) && furnitureSpec(entity)?.mount);
+    assert.ok(fitted.some((item) => item.k === "exitsign"));
+    assert.ok(fitted.some((item) => furnitureSpec(item).mount === "ceiling"));
+    for (const item of fitted) assert.equal(shellBlock(shell, footprint(item), ["door", "fixture"]), null, `${item.k} at ${item.x}, ${item.y}`);
+    // Something hangs on a slanted wall, at that wall's angle.
+    assert.ok(fitted.some((item) => furnitureSpec(item).mount === "wall" && !Number.isInteger(item.r)));
+    assert.deepEqual(clashes(out), []);
+  });
+
+  it("snaps a wall item to a slanted wall", () => {
+    const doc = structure(openFloor());
+    const clock = settleMount(doc, item("clock", 12, 20.7));
+    assert.ok(!Number.isInteger(clock.r), `turned ${clock.r}`);
+    assert.equal(shellBlock(doc.shell!, footprint(clock)), null);
   });
 
   it("never moves the drawn walls to meet a guideline", () => {
