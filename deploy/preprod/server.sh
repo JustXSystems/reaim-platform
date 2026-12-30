@@ -244,7 +244,7 @@ setup() {
   load_env
 
   say "Database"
-  docker compose -f "$OPS/compose.db.yml" up -d --wait --wait-timeout 150
+  docker compose -f "$OPS/compose.db.yml" up -d --quiet-pull --wait --wait-timeout 150
 
   printf '%s:%s\n' "$REAIM_USER" "$(openssl passwd -apr1 "$REAIM_PASSWORD")" | put "$PASSWORDS"
   sudo -n chown root:www-data "$PASSWORDS"; sudo -n chmod 640 "$PASSWORDS"
@@ -314,14 +314,14 @@ release() {
   fi
 
   say "Database backup"
-  docker compose -f "$dir/ops/compose.db.yml" up -d --wait --wait-timeout 150
+  docker compose -f "$dir/ops/compose.db.yml" up -d --quiet-pull --wait --wait-timeout 150
   backup_db "$id"
 
   say "Starting $id beside the live release (slot $slot)"
   [ -z "$(release_in "$slot")" ] || [ ! -d "$ROOT/releases/$(release_in "$slot")" ] || compose "$slot" down --timeout 5 >/dev/null 2>&1 || true
   local replaced; replaced=$(release_in "$slot")
   echo "$id" >"$ROOT/state/$slot"
-  if ! compose "$slot" up -d --wait --wait-timeout 150; then
+  if ! compose "$slot" up -d --quiet-pull --wait --wait-timeout 150; then
     compose "$slot" logs --tail 60 >&2 || true
     compose "$slot" down --timeout 5 >/dev/null 2>&1 || true
     echo "$replaced" >"$ROOT/state/$slot"
@@ -361,7 +361,7 @@ rollback() {
   say "Going back from $(release_in "$now") to $(release_in "$slot")"
   cp -r "$ROOT/releases/$(release_in "$slot")/static/." "$ROOT/assets/_next/static/"
   compress "$ROOT/assets/_next/static"
-  compose "$slot" up -d --wait --wait-timeout 150 || die "the earlier release did not start. $(release_in "$now") is still live."
+  compose "$slot" up -d --quiet-pull --wait --wait-timeout 150 || die "the earlier release did not start. $(release_in "$now") is still live."
   go_live "$slot" || die "the earlier release did not answer. $(release_in "$now") is live again."
   sleep 5
   compose "$now" stop --timeout 10 >/dev/null 2>&1 || true

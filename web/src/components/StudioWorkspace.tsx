@@ -1,8 +1,8 @@
 import { AppHeader } from "@/components/AppHeader";
+import { StudioLoader } from "@/components/StudioLoader";
 import type { RulePack } from "@/compliance/types";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { studioFloorFromArea, type Project } from "@/lib/api";
-import { StudioApp } from "@/studio/StudioApp";
 import type { StudioState, Underlay } from "@/studio/types";
 
 export function StudioWorkspace({
@@ -37,7 +37,7 @@ export function StudioWorkspace({
           ) : null}
         </div>
       ) : null}
-      <StudioApp
+      <StudioLoader
         project={
           project
             ? {
