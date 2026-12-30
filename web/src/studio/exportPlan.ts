@@ -4,6 +4,9 @@ import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { gstRate } from "./analysis";
 import { furnitureSpec, isRoom } from "./catalog";
 import { rect, stretchOf, turn } from "./geometry";
+import { shellRoomOf } from "./shell";
+import { doorMarks } from "./shellLabels";
+import { crossOf } from "./shellSvg";
 import type { BoqResult, LayoutDoc } from "./types";
 
 function crc32(bytes: Uint8Array) {
@@ -68,9 +71,51 @@ export function planDxf(doc: LayoutDoc, compliance?: { report: ComplianceReport;
       lines.push("0", "LINE", "8", layer, "10", start[0].toFixed(3), "20", (doc.D - start[1]).toFixed(3), "11", end[0].toFixed(3), "21", (doc.D - end[1]).toFixed(3));
     });
   };
-  box("SHELL", { x: 0, y: 0, w: doc.W, d: doc.D });
+  const { shell } = doc;
+  const line = (layer: string, [ax, ay]: readonly number[], [bx, by]: readonly number[]) => lines.push("0", "LINE", "8", layer, "10", ax.toFixed(3), "20", (doc.D - ay).toFixed(3), "11", bx.toFixed(3), "21", (doc.D - by).toFixed(3));
+  const ring = (layer: string, points: Array<[number, number]>) => points.forEach((point, index) => line(layer, point, points[(index + 1) % points.length]));
+  const text = (layer: string, x: number, y: number, height: number, value: string) => lines.push("0", "TEXT", "8", layer, "10", x.toFixed(3), "20", (doc.D - y).toFixed(3), "40", height.toFixed(2), "1", value.replace(/²/g, "2").replace(/×/g, "x").replace(/[^\x20-\x7e]/g, "?"));
+  if (!shell) box("SHELL", { x: 0, y: 0, w: doc.W, d: doc.D });
+  else {
+    shell.outline.forEach((points) => ring("SHELL", points));
+    for (const wall of shell.walls) [wall.ring, ...wall.holes].forEach((points) => ring(wall.kind === "base" ? "WALL_BUILDING" : "WALL_PARTITION", points));
+    shell.columns.forEach((points) => ring("COLUMNS", points));
+    shell.glass.forEach((points) => ring("GLAZING", points));
+    shell.fixtures.forEach((fixture) => ring("SANITARY", fixture.ring));
+    for (const stair of shell.stairs) for (const [a, b] of stair.treads) line("STAIRS", a, b);
+    for (const room of shell.rooms) {
+      if (room.kind !== "lift" && room.kind !== "shaft") continue;
+      const layer = room.kind === "lift" ? "LIFTS" : "SHAFTS";
+      ring(layer, room.ring);
+      for (const [a, b] of crossOf(room)) line(layer, a, b);
+      text("LABELS", room.at[0] - 0.4, room.at[1], 0.2, room.name);
+    }
+    for (const door of shell.doors) {
+      const layer = door.kind === "entry" || door.kind === "exit" ? "ENTRY_EXIT" : "DOORS";
+      for (const { hinge, jamb, tip } of door.leaves) {
+        line(layer, hinge, tip);
+        // DXF arcs run anticlockwise with y up, so the plan is mirrored here.
+        const angle = ([x, y]: readonly number[]) => ((Math.atan2(hinge[1] - y, x - hinge[0]) * 180) / Math.PI + 360) % 360;
+        const [a, b] = [angle(tip), angle(jamb)];
+        const [from, to] = (b - a + 360) % 360 <= 180 ? [a, b] : [b, a];
+        lines.push("0", "ARC", "8", layer, "10", hinge[0].toFixed(3), "20", (doc.D - hinge[1]).toFixed(3), "40", Math.hypot(tip[0] - hinge[0], tip[1] - hinge[1]).toFixed(3), "50", from.toFixed(2), "51", to.toFixed(2));
+      }
+      if (door.leaves.length) continue;
+      const [dx, dy] = [(Math.cos(door.angle) * door.width) / 2, (Math.sin(door.angle) * door.width) / 2];
+      line(layer, [door.at[0] - dx, door.at[1] - dy], [door.at[0] + dx, door.at[1] + dy]);
+    }
+    for (const mark of doorMarks(shell)) text("ENTRY_EXIT", mark.text[0] - 0.5, mark.text[1], 0.3, mark.kind.toUpperCase());
+  }
   for (const entity of doc.ents) {
     if (isRoom(entity)) {
+      const drawn = shellRoomOf(shell, entity);
+      if (drawn) {
+        ring("ROOMS", drawn.ring);
+        const [x, y] = [drawn.at[0] - (entity.name || drawn.name).length * 0.08, drawn.at[1]];
+        text("LABELS", x, y, 0.2, entity.name || drawn.name);
+        text("LABELS", x, y + 0.32, 0.15, `${drawn.area.toFixed(1)} m², ${drawn.size.map((value) => value.toFixed(2)).join(" × ")} m`);
+        continue;
+      }
       if (entity.poly && entity.poly.length >= 3) {
         entity.poly.forEach((start, index) => {
           const end = entity.poly![(index + 1) % entity.poly!.length];

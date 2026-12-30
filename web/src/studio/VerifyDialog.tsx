@@ -17,7 +17,18 @@ export function VerifyDialog({
         <h2 id="verify-title">Verify walls, scale and details</h2>
         <p className="studio-muted">
           Scale {report.width.toFixed(2)} × {report.depth.toFixed(2)} m. {report.rooms.length} rooms, {report.walls} walls, {report.doors} doors.
+          {report.gross ? ` Gross floor ${report.gross.toFixed(1)} m², measured to the outer face.` : ""}
         </p>
+        {report.issues.length ? (
+          <div className="studio-verify-issues">
+            <strong>Check these on the drawing</strong>
+            <ul>
+              {report.issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="studio-verify-list" aria-label="Converted room details">
           {report.rooms.map((room) => (
             <div key={room.id} className="studio-metric">

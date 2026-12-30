@@ -2,6 +2,8 @@ import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1
 import { doorAt, rect, solidBox, stretchOf } from "./geometry";
 import { roomArea } from "./roomShape";
 import { iconMarkup, roomIcon } from "./icons";
+import { shellRoomOf, type ShellRoom } from "./shell";
+import { coreMarkup, dimensionMarkup, floorMarkup, labelMarkup, PLAN_INK, ringPath, roomTint, structureMarkup } from "./shellSvg";
 import type { Entity, EntityKind, LayoutDoc, Look, OptionId, PlanLayers, WalkResult } from "./types";
 
 function colors(look: Look) {
@@ -178,6 +180,8 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
+let clips = 0;
+
 export function drawPlan(
   doc: LayoutDoc,
   look: Look,
@@ -196,7 +200,14 @@ export function drawPlan(
   } = {},
 ) {
   const clashIds = new Set(options.clashes || []);
-  const { W, D } = doc;
+  const { W, D, shell } = doc;
+  const drawn = new Map(doc.ents.filter(isRoom).flatMap((entity) => {
+    const room = shellRoomOf(shell, entity);
+    return room ? [[entity.id, room] as const] : [];
+  }));
+  const clip = `floor-${(clips += 1)}`;
+  /** Keeps floor finishes and heat inside a building of any shape. */
+  const onPlate = (content: string) => (shell && content ? `<clipPath id="${clip}"><path d="${ringPath(shell.outline)}"/></clipPath><g clip-path="url(#${clip})">${content}</g>` : content);
   let markup = "";
   const simple = options.passive && doc.ents.length > 1200 ? colors(look) : undefined;
   const mounted = (below: boolean) => {
@@ -207,19 +218,24 @@ export function drawPlan(
       .map((entity) => mountedMarkup(entity, look, clashIds.has(entity.id) ? "#c4362b" : entity.id === options.selected || entity.id === options.extra ? "#d08a35" : null, Boolean(options.passive && (entity.on || (doc.fit !== undefined && /^f\d+$/.test(entity.id) && furnitureSpec(entity).layer)))), simple)
       .join("");
   };
-  if (!options.thumbnail) {
+  // Evenly spaced grid lines would be invented on a real building.
+  if (!options.thumbnail && !shell) {
     for (let x = 0, i = 0; x <= W + 0.01; x += W / 5, i += 1) {
       markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${D + 0.6}" stroke="#a9b5bf" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="#fff" stroke="#6c7b88" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="#354550">${"ABCDEF"[i]}</text>`;
     }
     for (let y = 0, i = 1; y <= D + 0.01; y += D / 3, i += 1) {
       markup += `<line y1="${y}" y2="${y}" x1="-1.1" x2="${W + 0.6}" stroke="#a9b5bf" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cy="${y}" cx="-1.55" r=".45" fill="#fff" stroke="#6c7b88" stroke-width=".04"/><text x="-1.55" y="${y + 0.17}" text-anchor="middle" font-size=".48" fill="#354550">${i}</text>`;
     }
+  }
+  if (!options.thumbnail) {
     if (options.dimensions) {
       markup += `<path d="M0 ${D + 1.3}H${W}M0 ${D + 1.05}v.5M${W} ${D + 1.05}v.5M${W + 1.2} 0V${D}M${W + 0.95} 0h.5M${W + 0.95} ${D}h.5" stroke="#354550" stroke-width=".04" fill="none"/><text x="${W / 2}" y="${D + 1.95}" text-anchor="middle" font-size=".55" fill="#354550">${W.toFixed(1)} m</text><text transform="translate(${W + 1.8} ${D / 2}) rotate(90)" text-anchor="middle" font-size=".55" fill="#354550">${D.toFixed(1)} m</text>`;
     }
   }
-  if (!options.underlay) markup += `<rect width="${W}" height="${D}" fill="#fff"/>`;
+  if (shell && options.dimensions && !options.thumbnail) markup += dimensionMarkup(shell, "#354550", "#ffffff", 0.4, "m");
+  if (!options.underlay) markup += shell ? floorMarkup(shell, PLAN_INK) : `<rect width="${W}" height="${D}" fill="#fff"/>`;
   if (options.walk) {
+    let heat = "";
     const { g, nx, ny, C } = options.walk;
     for (let j = 0; j < ny; j += 1) {
       for (let i = 0; i < nx; ) {
@@ -232,11 +248,12 @@ export function drawPlan(
           run += 1;
         }
         if (band >= 0) {
-          markup += `<rect x="${i * g}" y="${j * g}" width="${Math.min(run * g, W - i * g)}" height="${Math.min(g, D - j * g) + 0.01}" fill="#e8a44e" opacity="${0.08 + band * 0.085}"/>`;
+          heat += `<rect x="${i * g}" y="${j * g}" width="${Math.min(run * g, W - i * g)}" height="${Math.min(g, D - j * g) + 0.01}" fill="#e8a44e" opacity="${0.08 + band * 0.085}"/>`;
         }
         i += run;
       }
     }
+    markup += onPlate(heat);
     for (const route of options.walk.routes || []) {
       if (route.points.length < 2) continue;
       markup += `<polyline points="${route.points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ")}" fill="none" stroke="#1d6f9a" stroke-width=".08" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`;
@@ -247,6 +264,12 @@ export function drawPlan(
     const box = rect(entity);
     const selected = options.selected === entity.id || options.extra === entity.id;
     const bad = clashIds.has(entity.id);
+    const own = drawn.get(entity.id);
+    if (own) {
+      const d = ringPath([own.ring, ...own.holes]);
+      markup += `<g data-id="${entity.id}"><title>${escapeHtml(entity.name || own.name)}</title><path d="${d}" fill="${roomTint(entity.k)}" fill-rule="evenodd"${options.walk || options.underlay ? ' fill-opacity=".3"' : ""}/>${selected || bad ? `<path d="${d}" fill="${bad ? "#c4362b" : "#e8a44e"}" fill-rule="evenodd" fill-opacity=".14" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>` : ""}</g>`;
+      continue;
+    }
     const fill = `${ROOMS[entity.k].c}`;
     const opacity = options.walk || options.underlay ? 'fill-opacity=".3"' : "";
     const stroke = entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`;
@@ -274,8 +297,10 @@ export function drawPlan(
     if (selected) markup += `<rect data-h="1" x="${box.x + box.w - 0.35}" y="${box.y + box.d - 0.35}" width=".7" height=".7" fill="#e8a44e" stroke="#101722" stroke-width=".05" style="cursor:nwse-resize"/>`;
     markup += "</g>";
   }
+  if (shell) markup += coreMarkup(shell, PLAN_INK, options.thumbnail ? 0.05 : 0.025);
   if (!options.thumbnail) {
-    markup += floorPattern(W, D, look);
+    // A bare structure stays a clean drawing. The finish appears with the interior.
+    if (!shell || doc.ents.some((entity) => !isRoom(entity))) markup += onPlate(floorPattern(W, D, look));
     markup += mounted(true);
     for (const entity of doc.ents) {
       if (!isRoom(entity) && !furnitureSpec(entity).part && !furnitureSpec(entity).mount) {
@@ -300,6 +325,13 @@ export function drawPlan(
   }
   const above = options.thumbnail ? "" : mounted(false);
   markup += above;
+  if (shell) {
+    markup += structureMarkup(shell, PLAN_INK, options.thumbnail ? 0.09 : 0.025);
+    if (options.thumbnail) return markup;
+    const names = new Map([...drawn].map(([id, room]) => [room, doc.ents.find((entity) => entity.id === id)?.name || room.name]));
+    const name = (room: ShellRoom) => names.get(room) ?? (room.kind === "lift" || room.kind === "shaft" || room.kind === "ramp" ? room.name : null);
+    return markup + labelMarkup(shell, PLAN_INK, { key: shell.rooms.map(name).join("|"), max: 0.55, min: 0.15, name });
+  }
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
   if (!options.thumbnail) {
     for (let x = 0; x < 10; x += 1) markup += `<path d="M${(W * (x + 0.2)) / 10} 0h${W * 0.06}" stroke="#bfe0ec" stroke-width=".12"/>`;

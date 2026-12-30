@@ -2,6 +2,7 @@ import { clamp } from "./catalog";
 import { nextEntityId } from "./ids";
 import { readImageLabels } from "./planLabels";
 import { looksLikeScan, traceScan } from "./scanPlan";
+import type { Shell } from "./shell";
 import type { DoorSide, Entity, Underlay } from "./types";
 
 type InkMap = { w: number; h: number; O: Uint8Array };
@@ -856,11 +857,11 @@ export async function floorPicture(underlay: Underlay) {
   return canvas;
 }
 
-export async function convertUnderlay(underlay: Underlay) {
+export async function convertUnderlay(underlay: Underlay): Promise<{ entities: Entity[]; rooms: number; walls: number; shell?: Shell | null }> {
   if (underlay.cad?.paths.length) {
     const { roomsFromCad } = await import("./cadRooms");
     const vector = roomsFromCad(underlay.cad, underlay.W, underlay.D);
-    if (vector.rooms >= 2) return vector;
+    if (vector.rooms) return vector;
   }
   const picture = await floorPicture(underlay);
   const traced = tracePlan(picture, underlay.W, underlay.D);

@@ -1,5 +1,6 @@
 import { clamp, isRoom } from "@/studio/catalog";
 import { rect } from "@/studio/geometry";
+import { outsideDoors } from "@/studio/shell";
 import type { DoorSide, DoorSwing, Entity, LayoutDoc } from "@/studio/types";
 import { DEFAULT_JURISDICTION, jurisdictionForCity, publishedPacks } from "./resolve";
 import type { BuildingContext, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy } from "./types";
@@ -245,6 +246,11 @@ export function assumedExitCount(W: number, D: number) {
 
 export function effectiveExits(context: BuildingContext, doc: LayoutDoc, width = DEFAULT_EXIT_WIDTH): ExitPoint[] {
   if (!context.exits.length) {
+    // The drawing shows the real doors, so none are assumed.
+    const drawn = outsideDoors(doc.shell);
+    if (drawn.length) {
+      return drawn.map((door, index) => ({ id: `d${index + 1}`, x: door.at[0], y: door.at[1], width: door.width, kind: "door", swing: "out", side: sideOf(door.at[0], door.at[1], doc.W, doc.D), assumed: false }));
+    }
     if (doc.exits?.length) {
       return doc.exits.map((exit, index) => ({ id: `a${index + 1}`, x: exit.x, y: exit.y, width: Math.max(exit.width, width), kind: "door", swing: "out", side: sideOf(exit.x, exit.y, doc.W, doc.D), assumed: true }));
     }

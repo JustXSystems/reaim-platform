@@ -1,5 +1,5 @@
-import type { Ring } from "./roomShape";
-import type { RoomKind } from "./types";
+import { pointInPolygon, polygonPerimeter, type Ring } from "./roomShape";
+import type { Entity, LayoutDoc, RoomKind } from "./types";
 
 type Pt = [number, number];
 
@@ -107,7 +107,76 @@ export const scaleShell = (shell: Shell, sx: number, sy: number) =>
 export const turnShell = (shell: Shell) =>
   mapShell(shell, ([x, y]) => [shell.D - y, x], { W: shell.D, D: shell.W, area: 1, length: 1, turn: Math.PI / 2 });
 
-const number = (value: unknown) => Number.isFinite(Number(value));
+type Floor = Pick<LayoutDoc, "W" | "D" | "shell">;
+
+/** Floor area: inside the outer face of a drawn building, or the plain rectangle without one. */
+export const floorArea = (doc: Floor) => doc.shell?.gross ?? doc.W * doc.D;
+export const floorPerimeter = (doc: Floor) => (doc.shell ? doc.shell.outline.reduce((sum, ring) => sum + polygonPerimeter(ring), 0) : 2 * (doc.W + doc.D));
+
+/** Doors that lead out of the building. */
+export const outsideDoors = (shell: Shell | undefined) => (shell?.doors ?? []).filter((door) => door.kind === "entry" || door.kind === "exit");
+
+export const inOutline = (shell: Shell, point: Pt) => shell.outline.some((ring) => pointInPolygon(point, ring));
+
+/** Which way is out, seen from an outside door. */
+export function outward(shell: Shell, door: ShellDoor): Pt {
+  const [nx, ny] = [-Math.sin(door.angle), Math.cos(door.angle)];
+  return inOutline(shell, [door.at[0] + nx * 0.6, door.at[1] + ny * 0.6]) ? [-nx, -ny] : [nx, ny];
+}
+
+/** The drawn space a room still matches. A room that was reshaped or added has none. */
+export function shellRoomOf(shell: Shell | undefined, room: Entity): ShellRoom | undefined {
+  const poly = room.poly;
+  if (!shell || !poly) return undefined;
+  return shell.rooms.find((item) => item.ring.length === poly.length && item.ring.every(([x, y], index) => Math.abs(x - poly[index][0]) < 0.002 && Math.abs(y - poly[index][1]) < 0.002));
+}
+
+/** Marks the cells nobody can stand on: outside the building, and in its walls, columns, and glazing. */
+export function shellBlocked(shell: Shell, g: number, nx: number, ny: number) {
+  const blocked = new Uint8Array(nx * ny).fill(1);
+  const sweep = (rings: Ring[], value: number) => {
+    for (let j = 0; j < ny; j += 1) {
+      const y = (j + 0.5) * g;
+      const cuts: number[] = [];
+      for (const ring of rings) {
+        ring.forEach(([x1, y1], index) => {
+          const [x2, y2] = ring[(index + 1) % ring.length];
+          if (y1 > y !== y2 > y) cuts.push(x1 + ((x2 - x1) * (y - y1)) / (y2 - y1));
+        });
+      }
+      cuts.sort((left, right) => left - right);
+      for (let index = 0; index + 1 < cuts.length; index += 2) {
+        for (let i = Math.max(0, Math.ceil(cuts[index] / g - 0.5)); i < nx && (i + 0.5) * g < cuts[index + 1]; i += 1) blocked[j * nx + i] = value;
+      }
+    }
+  };
+  const mark = (x: number, y: number, value: number) => {
+    const [i, j] = [Math.floor(x / g), Math.floor(y / g)];
+    if (i >= 0 && j >= 0 && i < nx && j < ny) blocked[j * nx + i] = value;
+  };
+  const along = (a: Pt, b: Pt, value: number) => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (g / 3)));
+    for (let step = 0; step <= steps; step += 1) mark(a[0] + ((b[0] - a[0]) * step) / steps, a[1] + ((b[1] - a[1]) * step) / steps, value);
+  };
+  for (const ring of shell.outline) sweep([ring], 0);
+  // Thin walls can slip between cell centres, so their edges count as well.
+  for (const rings of [...shell.walls.map((wall) => [wall.ring, ...wall.holes]), ...shell.columns.map((ring) => [ring]), ...shell.glass.map((ring) => [ring])]) {
+    sweep(rings, 1);
+    for (const ring of rings) ring.forEach((point, index) => along(point, ring[(index + 1) % ring.length], 1));
+  }
+  for (const door of shell.doors) {
+    if (door.kind === "shaft") continue;
+    const reach = Math.max(0.15, door.width / 2 - 0.2);
+    const [cx, cy] = [Math.cos(door.angle), Math.sin(door.angle)];
+    for (const side of [-0.3, -0.15, 0, 0.15, 0.3]) {
+      const at = (part: number): Pt => [door.at[0] + cx * part - cy * side, door.at[1] + cy * part + cx * side];
+      along(at(-reach), at(reach), 0);
+    }
+  }
+  return blocked;
+}
+
+const number = (value: unknown) => typeof value === "number" && Number.isFinite(value);
 const isPoint = (value: unknown): value is Pt => Array.isArray(value) && value.length === 2 && number(value[0]) && number(value[1]);
 const isRing = (value: unknown): value is Ring => Array.isArray(value) && value.length >= 3 && value.length <= 5000 && value.every(isPoint);
 const isRings = (value: unknown) => Array.isArray(value) && value.length <= 5000 && value.every(isRing);

@@ -270,6 +270,8 @@
 .studio-verify-card { width: min(520px, 100%); max-height: 100%; overflow: auto; background: var(--pan); color: var(--ink); padding: 16px; border-radius: 8px; display: grid; gap: 10px; }
 .studio-verify-card h2 { margin: 0; font-size: 20px; }
 .studio-verify-list { display: grid; gap: 8px; }
+.studio-verify-issues { padding: 10px 12px; border-left: 3px solid #e8a44e; border-radius: 5px; background: var(--in); font-size: 13px; }
+.studio-verify-issues ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .studio-verify-list small, .studio-clash small, .studio-measure-room small { display: block; color: var(--mut); font-size: 12px; }
 .studio-measure-room { display: flex; justify-content: space-between; gap: 8px; width: 100%; height: auto; min-height: 0; padding: 8px; text-align: left; }
 .studio-panel.right .studio-seg { flex-wrap: wrap; }

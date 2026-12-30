@@ -1,5 +1,6 @@
 import { furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
 import { doorAt, entityName, rect, solidBox } from "@/studio/geometry";
+import { floorArea } from "@/studio/shell";
 import type { DoorSwing, Entity, LayoutDoc, Rect, RoomKind } from "@/studio/types";
 import { doorSwing, doorWidth, effectiveExits, inward } from "./context";
 import type { BuildingContext, ExitPoint } from "./types";
@@ -334,7 +335,7 @@ export function buildFacts(doc: LayoutDoc, context: BuildingContext, areaPerPers
   const exits = effectiveExits(context, doc, exitWidth);
   const grid = buildGrid(doc, context, rooms, doors);
   const sources = exits.map((exit) => exitCell(grid, exit, doc));
-  const area = doc.W * doc.D;
+  const area = floorArea(doc);
   const seats = seatCount(doc);
   return {
     doc,

@@ -1,13 +1,16 @@
 import { kbNum } from "@/knowledge/runtime";
 import { clamp, COVER_LABEL, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom, onFloor, type FurnitureSpec, type LibraryGroup } from "./catalog";
 import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
-import { roomArea } from "./roomShape";
+import { polygonPerimeter, roomArea } from "./roomShape";
+import { floorArea, floorPerimeter, outsideDoors, shellBlocked, shellRoomOf } from "./shell";
 import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
 
 export function clashes(doc: LayoutDoc): Clash[] {
   const out: Clash[] = [];
   const floor = { x: 0, y: 0, w: doc.W, d: doc.D };
   const items = [];
+  // Rooms read from a drawing share walls, never floor. Only their boxes overlap.
+  const drawn = new Set(doc.shell ? doc.ents.filter((entity) => isRoom(entity) && shellRoomOf(doc.shell, entity)).map((entity) => entity.id) : []);
   for (const entity of doc.ents) {
     const box = rect(entity);
     if (!isRoom(entity) && !onFloor(entity)) {
@@ -27,6 +30,7 @@ export function clashes(doc: LayoutDoc): Clash[] {
       const partA = !roomA && furnitureSpec(a.entity)?.part;
       const partB = !roomB && furnitureSpec(b.entity)?.part;
       if ((partA && partB) || ((partA || partB) && !hit(a.box, b.box, 0.25))) continue;
+      if (drawn.has(a.entity.id) && drawn.has(b.entity.id)) continue;
       if (roomA && roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity)}`]);
       else if (!roomA && !roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity).toLowerCase()}`]);
       else {
@@ -45,7 +49,7 @@ export function walk(doc: LayoutDoc): WalkResult {
   const g = 0.3;
   const nx = Math.ceil(doc.W / g);
   const ny = Math.ceil(doc.D / g);
-  const blocked = new Uint8Array(nx * ny);
+  const blocked = doc.shell ? shellBlocked(doc.shell, g, nx, ny) : new Uint8Array(nx * ny);
   const cost = new Float32Array(nx * ny).fill(Infinity);
   const fill = (box: { x: number; y: number; w: number; d: number }, ok?: (x: number, y: number) => boolean) => {
     for (let j = Math.max(0, Math.floor(box.y / g)); j < Math.min(ny, box.y / g + 1); j += 1) {
@@ -58,7 +62,7 @@ export function walk(doc: LayoutDoc): WalkResult {
   };
   for (const entity of doc.ents) {
     if (isRoom(entity)) {
-      if (entity.wall === "open") continue;
+      if (entity.wall === "open" || shellRoomOf(doc.shell, entity)) continue;
       const box = rect(entity);
       const door = doorAt(entity);
       const open = (x: number, y: number) => Math.hypot(x - door.x, y - door.y) > 0.6;
@@ -75,9 +79,11 @@ export function walk(doc: LayoutDoc): WalkResult {
     }
   }
   const buckets: number[][] = [[]];
-  const start = (ny - 1) * nx + Math.floor(nx / 2);
-  cost[start] = 0;
-  buckets[0].push(start);
+  const ways = outsideDoors(doc.shell).map(({ at: [x, y] }) => Math.min(ny - 1, Math.floor(y / g)) * nx + Math.min(nx - 1, Math.floor(x / g)));
+  for (const start of ways.length ? ways : [(ny - 1) * nx + Math.floor(nx / 2)]) {
+    cost[start] = 0;
+    buckets[0].push(start);
+  }
   for (let c = 0; c < buckets.length; c += 1) {
     for (const node of buckets[c] || []) {
       if (cost[node] !== c) continue;
@@ -176,7 +182,10 @@ export function walk(doc: LayoutDoc): WalkResult {
 export function wallLengths(doc: LayoutDoc) {
   const lengths = { glass: 0, solid: 0 };
   const seen = new Set<string>();
+  // A drawn partition is a thin loop, so its length is half of the way around it.
+  for (const wall of doc.shell?.walls ?? []) if (wall.kind === "partition") lengths.solid += [wall.ring, ...wall.holes].reduce((sum, ring) => sum + polygonPerimeter(ring), 0) / 2;
   for (const entity of doc.ents) {
+    if (isRoom(entity) && shellRoomOf(doc.shell, entity)) continue;
     if (isRoom(entity) && entity.wall !== "open") {
       const box = rect(entity);
       const edges: Array<[number, number, number, number]> = [
@@ -237,7 +246,7 @@ function sectionOf(kind: string, spec: FurnitureSpec) {
 }
 
 export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<string, number>): BoqResult {
-  const area = doc.W * doc.D;
+  const area = floorArea(doc);
   const walls = wallLengths(doc);
   const multiplier = FINISHES[doc.fin].m;
   const counts = new Map<string, number>();
@@ -263,10 +272,10 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
   const rows = [
     row("Interior works", `floor_${floor}`, `${FLOORS[floor]} flooring`, "m²", area, FLOOR_RATES[floor]),
     row("Interior works", "ceil", "Ceiling system", "m²", area, kbNum("cost", "rates", "ceil")),
-    row("Interior works", "paint", "Wall paint and finishes", "m²", 2 * (doc.W + doc.D) * 2.7 + walls.solid * 5.4, kbNum("cost", "rates", "paint")),
+    row("Interior works", "paint", "Wall paint and finishes", "m²", floorPerimeter(doc) * 2.7 + walls.solid * 5.4, kbNum("cost", "rates", "paint")),
     row("Interior works", "glass", "Glazed partitions", "m²", walls.glass * 2.7, kbNum("cost", "rates", "glass")),
     row("Interior works", "solid", "Solid partitions", "m²", walls.solid * 2.7, kbNum("cost", "rates", "solid")),
-    row("Interior works", "door", "Doors with hardware", "nos", doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open").length, kbNum("cost", "rates", "door")),
+    row("Interior works", "door", "Doors with hardware", "nos", (doc.shell?.doors.filter((door) => door.kind !== "shaft").length ?? 0) + doc.ents.filter((entity) => isRoom(entity) && entity.wall !== "open" && !shellRoomOf(doc.shell, entity)).length, kbNum("cost", "rates", "door")),
     row("Services", "light", "Lighting", "m²", area, kbNum("cost", "rates", "light")),
     row("Services", "hvac", "Air conditioning", "m²", area, kbNum("cost", "rates", "hvac"), 1),
     row("Services", "elec", "Power and data points", "seats", workstations, kbNum("cost", "rates", "elec"), 1),
@@ -288,7 +297,7 @@ export function billOfQuantities(doc: LayoutDoc, look: Look, rates: Record<strin
 }
 
 export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number): Metrics {
-  const area = doc.W * doc.D;
+  const area = floorArea(doc);
   const workstations = doc.ents.reduce((sum, entity) => {
     if (entity.k === "desk" || entity.k === "bench") return sum + (furnitureSpec(entity).seats || 1);
     return sum;

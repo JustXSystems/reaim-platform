@@ -8,6 +8,7 @@ import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { constraintsFor } from "./constraints";
 import { assumedExits, defaultContext, withPlanningHeadcount } from "./context";
+import { outsideDoors } from "@/studio/shell";
 import { evaluateCompliance } from "./evaluate";
 import { repairLayout } from "./repair";
 import type { BuildingContext, ComplianceReport } from "./types";
@@ -179,7 +180,7 @@ export function compliantLayout(brief: Brief, option: OptionId, variation = 0, c
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
-  if (context.exits.length) return { ...doc, exits: undefined };
+  if (context.exits.length || outsideDoors(doc.shell).length) return { ...doc, exits: undefined };
   const shell = { ...doc, ents: doc.ents.filter((entity) => isRoom(entity) || furnitureSpec(entity)?.part) };
   const exits = assumedExits(shell, limits.exitCount, limits.exitWidth).map(({ x, y, width }) => ({ x, y, width }));
   return { ...doc, exits };

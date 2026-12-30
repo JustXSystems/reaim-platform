@@ -715,8 +715,11 @@ export function round1(value: number) {
   return Math.round(value * 10) / 10;
 }
 
+/** Deep copy. A building's structure is never edited, so copies share it. */
 export function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  const shells: unknown[] = [];
+  const text = JSON.stringify(value, (key, item) => (key === "shell" && item && typeof item === "object" ? shells.push(item) - 1 : item));
+  return JSON.parse(text, (key, item) => (key === "shell" && typeof item === "number" ? shells[item] : item)) as T;
 }
 
 export function formatInr(value: number) {

@@ -133,6 +133,8 @@ export type LayoutDoc = {
   notes: string[];
   /** Exit positions the generator assumed when none were placed. */
   exits?: Array<{ x: number; y: number; width: number }>;
+  /** The building read from a CAD drawing. It is never edited, so every copy shares it. */
+  shell?: import("./shell").Shell;
   /** Richness (0-3) of the fittings placed automatically. Absent on layouts made before fittings. */
   fit?: number;
 };

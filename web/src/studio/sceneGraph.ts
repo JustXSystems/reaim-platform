@@ -9,6 +9,8 @@ import {
   screenTextureCanvas,
   weaveTextureCanvas,
 } from "./sceneTextures";
+import type { Ring } from "./roomShape";
+import { shellRoomOf, type Shell } from "./shell";
 import type { LayoutDoc, Look } from "./types";
 
 export type StudioSceneOptions = {
@@ -97,6 +99,52 @@ function material(
   });
 }
 
+const shapeOf = (doc: LayoutDoc, ring: Ring, holes: Ring[] = []) => {
+  const points = (loop: Ring) => loop.map(([x, y]) => new THREE.Vector2(x - doc.W / 2, doc.D / 2 - y));
+  const shape = new THREE.Shape(points(ring));
+  shape.holes.push(...holes.map((hole) => new THREE.Path(points(hole))));
+  return shape;
+};
+
+/** Raises the drawn building to height: walls, columns, glazing, doors, stairs, lifts, and fixtures in their true shapes. */
+function raiseShell(scene: THREE.Scene, doc: LayoutDoc, shell: Shell, mats: Record<string, THREE.Material>, full: boolean, add: (...args: [Shape, string, number, number, number, number, number, number, number?, number?]) => void) {
+  const tall = full ? 2.8 : 1.3;
+  const raise = (shapes: THREE.Shape[], base: number, height: number, name: string) => {
+    if (!shapes.length) return;
+    const geometry = new THREE.ExtrudeGeometry(shapes, { depth: height, bevelEnabled: false });
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, mats[name]);
+    mesh.position.y = base;
+    mesh.castShadow = name !== "glass";
+    mesh.receiveShadow = name !== "glass";
+    mesh.userData.kind = "structure";
+    if (name === "glass") mesh.renderOrder = 2;
+    scene.add(mesh);
+  };
+  const walls = (kind: "base" | "partition") => shell.walls.filter((wall) => wall.kind === kind).map((wall) => shapeOf(doc, wall.ring, wall.holes));
+  raise(walls("base"), 0, tall, "shell");
+  raise(walls("partition"), 0, tall, "wall");
+  raise(shell.columns.map((ring) => shapeOf(doc, ring)), 0, tall + 0.02, "column");
+  raise(shell.glass.map((ring) => shapeOf(doc, ring)), 0.05, tall - 0.05, "glass");
+  raise(shell.glass.map((ring) => shapeOf(doc, ring)), 0, 0.05, "dark");
+  for (const [kind, height] of [["wc", 0.42], ["urinal", 0.6], ["basin", 0.85], ["other", 0.6]] as const) raise(shell.fixtures.filter((fixture) => fixture.kind === kind).map((fixture) => shapeOf(doc, fixture.ring)), 0, height, "white");
+  raise(shell.rooms.filter((room) => room.kind === "lift").map((room) => shapeOf(doc, room.ring)), 0, 0.03, "metal");
+  raise(shell.rooms.filter((room) => room.kind === "shaft").map((room) => shapeOf(doc, room.ring)), 0, 0.03, "dark");
+
+  const between = (name: string, [ax, ay]: readonly number[], [bx, by]: readonly number[], base: number, thickness: number, height: number) =>
+    add("b", name, (ax + bx) / 2, (ay + by) / 2, base, Math.hypot(bx - ax, by - ay), thickness, height, 0, -Math.atan2(by - ay, bx - ax));
+  // The drawing does not say which way a flight climbs, so treads are marked on the floor and not raised.
+  for (const stair of shell.stairs) for (const [a, b] of stair.treads) between("dark", a, b, 0, 0.05, 0.04);
+  const head = 2.1;
+  for (const door of shell.doors) {
+    const [dx, dy] = [(Math.cos(door.angle) * door.width) / 2, (Math.sin(door.angle) * door.width) / 2];
+    const [from, to] = [[door.at[0] - dx, door.at[1] - dy], [door.at[0] + dx, door.at[1] + dy]];
+    if (full && door.kind !== "shaft") between("wall", from, to, head, 0.1, tall - head);
+    for (const leaf of door.leaves) between("wood", leaf.hinge, leaf.tip, 0.01, 0.045, Math.min(head, tall) - 0.03);
+    if (!door.leaves.length) between("glass", from, to, 0.02, 0.03, Math.min(head, tall) - 0.04);
+  }
+}
+
 function glassMaterial(interior: boolean) {
   return new THREE.MeshPhysicalMaterial({
     color: "#cfe6ee",
@@ -158,6 +206,7 @@ export function populateStudioScene(
     wall: material("#eceae5", 0.88, 0, {}, interior),
     shell: material("#e6e5e1", 0.86, 0, {}, interior),
     glass: glassMaterial(interior),
+    column: material("#aab2ba", 0.8, 0, {}, interior),
     lamp: new THREE.MeshBasicMaterial({ color: light }),
     ceil: material("#f4f4f1", 0.9, 0, {}, interior),
     paper: material("#f7f4ea", 0.9, 0, {}, interior),
@@ -262,7 +311,7 @@ export function populateStudioScene(
   }
 
   for (const entity of doc.ents) {
-    if (!isRoom(entity) || entity.wall === "open") continue;
+    if (!isRoom(entity) || entity.wall === "open" || shellRoomOf(doc.shell, entity)) continue;
     const box = rect(entity);
     const door = doorAt(entity);
     const glass = entity.wall === "glass";
@@ -310,7 +359,7 @@ export function populateStudioScene(
     }
   }
 
-  const shell = (
+  const facade = (
     horizontal: boolean,
     across: number,
     start: number,
@@ -341,12 +390,21 @@ export function populateStudioScene(
   };
 
   const exit: [number, number] = [doc.W / 2 - 0.9, doc.W / 2 + 0.9];
-  shell(true, -0.1, -0.2, doc.W + 0.2, true);
-  shell(false, -0.1, 0, doc.D, true);
-  shell(true, doc.D + 0.1, -0.2, doc.W + 0.2, interior || topRender, exit);
-  shell(false, doc.W + 0.1, 0, doc.D, interior || topRender);
+  if (doc.shell) raiseShell(scene, doc, doc.shell, mats, detailed, add);
+  else {
+    facade(true, -0.1, -0.2, doc.W + 0.2, true);
+    facade(false, -0.1, 0, doc.D, true);
+    facade(true, doc.D + 0.1, -0.2, doc.W + 0.2, interior || topRender, exit);
+    facade(false, doc.W + 0.1, 0, doc.D, interior || topRender);
+  }
 
-  if (interior) {
+  if (interior && doc.shell) {
+    const ceiling = new THREE.Mesh(new THREE.ExtrudeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring)), { depth: 0.1, bevelEnabled: false }).rotateX(-Math.PI / 2), mats.ceil);
+    ceiling.position.y = height;
+    ceiling.castShadow = ceiling.receiveShadow = true;
+    ceiling.userData.ceil = true;
+    scene.add(ceiling);
+  } else if (interior) {
     add("b", "ceil", doc.W / 2, doc.D / 2, height, doc.W + 0.4, doc.D + 0.4, 0.1);
   }
 
@@ -369,9 +427,11 @@ export function populateStudioScene(
   const floorMap = keep(canvasTexture(floorTextureCanvas(look.floor)));
   floorMap.wrapS = floorMap.wrapT = THREE.RepeatWrapping;
   const tile = look.floor === "oak" || look.floor === "tiles" ? 2.4 : 2;
-  floorMap.repeat.set(doc.W / tile, doc.D / tile);
+  // A plate of any shape carries its texture in metres.
+  if (doc.shell) floorMap.repeat.set(1 / tile, 1 / tile);
+  else floorMap.repeat.set(doc.W / tile, doc.D / tile);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(doc.W, doc.D),
+    doc.shell ? new THREE.ShapeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring))) : new THREE.PlaneGeometry(doc.W, doc.D),
     new THREE.MeshStandardMaterial({
       map: floorMap,
       color: "#d6d2cc",

@@ -7,6 +7,7 @@ import { drawPlan } from "./draw";
 import { rect } from "./geometry";
 import { moveRoomPoly, resizeRoomPoly } from "./roomShape";
 import { carried, settleMount } from "./mounts";
+import { shellRoomOf } from "./shell";
 import type { LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
 
 type ViewBox = { x: number; y: number; w: number; h: number; k: number };
@@ -221,6 +222,11 @@ export const PlanCanvas = forwardRef<
           }
           onSelect(id);
           const entity = doc.ents.find((item) => item.id === id);
+          // Rooms of the drawn building stay between their walls, so dragging one pans the plan.
+          if (entity && shellRoomOf(doc.shell, entity)) {
+            drag.current = { type: "pan", x: event.clientX, y: event.clientY, start: doc, ids: [], view };
+            return;
+          }
           const kids = entity ? carried(doc, entity).map((item) => item.id) : [];
           drag.current = { type: "move", x, y, start: clone(doc), ids: id ? [id, ...kids] : [], view };
         } else {

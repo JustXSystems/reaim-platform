@@ -1,3 +1,4 @@
+import { floorArea } from "@/studio/shell";
 import type { LayoutDoc } from "@/studio/types";
 import { DEFAULT_EXIT_WIDTH } from "./context";
 import { buildFacts, occupantLoad, seatCount, type Facts } from "./facts";
@@ -18,7 +19,7 @@ export const INPUT_LABELS: Record<InputKey, string> = {
 };
 
 export function scopeFor(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10): Scope {
-  const area = doc.W * doc.D;
+  const area = floorArea(doc);
   return { context, area, occupants: occupantLoad(area, seatCount(doc), areaPerPerson) };
 }
 

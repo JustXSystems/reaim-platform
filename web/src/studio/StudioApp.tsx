@@ -29,7 +29,7 @@ import {
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
 import { bareLayout, ensureFitted, fitAll, fitFor, fitItem, fitOut, isFitted, refitAfter } from "./outfit";
-import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, slimState, underlayVisible } from "./document";
+import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, slimState, structureOptions, underlayVisible } from "./document";
 import { DEFAULT_LAYERS, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
@@ -46,6 +46,7 @@ import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { entityName, rect } from "./geometry";
 import { resizeRoomPoly } from "./roomShape";
+import type { Shell } from "./shell";
 import { carried, followHost, nearestHost, settleMount } from "./mounts";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
@@ -81,7 +82,12 @@ import { useStudioKeys } from "./useStudioKeys";
 import { architectProgram } from "./program";
 import type { ApprovalStatus, Brief, LayoutDoc, OptionId, PlanLayers, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
 
-function convertToast(traced: { entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
+function convertToast(traced: { shell?: Shell | null; entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
+  if (traced.shell) {
+    const { shell } = traced;
+    const lifts = shell.rooms.filter((room) => room.kind === "lift").length;
+    return `Building read: ${shell.gross.toFixed(0)} m² gross, ${traced.rooms} rooms, ${shell.columns.length} columns, ${shell.doors.length} doors, ${lifts} lift${lifts === 1 ? "" : "s"}. Generate adds the interior.`;
+  }
   if (!traced.entities.length) return "No walls were found. Check the scale, or draw rooms from the Library.";
   const kept = [...new Set(traced.entities.filter((entity) => entity.w && entity.d && entity.name && !/^Room \d+$/.test(entity.name)).map((entity) => entity.name as string))];
   const doors = traced.entities.filter((entity) => entity.w && entity.d && entity.wall !== "open").length;
@@ -432,10 +438,13 @@ export function StudioApp({
           D: underlay.D,
           ents: traced.entities,
           fin: doc.fin,
-          notes: [`Converted from ${underlay.name}. Rooms keep drawing labels where they were read.`],
+          notes: [`Converted from ${underlay.name}. Rooms keep drawing labels where they were read.`, ...(traced.shell?.issues ?? [])],
+          ...(traced.shell ? { shell: traced.shell } : {}),
         };
         next.brief = brief;
-        next.opt = traced.entities.some(isRoom)
+        next.opt = planDoc.shell
+          ? structureOptions(planDoc)
+          : traced.entities.some(isRoom)
           ? fitAll(compliantOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building), fitFor(next))
           : {
               ...next.opt,
@@ -470,9 +479,12 @@ export function StudioApp({
         D: state.under.D,
         ents: traced.entities,
         fin: doc.fin,
-        notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`],
+        notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`, ...(traced.shell?.issues ?? [])],
+        ...(traced.shell ? { shell: traced.shell } : {}),
       };
-      next.opt = traced.entities.some(isRoom)
+      next.opt = planDoc.shell
+        ? structureOptions(planDoc)
+        : traced.entities.some(isRoom)
         ? fitAll(compliantOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building), fitFor(next))
         : { ...next.opt, [next.cur]: planDoc };
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
@@ -1079,7 +1091,7 @@ export function StudioApp({
                 ).map(([key, label, range]) => (
                   <label key={key}>
                     {label}
-                    <input type="number" min={range[0]} max={range[1]} step={0.01} value={state.brief[key]} onChange={(event) => updateBrief(key, Number(event.target.value))} />
+                    <input type="number" min={range[0]} max={range[1]} step={0.01} value={Math.round(state.brief[key] * 1000) / 1000} onChange={(event) => updateBrief(key, Number(event.target.value))} />
                   </label>
                 ))}
               </div>
@@ -1211,7 +1223,7 @@ export function StudioApp({
               walk={layers.walk ? stats.W : false}
               layers={detail}
               dimensions={layers.dim}
-              underlay={showUnderlay ? state.under : null}
+              underlay={showUnderlay && !(doc.shell && state.under?.cad) ? state.under : null}
               onSelect={(id) => {
                 setSelected(id);
                 if (!swapPick) setSwapWith(null);
@@ -1227,7 +1239,7 @@ export function StudioApp({
             <PlanTools
               walk={layers.walk}
               dimensions={layers.dim}
-              underlay={showUnderlay && state.under ? state.under.op : null}
+              underlay={showUnderlay && state.under && !(doc.shell && state.under.cad) ? state.under.op : null}
               layers={hasDetail ? detail : undefined}
               onLayer={(layer) => setDetail((current) => ({ ...current, [layer]: !current[layer] }))}
               onWalk={() => setLayers((current) => ({ ...current, walk: !current.walk }))}

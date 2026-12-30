@@ -4,6 +4,8 @@ import { FURNITURE, furnitureSpec, isRoom, onFloor, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
 import { doorAt, rect, stretchOf } from "./geometry";
 import { roomArea } from "./roomShape";
+import { floorArea, shellRoomOf, type Shell, type ShellRoom } from "./shell";
+import { coreMarkup, dimensionMarkup, floorMarkup, labelMarkup, sheetInk, structureMarkup } from "./shellSvg";
 import type { Entity, FurnitureKind, LayoutDoc, Look, OptionId, PlanLayers } from "./types";
 
 function escapeHtml(value: string) {
@@ -81,13 +83,72 @@ function wrap(value: string, size = 64) {
   return lines;
 }
 
+type SheetRoom = { name: string; width: number; depth: number; area: number; entity?: Entity; drawn?: ShellRoom };
+
+/** Rooms in schedule order: the editable ones, then the lifts that belong to the building. */
+function sheetRooms(doc: LayoutDoc): SheetRoom[] {
+  const rooms = doc.ents.filter(isRoom).map((entity): SheetRoom => {
+    const drawn = shellRoomOf(doc.shell, entity);
+    return { name: entity.name || "Room", width: drawn?.size[0] ?? entity.w!, depth: drawn?.size[1] ?? entity.d!, area: drawn?.area ?? roomArea(entity), entity, drawn };
+  });
+  const lifts = (doc.shell?.rooms ?? []).filter((room) => room.kind === "lift");
+  return [...rooms, ...lifts.map((drawn) => ({ name: drawn.name, width: drawn.size[0], depth: drawn.size[1], area: drawn.area, drawn }))];
+}
+
+/** The building itself on a blueprint: floor and cores below the furniture, walls and names above it. */
+function sheetShell(shell: Shell, rooms: SheetRoom[], white: boolean, k: number) {
+  const ink = sheetInk(white);
+  const numbers = new Map(rooms.flatMap((room, index) => (room.drawn ? [[room.drawn, { mark: String(index + 1), name: room.name }] as const] : [])));
+  const name = (room: ShellRoom) => numbers.get(room)?.name ?? (room.kind === "shaft" ? room.name : null);
+  // Text is sized for the printed page: 2 to 3.2 mm.
+  const style = { key: `${k} ${shell.rooms.map((room) => `${numbers.get(room)?.mark ?? ""}${name(room)}`).join("|")}`, max: 3.2 / k, min: 2 / k, name, number: (room: ShellRoom) => numbers.get(room)?.mark };
+  return {
+    below: floorMarkup(shell, ink) + coreMarkup(shell, ink, 0.13 / k),
+    above: structureMarkup(shell, ink, 0.13 / k) + labelMarkup(shell, ink, style, 2.6 / k) + dimensionMarkup(shell, white ? "#8a5208" : "#f0b66c", ink.halo, 2.3 / k, "mm"),
+  };
+}
+
+/** Counts of the building parts, shown where a furnished sheet lists its furniture. */
+function structureKey(shell: Shell, ink: string, muted: string, paper: string) {
+  const count = (kind: string) => shell.rooms.filter((room) => room.kind === kind).length;
+  const fixtures = (kind: string) => shell.fixtures.filter((fixture) => fixture.kind === kind).length;
+  const doors = shell.doors.filter((door) => door.kind !== "shaft");
+  const outside = doors.filter((door) => door.kind === "entry" || door.kind === "exit");
+  const box = (fill: string, stroke = ink) => `<rect x="-4" y="-1.6" width="8" height="3.2" fill="${fill}" stroke="${stroke}" stroke-width=".25"/>`;
+  const cross = `${box(paper)}<path d="M-4 -1.6L4 1.6M-4 1.6L4 -1.6" stroke="${muted}" stroke-width=".2"/>`;
+  const door = `<path d="M-3 2.4V-2.4A4.8 4.8 0 0 1 1.8 2.4" fill="none" stroke="${ink}" stroke-width=".3"/>`;
+  const rows: Array<[string, string, number | string]> = [
+    [box(ink), "Building walls", `${shell.walls.filter((wall) => wall.kind === "base").length ? "drawn" : "none"}`],
+    [box(muted, muted), "Partitions", `${shell.walls.filter((wall) => wall.kind === "partition").length ? "drawn" : "none"}`],
+    [`<rect x="-2" y="-2" width="4" height="4" fill="${ink}"/>`, "Columns", shell.columns.length],
+    [box(paper), "Glazing", shell.glass.length ? "drawn" : "none"],
+    [door, "Doors", doors.length],
+    [door, "Entries and exits", outside.length],
+    [cross, "Lifts", count("lift")],
+    [cross, "Shafts", count("shaft")],
+    [`${box(paper)}<path d="M-2 -1.6v3.2M0 -1.6v3.2M2 -1.6v3.2" stroke="${muted}" stroke-width=".25"/>`, "Staircases", count("staircase")],
+    [`<circle r="1.8" fill="${paper}" stroke="${muted}" stroke-width=".3"/>`, "WCs", fixtures("wc")],
+    [`<circle r="1.8" fill="${paper}" stroke="${muted}" stroke-width=".3"/>`, "Wash basins", fixtures("basin")],
+    [`<circle r="1.8" fill="${paper}" stroke="${muted}" stroke-width=".3"/>`, "Urinals", fixtures("urinal")],
+  ];
+  return `<text x="12" y="234" font-size="4.2" fill="${ink}" font-weight="600">Building key</text>` + rows
+    .map(([symbol, label, value], index) => {
+      const [x, y] = [12 + Math.floor(index / 4) * 74, 243 + (index % 4) * 10.5];
+      return `<g transform="translate(${x + 6} ${y})">${symbol}</g><text x="${x + 14}" y="${y + 1.2}" font-size="3" fill="${ink}">${label}</text><text x="${x + 62}" y="${y + 1.2}" font-size="3" fill="${ink}" text-anchor="end" font-weight="600">${value}</text>`;
+    })
+    .join("");
+}
+
 export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance) {
   void look;
   const paper = white ? "#ffffff" : "#143254";
   const ink = white ? "#101722" : "#edf0f2";
   const muted = white ? "#5a6875" : "#a9bfd6";
   const accent = white ? "#8a5208" : "#f0b66c";
+  const shell = doc.shell;
   const rooms = doc.ents.filter(isRoom);
+  const listed = sheetRooms(doc);
+  const furnished = doc.ents.some((entity) => !isRoom(entity));
   const scale = [50, 75, 100, 125, 150, 200, 250, 300, 400].find((value) => (doc.W * 1000) / value <= 254 && (doc.D * 1000) / value <= 171) || 500;
   const k = 1000 / scale;
   const planW = doc.W * k;
@@ -96,13 +157,16 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   const oy = 44 + Math.max(0, (171 - planH) / 2);
   const X = (value: number) => ox + value * k;
   const Y = (value: number) => oy + value * k;
-  const open = doc.W * doc.D - rooms.reduce((sum, room) => sum + roomArea(room), 0);
+  const total = floorArea(doc);
+  const open = total - listed.reduce((sum, room) => sum + room.area, 0);
   const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const mm = (value: number) => Math.round(value * 1000).toLocaleString("en-US");
 
   const gx = [0, 1, 2, 3, 4, 5].map((index) => (doc.W * index) / 5);
   const gy = [0, 1, 2, 3].map((index) => (doc.D * index) / 3);
   let grid = "";
+  // Evenly spaced grid lines would be invented on a real building.
+  if (!shell) {
   gx.forEach((value, index) => {
     grid += `<path d="M${X(value)} ${oy - 25}V${oy + planH + 3}" fill="none" stroke="${muted}" stroke-width=".13" stroke-dasharray="5 1.2 1 1.2"/>`;
     grid += `<circle cx="${X(value)}" cy="${oy - 28.5}" r="3.5" fill="${paper}" stroke="${ink}" stroke-width=".25"/>`;
@@ -113,6 +177,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     grid += `<circle cx="${ox - 24}" cy="${Y(value)}" r="3.5" fill="${paper}" stroke="${ink}" stroke-width=".25"/>`;
     grid += `<text x="${ox - 24}" y="${Y(value) + 1.3}" font-size="3.8" fill="${ink}" text-anchor="middle">${index + 1}</text>`;
   });
+  }
 
   const chain = (values: number[], at: number, vertical: boolean) => {
     const points = [...new Set(values.map((value) => Math.round(value * 100) / 100))].sort((left, right) => left - right);
@@ -137,11 +202,13 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     return markup;
   };
   const topRooms = rooms.map(rect).filter((box) => box.y < 0.15 && box.x > -0.1 && box.x + box.w < doc.W + 0.1);
-  let dims = chain(gx, oy - 13, false) + chain([0, doc.W], oy - 20, false) + chain(gy, ox - 8, true) + chain([0, doc.D], ox - 15, true);
-  if (topRooms.length) dims += chain([0, doc.W, ...topRooms.flatMap((box) => [box.x, box.x + box.w])], oy - 6, false);
+  let dims = shell ? chain([0, doc.W], oy - 9, false) + chain([0, doc.D], ox - 9, true) : chain(gx, oy - 13, false) + chain([0, doc.W], oy - 20, false) + chain(gy, ox - 8, true) + chain([0, doc.D], ox - 15, true);
+  if (!shell && topRooms.length) dims += chain([0, doc.W, ...topRooms.flatMap((box) => [box.x, box.x + box.w])], oy - 6, false);
 
-  let drawing = "";
-  for (const room of rooms) {
+  const building = shell && sheetShell(shell, listed, white, k);
+  let drawing = building ? building.below : "";
+  for (const { entity: room, drawn } of listed) {
+    if (!room || drawn) continue;
     const box = rect(room);
     drawing += room.poly && room.poly.length >= 3
       ? `<polygon points="${room.poly.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${room.wall === "open" ? muted : ink}" stroke-width="${room.wall === "glass" ? 0.11 : 0.14}" ${room.wall === "open" ? 'stroke-dasharray=".3 .2"' : ""}/>`
@@ -152,16 +219,19 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     drawing += doorMarkup(room, paper, ink, 0.2 / k);
   }
   drawing += sheetItems(doc, paper, ink, 0.15 / k);
-  drawing += `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".25"/>`;
+  drawing += building ? building.above : `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".25"/>`;
 
   let labels = "";
-  rooms.forEach((room, index) => {
+  listed.forEach(({ entity: room, drawn }, index) => {
+    if (!room || drawn) return;
     const box = rect(room);
     labels += `<text x="${X(box.x) + 1.8}" y="${Y(box.y) + 4.6}" font-size="3.3" fill="${ink}" font-weight="600">${index + 1}  ${escapeHtml(room.name || "Room")}</text>`;
     labels += `<text x="${X(box.x) + 1.8}" y="${Y(box.y) + 8.2}" font-size="2.7" fill="${ink}">${box.w.toFixed(2)} × ${box.d.toFixed(2)}</text>`;
   });
-  labels += `<text x="${X(doc.W / 2)}" y="${oy + planH + 6.5}" font-size="3.3" fill="${ink}" text-anchor="middle" font-weight="600">Entrance</text>`;
+  if (!shell) labels += `<text x="${X(doc.W / 2)}" y="${oy + planH + 6.5}" font-size="3.3" fill="${ink}" text-anchor="middle" font-weight="600">Entrance</text>`;
   compliance?.exits.forEach((exit, index) => {
+    // Doors read from the drawing already carry their own mark.
+    if (shell && /^d\d+$/.test(exit.id)) return;
     const vertical = exit.side === "e" || exit.side === "w";
     const half = exit.width / 2;
     drawing += vertical
@@ -181,7 +251,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   }
   // The key holds five columns; the rest stay in the bill of quantities.
   const kinds = (Object.keys(FURNITURE) as FurnitureKind[]).filter((kind) => counts.has(kind)).slice(0, 25);
-  let key = `<text x="12" y="234" font-size="4.2" fill="${ink}" font-weight="600">Furniture key</text>`;
+  let key = shell && !furnished ? structureKey(shell, ink, muted, paper) : `<text x="12" y="234" font-size="4.2" fill="${ink}" font-weight="600">Furniture key</text>`;
   if (counts.size > kinds.length) key += `<text x="46" y="234" font-size="2.7" fill="${muted}">+${counts.size - kinds.length} more in the BOQ</text>`;
   if (fittings) key += `<text x="296" y="234" font-size="2.7" fill="${muted}" text-anchor="end">${fittings} accessories and service points listed in the BOQ</text>`;
   kinds.forEach((kind, index) => {
@@ -195,19 +265,21 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   });
 
   const checked = compliance ? complianceNotes(compliance.report).flatMap((note) => wrap(note)) : [];
-  const rowH = Math.min(6.2, (checked.length ? 112 : 130) / Math.max(rooms.length + 2, 1));
+  const rowH = Math.min(6.2, (checked.length ? 112 : 130) / Math.max(listed.length + 2, 1));
+  const rowText = Math.min(3.2, Math.round(rowH * 86) / 100);
   let schedule = `<text x="306" y="17" font-size="4.2" fill="${ink}" font-weight="700">Room schedule</text>`;
   schedule += `<text x="306" y="24" font-size="3" fill="${muted}">No</text><text x="314" y="24" font-size="3" fill="${muted}">Room</text><text x="384" y="24" font-size="3" fill="${muted}" text-anchor="end">Size, m</text><text x="408" y="24" font-size="3" fill="${muted}" text-anchor="end">Area</text>`;
-  rooms.forEach((room, index) => {
+  listed.forEach((room, index) => {
     const y = 30 + index * rowH;
-    schedule += `<text x="306" y="${y}" font-size="3.2" fill="${ink}">${index + 1}</text><text x="314" y="${y}" font-size="3.2" fill="${ink}">${escapeHtml(room.name || "Room")}</text><text x="384" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${room.w.toFixed(2)} × ${room.d.toFixed(2)}</text><text x="408" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${roomArea(room).toFixed(1)}</text>`;
+    const cell = (x: number, text: string, end = false) => `<text x="${x}" y="${y}" font-size="${rowText}" fill="${ink}"${end ? ' text-anchor="end"' : ""}>${text}</text>`;
+    schedule += cell(306, String(index + 1)) + cell(314, escapeHtml(room.name)) + cell(384, `${room.width.toFixed(2)} × ${room.depth.toFixed(2)}`, true) + cell(408, room.area.toFixed(1), true);
   });
-  const totalY = 30 + rooms.length * rowH;
-  schedule += `<text x="314" y="${totalY}" font-size="3.2" fill="${ink}">Open workspace</text><text x="408" y="${totalY}" font-size="3.2" fill="${ink}" text-anchor="end">${open.toFixed(1)}</text>`;
-  schedule += `<text x="314" y="${totalY + 7}" font-size="3.2" fill="${ink}" font-weight="700">Total floor</text><text x="408" y="${totalY + 7}" font-size="3.2" fill="${ink}" text-anchor="end" font-weight="700">${(doc.W * doc.D).toFixed(1)}</text>`;
+  const totalY = 30 + listed.length * rowH + (listed.length > 20 ? 1.5 : 0);
+  schedule += `<text x="314" y="${totalY}" font-size="3.2" fill="${ink}">${shell ? "Walls, columns, and shafts" : "Open workspace"}</text><text x="408" y="${totalY}" font-size="3.2" fill="${ink}" text-anchor="end">${open.toFixed(1)}</text>`;
+  schedule += `<text x="314" y="${totalY + 7}" font-size="3.2" fill="${ink}" font-weight="700">${shell ? "Gross floor, outer face" : "Total floor"}</text><text x="408" y="${totalY + 7}" font-size="3.2" fill="${ink}" text-anchor="end" font-weight="700">${total.toFixed(1)}</text>`;
   schedule += `<text x="306" y="${totalY + 16}" font-size="3.4" fill="${ink}" font-weight="600">Notes</text>`;
   const doorWidth = Math.round(Math.min(...rooms.filter((room) => room.wall !== "open").map((room) => room.dw ?? 0.9), 9) * 1000);
-  ["Dimensions are in millimetres, room sizes in metres.", `Room doors ${doorWidth < 9000 ? doorWidth : 900} mm wide. Entrance 1800 mm.`, "Check all sizes on site before ordering."].forEach((note, index) => {
+  ["Dimensions are in millimetres, room sizes in metres.", shell ? "Areas are clear floor, measured to the wall faces." : `Room doors ${doorWidth < 9000 ? doorWidth : 900} mm wide. Entrance 1800 mm.`, "Check all sizes on site before ordering."].forEach((note, index) => {
     schedule += `<text x="306" y="${totalY + 22 + index * 4.6}" font-size="2.7" fill="${muted}">${note}</text>`;
   });
   if (checked.length) {
@@ -237,7 +309,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     <text x="306" y="226" font-size="2.7" fill="${muted}">Project</text>
     <text x="306" y="232" font-size="4.4" fill="${ink}" font-weight="700">${escapeHtml(meta.proj)}</text>
     <text x="306" y="244" font-size="2.7" fill="${muted}">Drawing</text>
-    <text x="306" y="250" font-size="3.6" fill="${ink}">Furniture layout, option ${option} ${OPTIONS[option]}</text>
+    <text x="306" y="250" font-size="3.6" fill="${ink}">${shell && !furnished ? "Building structure" : `Furniture layout, option ${option} ${OPTIONS[option]}`}</text>
     <text x="306" y="260" font-size="2.7" fill="${muted}">Scale</text>
     <text x="306" y="266" font-size="3.6" fill="${ink}">1:${scale} at A3</text>
     <text x="361" y="260" font-size="2.7" fill="${muted}">Drawing no.</text>
@@ -319,32 +391,9 @@ export function floorViewBox(doc: LayoutDoc) {
   return `-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 6.2}`;
 }
 
-export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
-  const paper = white ? "#ffffff" : "#143254";
-  const ink = white ? "#101722" : "#edf0f2";
-  const muted = white ? "#5a6875" : "#a9bfd6";
-  const accent = white ? "#8a5208" : "#f0b66c";
-  const rooms = doc.ents.filter(isRoom);
-  let markup = `<rect x="-300" y="-300" width="900" height="900" fill="${paper}"/>`;
-  for (let x = 0, i = 0; x <= doc.W + 0.01; x += doc.W / 5, i += 1) {
-    markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${doc.D + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="${ink}">${"ABCDEF"[i]}</text>`;
-  }
-  for (let y = 0, i = 1; y <= doc.D + 0.01; y += doc.D / 3, i += 1) {
-    markup += `<line y1="${y}" y2="${y}" x1="-1.1" x2="${doc.W + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cy="${y}" cx="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="-1.55" y="${y + 0.17}" text-anchor="middle" font-size=".48" fill="${ink}">${i}</text>`;
-  }
-  markup += `<path d="M0 ${doc.D + 1.3}H${doc.W}M0 ${doc.D + 1.05}v.5M${doc.W} ${doc.D + 1.05}v.5M${doc.W + 1.2} 0V${doc.D}M${doc.W + 0.95} 0h.5M${doc.W + 0.95} ${doc.D}h.5" stroke="${accent}" stroke-width=".04" fill="none"/><text x="${doc.W / 2}" y="${doc.D + 1.95}" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.W * 1000)} mm</text><text transform="translate(${doc.W + 1.8} ${doc.D / 2}) rotate(90)" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.D * 1000)} mm</text>`;
-  for (const room of rooms) {
-    const box = rect(room);
-    markup += room.poly && room.poly.length >= 3
-      ? `<polygon points="${room.poly.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${room.wall === "open" ? muted : ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}" ${room.wall === "open" ? 'stroke-dasharray=".3 .2"' : ""}/>`
-      : room.wall === "open"
-        ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width=".05" stroke-dasharray=".3 .2"/>`
-        : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}"/>`;
-    if (room.wall === "open") continue;
-    markup += doorMarkup(room, paper, ink, ".04");
-  }
-  markup += sheetItems(doc, paper, ink, 0.03);
-  markup += `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".22"/>`;
+/** Outer wall, windows, and entrance of a plain rectangular floor. */
+function wipeFacade(doc: LayoutDoc, paper: string, ink: string) {
+  let markup = `<rect x="-.125" y="-.125" width="${doc.W + 0.25}" height="${doc.D + 0.25}" fill="none" stroke="${ink}" stroke-width=".22"/>`;
   const window = (from: number, to: number, across: number, horizontal: boolean) => {
     const count = Math.max(1, Math.round((to - from) / 3));
     const span = (to - from) / count;
@@ -368,11 +417,48 @@ export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
   window(0, doc.D, -0.125, false);
   window(0, doc.D, doc.W + 0.125, false);
   markup += `<rect x="${doc.W / 2 - 0.9}" y="${doc.D - 0.02}" width="1.8" height=".3" fill="${paper}"/><path d="M${doc.W / 2 - 0.9} ${doc.D}v-.9A.9 .9 0 0 1 ${doc.W / 2} ${doc.D}A.9 .9 0 0 1 ${doc.W / 2 + 0.9} ${doc.D - 0.9}v.9" fill="none" stroke="${ink}" stroke-width=".05"/>`;
-  rooms.forEach((room, index) => {
+  return markup;
+}
+
+export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
+  const paper = white ? "#ffffff" : "#143254";
+  const ink = white ? "#101722" : "#edf0f2";
+  const muted = white ? "#5a6875" : "#a9bfd6";
+  const accent = white ? "#8a5208" : "#f0b66c";
+  const shell = doc.shell;
+  const listed = sheetRooms(doc);
+  let markup = `<rect x="-300" y="-300" width="900" height="900" fill="${paper}"/>`;
+  if (!shell) {
+  for (let x = 0, i = 0; x <= doc.W + 0.01; x += doc.W / 5, i += 1) {
+    markup += `<line x1="${x}" x2="${x}" y1="-1.1" y2="${doc.D + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cx="${x}" cy="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="${x}" y="-1.38" text-anchor="middle" font-size=".48" fill="${ink}">${"ABCDEF"[i]}</text>`;
+  }
+  for (let y = 0, i = 1; y <= doc.D + 0.01; y += doc.D / 3, i += 1) {
+    markup += `<line y1="${y}" y2="${y}" x1="-1.1" x2="${doc.W + 0.6}" stroke="${muted}" stroke-width=".03" stroke-dasharray=".5 .15 .1 .15"/><circle cy="${y}" cx="-1.55" r=".45" fill="${paper}" stroke="${ink}" stroke-width=".04"/><text x="-1.55" y="${y + 0.17}" text-anchor="middle" font-size=".48" fill="${ink}">${i}</text>`;
+  }
+  }
+  markup += `<path d="M0 ${doc.D + 1.3}H${doc.W}M0 ${doc.D + 1.05}v.5M${doc.W} ${doc.D + 1.05}v.5M${doc.W + 1.2} 0V${doc.D}M${doc.W + 0.95} 0h.5M${doc.W + 0.95} ${doc.D}h.5" stroke="${accent}" stroke-width=".04" fill="none"/><text x="${doc.W / 2}" y="${doc.D + 1.95}" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.W * 1000)} mm</text><text transform="translate(${doc.W + 1.8} ${doc.D / 2}) rotate(90)" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.D * 1000)} mm</text>`;
+  const building = shell && sheetShell(shell, listed, white, 6);
+  if (building) markup += building.below;
+  for (const { entity: room, drawn } of listed) {
+    if (!room || drawn) continue;
+    const box = rect(room);
+    markup += room.poly && room.poly.length >= 3
+      ? `<polygon points="${room.poly.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${room.wall === "open" ? muted : ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}" ${room.wall === "open" ? 'stroke-dasharray=".3 .2"' : ""}/>`
+      : room.wall === "open"
+        ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width=".05" stroke-dasharray=".3 .2"/>`
+        : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}"/>`;
+    if (room.wall === "open") continue;
+    markup += doorMarkup(room, paper, ink, ".04");
+  }
+  markup += sheetItems(doc, paper, ink, 0.03);
+  if (building) markup += building.above;
+  else markup += wipeFacade(doc, paper, ink);
+  listed.forEach(({ entity: room, drawn }, index) => {
+    if (!room || drawn) return;
     const box = rect(room);
     markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="${ink}">${index + 1}  ${escapeHtml(room.name || "Room")}</text>`;
     markup += `<text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="${muted}">${box.w.toFixed(2)} × ${box.d.toFixed(2)}</text>`;
   });
-  markup += `<text x="${doc.W / 2}" y="${doc.D + 0.72}" text-anchor="middle" font-size=".44" font-weight="600" fill="${ink}">Entrance</text>`;
+  if (!shell) markup += `<text x="${doc.W / 2}" y="${doc.D + 0.72}" text-anchor="middle" font-size=".44" font-weight="600" fill="${ink}">Entrance</text>`;
   return `<svg viewBox="${floorViewBox(doc)}" aria-label="Blueprint option ${option}" font-family="Arial, sans-serif">${markup}</svg>`;
 }

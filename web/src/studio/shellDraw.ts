@@ -1,40 +1,11 @@
 import type { Ring } from "./roomShape";
-import type { Shell, ShellRoom } from "./shell";
+import type { Shell } from "./shell";
+import { doorMarks, LINE_STEP, NOTE_SCALE, shellLabels } from "./shellLabels";
+import { crossOf, PLAN_INK, roomTint } from "./shellSvg";
 
 type Pt = [number, number];
 
-const INK = "#16202c";
-const TINT: Partial<Record<string, string>> = {
-  lift: "#e3e8ee",
-  shaft: "#e3e8ee",
-  staircase: "#edf0f3",
-  menwc: "#e2f1f5",
-  womenwc: "#e2f1f5",
-  accessible: "#e2f1f5",
-  wc: "#e2f1f5",
-  electrical: "#f7efdd",
-  it: "#f7efdd",
-  storeroom: "#f3f0ea",
-  lobby: "#f8f9f4",
-  reception: "#f8f9f4",
-};
-
-const metres = (value: number) => value.toFixed(value < 10 ? 2 : 1);
-
-/** Splits a name over lines so it fits the width beside its own label point. */
-export function wrapName(name: string, limit: number) {
-  const lines: string[] = [];
-  for (const word of name.split(" ")) {
-    const last = lines[lines.length - 1];
-    if (last !== undefined && `${last} ${word}`.length <= limit) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
-  }
-  return lines;
-}
-
-export function roomNote(room: ShellRoom) {
-  return [`${room.area.toFixed(1)} m²`, `${metres(room.size[0])} × ${metres(room.size[1])} m`];
-}
+const INK = PLAN_INK.base;
 
 /** Paints the structure: walls, columns, glazing, doors, stairs, fixtures, and centred room names. */
 export function paintShell(ctx: CanvasRenderingContext2D, shell: Shell, scale: number, ox = 0, oy = 0) {
@@ -70,24 +41,14 @@ export function paintShell(ctx: CanvasRenderingContext2D, shell: Shell, scale: n
   ctx.save();
   ctx.lineJoin = "round";
   for (const ring of shell.outline) paint([ring], "#ffffff");
-  for (const room of shell.rooms) paint([room.ring, ...room.holes], TINT[room.kind] ?? "#fbfcfd");
+  for (const room of shell.rooms) paint([room.ring, ...room.holes], roomTint(room.kind));
 
   ctx.strokeStyle = "#8a97a5";
   ctx.lineWidth = fine;
   for (const stair of shell.stairs) for (const [a, b] of stair.treads) line(a, b);
   for (const room of shell.rooms) {
     if (room.kind !== "lift" && room.kind !== "shaft") continue;
-    const [c, s] = [Math.cos(room.angle), Math.sin(room.angle)];
-    const uv = room.ring.map(([x, y]) => [x * c + y * s, y * c - x * s]);
-    const [u0, u1, v0, v1] = [Math.min(...uv.map((p) => p[0])), Math.max(...uv.map((p) => p[0])), Math.min(...uv.map((p) => p[1])), Math.max(...uv.map((p) => p[1]))];
-    const back = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c];
-    ctx.save();
-    ctx.beginPath();
-    trace(room.ring);
-    ctx.clip();
-    line(back(u0, v0), back(u1, v1));
-    line(back(u0, v1), back(u1, v0));
-    ctx.restore();
+    for (const [a, b] of crossOf(room)) line(a, b);
     if (room.kind === "lift") paint([room.ring], null, INK, fine * 1.4);
   }
   for (const fixture of shell.fixtures) paint([fixture.ring], "#ffffff", "#2f7d92", fine * 1.2);
@@ -116,36 +77,21 @@ export function paintShell(ctx: CanvasRenderingContext2D, shell: Shell, scale: n
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const write = (lines: Array<{ text: string; bold: boolean }>, size: number, [x, y]: Pt) => {
-    const step = size * 1.2;
-    lines.forEach((item, index) => {
-      ctx.font = `${item.bold ? 700 : 500} ${item.bold ? size : size * 0.82}px Arial, sans-serif`;
-      ctx.lineWidth = size * 0.28;
-      ctx.strokeStyle = "rgba(255,255,255,0.92)";
-      const row = y + (index - (lines.length - 1) / 2) * step;
-      ctx.strokeText(item.text, x, row);
-      ctx.fillStyle = item.bold ? INK : "#4a5968";
-      ctx.fillText(item.text, x, row);
-    });
+  const write = (text: string, x: number, y: number, size: number, bold: boolean, fill: string) => {
+    ctx.font = `${bold ? 700 : 500} ${size}px Arial, sans-serif`;
+    ctx.lineWidth = size * 0.28;
+    ctx.strokeStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
   };
-  for (const room of shell.rooms) {
-    const roomy = Math.min(room.size[0], room.size[1]);
-    const size = Math.max(0.16, Math.min(0.5, roomy * 0.13)) * scale;
-    const names = wrapName(room.name, Math.max(6, Math.floor((Math.max(room.size[0], roomy) * 0.75 * scale) / (size * 0.56))));
-    const notes = room.kind === "lift" || room.kind === "shaft" || room.area < 3 ? [] : roomNote(room);
-    write([...names.map((text) => ({ text, bold: true })), ...notes.map((text) => ({ text, bold: false }))], size, at(room.at));
-    for (const zone of room.zones ?? []) write([{ text: zone.name, bold: true }], size, at(zone.at));
+  for (const label of shellLabels(shell, { max: 0.5, min: 0.16 })) {
+    const [x, y] = at([label.x, label.y]);
+    label.lines.forEach((item, index) => {
+      const row = y + (index - (label.lines.length - 1) / 2) * label.size * LINE_STEP * scale;
+      write(item.text, x, row, label.size * scale * (item.bold ? 1 : NOTE_SCALE), item.bold, item.bold ? PLAN_INK.text : PLAN_INK.note);
+    });
   }
-  for (const door of shell.doors) {
-    if (door.kind !== "entry" && door.kind !== "exit") continue;
-    const size = 0.3 * scale;
-    const [x, y] = at(door.at);
-    ctx.font = `700 ${size}px Arial, sans-serif`;
-    ctx.lineWidth = size * 0.3;
-    ctx.strokeStyle = "#ffffff";
-    ctx.strokeText(door.kind.toUpperCase(), x, y);
-    ctx.fillStyle = door.kind === "entry" ? "#0b8f5a" : "#c2410c";
-    ctx.fillText(door.kind.toUpperCase(), x, y);
-  }
+  for (const mark of doorMarks(shell)) write(mark.kind.toUpperCase(), ...at(mark.text), 0.4 * scale, true, PLAN_INK[mark.kind]);
   ctx.restore();
 }

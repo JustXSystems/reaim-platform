@@ -7,6 +7,8 @@ import { studioFloorFromArea } from "@/lib/api";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { rememberIds } from "./ids";
 import { ensureFitted, fitAll, fitFor, fitOut } from "./outfit";
+import { fitRoomToPoly } from "./roomShape";
+import { cleanShell } from "./shell";
 import type {
   ApprovalStatus,
   Brief,
@@ -192,13 +194,13 @@ function cleanEntity(value: unknown, index: number): Entity | null {
     if (Array.isArray(item.poly)) {
       const poly = item.poly
         .filter((point) => Array.isArray(point) && Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])))
-        .slice(0, 400)
+        .slice(0, 5000)
         .map((point) => [Number(point[0]), Number(point[1])] as [number, number]);
-      if (poly.length >= 3) entity.poly = poly;
+      if (poly.length >= 3) fitRoomToPoly(Object.assign(entity, { poly }));
     }
     entity.door = asDoor(item.door);
     entity.wall = asWall(item.wall, room.wall);
-    entity.name = String(item.name || room.n).slice(0, 30);
+    entity.name = String(item.name || room.n).slice(0, 48);
     if (item.dp != null && Number.isFinite(Number(item.dp))) entity.dp = clamp(Number(item.dp), 0, 1);
     if (item.dw != null && Number.isFinite(Number(item.dw))) entity.dw = clamp(Number(item.dw), 0.5, 4);
     if (item.ds === "in" || item.ds === "out" || item.ds === "slide") entity.ds = item.ds;
@@ -216,12 +218,14 @@ function cleanEntity(value: unknown, index: number): Entity | null {
 export function sanitizeDoc(value: unknown): LayoutDoc {
   const doc = value as Partial<LayoutDoc> | undefined;
   if (!doc || !Array.isArray(doc.ents)) throw new Error("This is not a ReAIM project file. Choose a .json file made with Save file.");
+  const shell = cleanShell(doc.shell);
   return {
     W: clamp(Number(doc.W) || 30, 2, 200),
     D: clamp(Number(doc.D) || 18, 2, 200),
     ents: doc.ents.map(cleanEntity).filter((entity): entity is Entity => Boolean(entity)),
     fin: asFinish(doc.fin),
     notes: Array.isArray(doc.notes) ? doc.notes.map(String).slice(0, 40) : [],
+    ...(shell ? { shell } : {}),
     ...(typeof doc.fit === "number" && Number.isFinite(doc.fit) ? { fit: clamp(Math.round(doc.fit), 0, 3) } : {}),
     ...(Array.isArray(doc.exits) && doc.exits.length
       ? {
@@ -330,6 +334,15 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
     under,
     ...(parsed.building ? { building: sanitizeContext(parsed.building) } : {}),
   };
+}
+
+/**
+ * A converted drawing with its building. All three options start from the bare structure,
+ * so nothing of the source interior is kept and nothing is furnished until the user generates.
+ */
+export function structureOptions(plan: LayoutDoc): Record<OptionId, LayoutDoc> {
+  const bare = { ...plan, fit: 0 };
+  return { A: bare, B: clone(bare), C: clone(bare) };
 }
 
 export function currentDoc(state: StudioState): LayoutDoc {

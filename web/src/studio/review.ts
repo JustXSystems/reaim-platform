@@ -2,6 +2,7 @@ import { evaluateLayout, type IntelligenceReport } from "@/knowledge/evaluate";
 import { kbHas, kbNum } from "@/knowledge/runtime";
 import { isRoom } from "./catalog";
 import { doorAt, hit, rect } from "./geometry";
+import { floorArea } from "./shell";
 import type { Entity, LayoutDoc, Rect } from "./types";
 
 export type ReviewCriterion = {
@@ -86,7 +87,7 @@ export function designReview(doc: LayoutDoc, intelligence: IntelligenceReport = 
   const arrival = reception
     ? clamp((reception.y / doc.D - 0.45) / 0.4) * (meetings.length ? mean(meetings.map((room) => clamp(1 - Math.abs(room.y - reception.y) / (doc.D * 0.55)))) : 1)
     : 0.4;
-  const commercial = doc.W * doc.D >= 160;
+  const commercial = floorArea(doc) >= 160;
   const privacy = cabins.length && reception
     ? mean(cabins.map((room) => clamp((reception.y - room.y) / Math.max(4, doc.D * 0.28))))
     : cabins.length

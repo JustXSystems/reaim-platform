@@ -1,5 +1,6 @@
 import { clamp, FURNITURE, isRoom, onFloor, ROOMS } from "@/studio/catalog";
 import { rect } from "@/studio/geometry";
+import { floorArea } from "@/studio/shell";
 import type { Entity, FurnitureKind, LayoutDoc, Rect } from "@/studio/types";
 import { adjacencyRules, alloc, clearanceOf, facilityZone, frontZone } from "./rules";
 import { kbEntries, kbNum, kbStr } from "./runtime";
@@ -77,7 +78,7 @@ export function evaluateLayout(doc: LayoutDoc): IntelligenceReport {
   }
 
   // Zoning
-  const area = doc.W * doc.D;
+  const area = floorArea(doc);
   const zoneKeys = kbEntries("zoning").filter((key) => key !== "bands");
   const used = new Map<string, { area: number; depth: number }>();
   let roomArea = 0;

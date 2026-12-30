@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
 import { clamp } from "./catalog";
+import { pointInPolygon } from "./roomShape";
 import { applyStudioRenderer, disposeStudioScene, makeStudioEnvironment, populateStudioScene, studioExposure } from "./sceneGraph";
 import type { LayoutDoc, Look } from "./types";
 
@@ -63,6 +64,18 @@ function frameCamera(doc: LayoutDoc, preset: CameraId, current: OrbitState, aspe
     current.yaw = Math.atan2(x - lx, z - lz);
     current.pitch = pitch;
   };
+  const { shell } = doc;
+  if (shell) {
+    // Stand inside the real room, against the far end of its long side.
+    const kinds: Partial<Record<CameraId, string>> = { rec: "reception", meet: "meeting", cabin: "cabin", pantry: "pantry", lounge: "lounge" };
+    const room = shell.rooms.find((item) => item.kind === kinds[preset]) ?? shell.rooms.find((item) => item.kind === "reception") ?? shell.rooms[0];
+    if (room) {
+      const [dx, dy] = [Math.cos(room.angle), Math.sin(room.angle)];
+      let back = 0;
+      while (back < 12 && pointInPolygon([room.at[0] + dx * (back + 0.8), room.at[1] + dy * (back + 0.8)], room.ring)) back += 0.2;
+      return look(room.at[0] + dx * back, 1.65, room.at[1] + dy * back, room.at[0] - dx, room.at[1] - dy, -0.1);
+    }
+  }
   const find = (kind: string) => doc.ents.find((entity) => entity.k === kind && "w" in entity && "d" in entity);
   if (preset === "rec") {
     const room = find("reception");

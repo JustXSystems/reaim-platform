@@ -9,6 +9,7 @@ import { architectProgram } from "./program";
 import { doorLane, exitApproach, exitLane } from "./reserve";
 import { designReview, reviewNote, tidyFurniture } from "./review";
 import { plannedServiceRooms } from "./serviceRooms";
+import { floorArea } from "./shell";
 import type { Brief, DoorSide, Entity, LayoutDoc, OptionId, Rect, RoomKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -175,7 +176,7 @@ function needOf(k: RoomKind, name: string, W: number, D: number, width?: number)
 }
 
 function missingProgram(doc: LayoutDoc, brief: Brief, option: OptionId): Need[] {
-  const program = architectProgram(brief, { W: doc.W, D: doc.D, area: doc.W * doc.D }, option);
+  const program = architectProgram(brief, { W: doc.W, D: doc.D, area: floorArea(doc) }, option);
   const rooms = doc.ents.filter(isRoom);
   const count = (kind: RoomKind) => rooms.filter((room) => room.k === kind).length;
   const needs: Need[] = [];
@@ -276,7 +277,7 @@ function fillBooths(doc: LayoutDoc, want: number, context: BuildingContext, corr
 }
 
 function fillWater(doc: LayoutDoc, seats: number, context: BuildingContext, corridor: number) {
-  const people = occupantLoad(doc.W * doc.D, Math.max(seats, context.headcount ?? 0));
+  const people = occupantLoad(floorArea(doc), Math.max(seats, context.headcount ?? 0));
   const want = Math.max(1, Math.ceil(people / fixtureRates(doc.W, doc.D, Math.max(seats, context.headcount ?? 0), context).perWater));
   let have = doc.ents.filter((entity) => entity.k === "water").length;
   const pantry = doc.ents.find((entity) => entity.k === "pantry");

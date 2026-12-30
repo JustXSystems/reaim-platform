@@ -1553,7 +1553,8 @@ function briefForOption(brief: Brief): Brief {
 }
 
 export function layoutFromPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation = 0, bound?: LayoutLimits): LayoutDoc {
-  return bounded(bound, () => drawPlan(brief, option, doc, variation));
+  const drawn = bounded(bound, () => drawPlan(brief, option, doc, variation));
+  return doc.shell ? { ...drawn, shell: doc.shell } : drawn;
 }
 
 function drawPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation: number): LayoutDoc {

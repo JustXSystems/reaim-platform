@@ -2,6 +2,7 @@ import { clone, furnitureSpec, isRoom, LIMITS } from "@/studio/catalog";
 import { doorAt, entityName, hit, inside, rect } from "@/studio/geometry";
 import { hasPlanGeometry } from "@/studio/layout";
 import { doorFront, exitApproach } from "@/studio/reserve";
+import { outsideDoors } from "@/studio/shell";
 import type { DoorSide, Entity, LayoutDoc, LayoutLimits, Rect, RoomKind } from "@/studio/types";
 import { constraintsFor } from "./constraints";
 import { assumedExits, DEFAULT_EXIT_WIDTH, effectiveExits, nextExitId, placeExit } from "./context";
@@ -178,7 +179,7 @@ function growRoom(doc: LayoutDoc, room: Room, area: number, side: number, guard:
 }
 
 function seedExits(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits) {
-  if (context.exits.length || doc.exits?.length) return;
+  if (context.exits.length || doc.exits?.length || outsideDoors(doc.shell).length) return;
   doc.exits = assumedExits(doc, limits.exitCount, limits.exitWidth).map(({ x, y, width }) => ({ x, y, width }));
 }
 
