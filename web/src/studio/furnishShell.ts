@@ -1,16 +1,18 @@
 import { defaultContext, effectiveExits } from "@/compliance/context";
-import { buildFacts, cellAt, centre, exitCell, INF, nearestFree, type Grid } from "@/compliance/facts";
+import { buildFacts, cellAt, centre, distanceField, exitCell, INF, nearestFree, type Grid } from "@/compliance/facts";
 import type { BuildingContext } from "@/compliance/types";
 import { clearanceOf, FRONT_NEGATIVE, frontRing } from "@/knowledge/rules";
 import { architectFor, schemeLabel, type ArchitectScheme } from "./architects";
-import { FURNITURE, furnitureSpec, isRoom, ROOMS } from "./catalog";
-import { crossesRing, insideRing, overlapDepth, shellBlock } from "./collide";
-import { boxRing, doorAt, footprint, spin, turn } from "./geometry";
+import { FURNITURE, furnitureSpec, isRoom, onFloor, ROOMS, SQFT_PER_M2 } from "./catalog";
+import { crossesRing, doorSpace, insideRing, overlapDepth, shellBlock } from "./collide";
+import { DESK_DEPTH, FreeFloor, packDesks, wholeBlocks, type DeskPlan, type DeskSpot, type Obstacle, type Spacing } from "./deskBlocks";
+import { boxRing, doorAt, footprint, solidRing, spin, turn } from "./geometry";
 import { nextEntityId } from "./ids";
 import { strategyFinish } from "./layout";
 import { clockwise, edgeDistance, intersect, labelPoint, orientedBox, region, regionArea, shapeArea, shapesOf, tidyRing, wallEdges, type Shape, type WallEdge as Edge } from "./planGeometry";
 import { fitRoomToPoly, pointInPolygon, polygonArea, polygonBox, type Ring } from "./roomShape";
-import { doorsOf, shellRoomOf, type Shell } from "./shell";
+import { doorsOf, inOutline, shellRoomOf, type Shell } from "./shell";
+import { isTeamRoom, peopleNamed, roomUse, shellProgram, type SpaceProgram } from "./spaceProgram";
 import type { Brief, Entity, FurnitureKind, LayoutDoc, OptionId, Rect, RoomKind, WallKind } from "./types";
 
 /**
@@ -25,11 +27,19 @@ type Space = Shape & { room: Room; drawn: boolean; area: number; turn: number; d
 /** One item of a group, placed relative to the group's centre and direction. */
 type Part = { k: FurnitureKind; x: number; y: number; q: number };
 type Module = { w: number; d: number; parts: Part[] };
-type Placed = { ring: Ring; box: Rect; front?: Ring };
+type Placed = { ring: Ring; box: Rect; front?: Ring; id?: string };
 type Spot = { x: number; y: number; r: number };
 type Rules = { pad?: number; front?: number; lanes?: boolean };
 
 const QUARTER = Math.PI / 2;
+/** How far a lane may stray from the middle of an aisle before it counts against a desk. */
+const LANE_SLACK = 0.15;
+/** Floor the chairs of two facing rows take between their worktops. */
+const CHAIRS = 1.6;
+/** Open floor one person needs: the desk, a share of the aisles, and the walk to it. */
+const AREA_PER_DESK = 4.2;
+/** Floor for meeting rooms and cabins worth giving up for one more desk, in square metres. */
+const ROOM_PER_DESK = 20;
 const r3 = (value: number) => Math.round(value * 1000) / 1000;
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
 const gap = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -38,9 +48,8 @@ const single = (k: FurnitureKind, q = 0): Module => {
   return { w, d, parts: [{ k, x: 0, y: 0, q }] };
 };
 
-/** Two desks back to back. */
-const PAIR: Module = { w: 1.4, d: 3, parts: [{ k: "desk", x: 0, y: -0.75, q: 2 }, { k: "desk", x: 0, y: 0.75, q: 0 }] };
-const BENCHES: Module = { w: 5.6, d: 3, parts: [{ k: "bench", x: 0, y: -0.75, q: 2 }, { k: "bench", x: 0, y: 0.75, q: 0 }] };
+/** Two boardroom tables end to end, for more people than one table seats. */
+const LONG_TABLE: Module = { w: FURNITURE.meet12.w * 2, d: FURNITURE.meet12.d, parts: [{ k: "meet12", x: -FURNITURE.meet12.w / 2, y: 0, q: 0 }, { k: "meet12", x: FURNITURE.meet12.w / 2, y: 0, q: 0 }] };
 /** A sofa with a table and two chairs facing it. */
 const LOUNGE: Module = { w: 2.2, d: 3.2, parts: [{ k: "sofa", x: 0, y: 1.1, q: 0 }, { k: "coffee", x: 0, y: 0, q: 0 }, { k: "arm", x: -0.6, y: -1.1, q: 2 }, { k: "arm", x: 0.6, y: -1.1, q: 2 }] };
 const SOFAS: Module = { w: 2.2, d: 3.2, parts: [{ k: "sofa", x: 0, y: 1.1, q: 0 }, { k: "coffee", x: 0, y: 0, q: 0 }, { k: "sofa", x: 0, y: -1.1, q: 2 }] };
@@ -51,10 +60,7 @@ const WORK = /work ?(station|space|area|bay)|open (office|plan|area)|office area
 const DESKS = /faculty|\bcell\b|transport|security|admin|\bhr\b|human|finance|account|legal|procure|office|desk|staff|help ?desk|command|control|\bbms\b|\bcctv\b|surveillance|supervisor|coordinator|engineer/i;
 
 /** The number of people or seats printed in a room name. */
-export function seatsNamed(name: string) {
-  const found = name.match(/(\d{1,4})\s*-?\s*(?:pax|seat|person|people|ppl|heads?\b)/i);
-  return found ? Number(found[1]) : 0;
-}
+export const seatsNamed = peopleNamed;
 
 class Furnisher {
   readonly out: Entity[] = [];
@@ -68,7 +74,13 @@ class Furnisher {
   private readonly keep: Array<{ ring: Ring; box: Rect }> = [];
   private grid!: Grid;
   private lane!: Uint8Array;
-  private seats = 0;
+  seats = 0;
+  private measured: { rooms: number; facts: ReturnType<typeof buildFacts>; starts: number[] } | null = null;
+  /** Spaces no walk from outside reaches, because the drawing shows no way in. */
+  readonly sealed = new Set<Space>();
+  readonly program: SpaceProgram;
+  /** What was decided about the desk blocks, for the notes. */
+  readonly planned: Array<{ space: Space; desks: number; blocks: number; spacing: Spacing; across: boolean }> = [];
   private group: Placed[] | null = null;
 
   constructor(
@@ -80,8 +92,11 @@ class Furnisher {
     readonly option: OptionId,
     readonly variation: number,
     readonly context: BuildingContext,
+    /** The most floor the added rooms may take, in square metres. */
+    readonly roomLimit = Infinity,
   ) {
     this.scheme = architectFor(option, variation);
+    this.program = shellProgram(brief, shell, option, source.ents.filter((entity) => isRoom(entity) && !source.made?.includes(entity.id)));
     for (const part of parts) this.block(footprint(part));
     for (const room of rooms) {
       this.spaces.push(this.spaceOf(room));
@@ -129,18 +144,41 @@ class Furnisher {
 
   /** Keeps a corridor's width clear on the way from every outside door to every room. */
   layLanes() {
+    this.lane = this.walkways();
+  }
+
+  /** The walking lanes. With desks given, the lanes run through the aisles between them wherever that is possible. */
+  private walkways(desks: DeskSpot[] = []) {
     const doc = { ...this.source, ents: [...this.rooms, ...this.added, ...this.parts] };
-    const facts = buildFacts(doc, this.context);
+    // The walls only change when a room is added, so the floor is not measured again for every arrangement.
+    if (this.measured?.rooms !== this.added.length) {
+      const facts = buildFacts(doc, this.context);
+      this.measured = { rooms: this.added.length, facts, starts: this.starts(facts, doc) };
+    }
+    const { facts, starts } = this.measured;
     const { grid } = facts;
     this.grid = grid;
-    this.lane = new Uint8Array(grid.nx * grid.ny);
-    const width = this.option === "C" ? 1.8 : 1.5;
+    const lane = new Uint8Array(grid.nx * grid.ny);
+    const width = this.laneWidth;
+    const extra = new Float32Array(grid.nx * grid.ny);
+    const weigh = (ring: Ring, value: number) => {
+      const box = polygonBox(ring);
+      for (let y = Math.max(0, Math.floor(box.y / grid.g)); y <= Math.min(grid.ny - 1, (box.y + box.d) / grid.g); y += 1) {
+        for (let x = Math.max(0, Math.floor(box.x / grid.g)); x <= Math.min(grid.nx - 1, (box.x + box.w) / grid.g); x += 1) {
+          const cell = y * grid.nx + x;
+          if (extra[cell] < value && pointInPolygon(centre(grid, cell), ring)) extra[cell] = value;
+        }
+      }
+    };
+    if (desks.length) {
+      const reach = width / 2 - LANE_SLACK;
+      for (const desk of desks) weigh(boxRing(desk.x, desk.y, desk.w + reach * 2, DESK_DEPTH + reach * 2, desk.r), 9);
+      for (const item of this.out) weigh(footprint(item, reach), 30);
+    }
     const cost = new Float64Array(grid.nx * grid.ny).fill(Infinity);
     const from = new Int32Array(grid.nx * grid.ny).fill(-1);
     const heap = new Heap();
-    for (const exit of facts.exits) {
-      const cell = exitCell(grid, exit, doc);
-      if (cell < 0) continue;
+    for (const cell of starts) {
       cost[cell] = 0;
       heap.push(0, cell);
     }
@@ -158,8 +196,8 @@ class Furnisher {
           // Walking close to a wall costs more, so a lane keeps its full width wherever it can.
           const tight = Math.max(0, 1 - grid.clear[next] / (width / 2));
           // Lanes follow the walls around a large hall instead of cutting across the middle of it.
-          const wide = Math.min(1, Math.max(0, grid.clear[next] - width) / 1.5);
-          const total = value + (dx && dy ? Math.SQRT2 : 1) * (1 + tight * 4 + wide * 1.2);
+          const wide = desks.length ? 0 : Math.min(1, Math.max(0, grid.clear[next] - width) / 1.5);
+          const total = value + (dx && dy ? Math.SQRT2 : 1) * (1 + tight * 4 + wide * 1.2 + extra[next]);
           if (total >= cost[next]) continue;
           cost[next] = total;
           from[next] = cell;
@@ -167,14 +205,16 @@ class Furnisher {
         }
       }
     }
-    const reach = Math.ceil(width / 2 / grid.g);
+    // The aisles are drawn at full width, so the lane only has to follow them to within a grid step.
+    const radius = desks.length ? width / 2 - LANE_SLACK : width / 2;
+    const reach = Math.ceil(radius / grid.g);
     const mark = (cell: number) => {
       const x = cell % grid.nx;
       const y = (cell - x) / grid.nx;
       for (let dy = -reach; dy <= reach; dy += 1) {
         for (let dx = -reach; dx <= reach; dx += 1) {
           const [X, Y] = [x + dx, y + dy];
-          if (X >= 0 && Y >= 0 && X < grid.nx && Y < grid.ny && Math.hypot(dx, dy) * grid.g <= width / 2) this.lane[Y * grid.nx + X] = 1;
+          if (X >= 0 && Y >= 0 && X < grid.nx && Y < grid.ny && Math.hypot(dx, dy) * grid.g <= radius) lane[Y * grid.nx + X] = 1;
         }
       }
     };
@@ -201,13 +241,114 @@ class Furnisher {
       }
       if (best >= 0) walkFrom(best);
     }
+    return lane;
   }
 
-  private onLane(ring: Ring, box: Rect) {
+  /** Where people start walking: the outside doors, and one point in every part of the floor those doors do not lead to. */
+  private starts(facts: ReturnType<typeof buildFacts>, doc: LayoutDoc) {
+    const { grid } = facts;
+    const cells = facts.exits.map((exit) => exitCell(grid, exit, doc)).filter((cell) => cell >= 0);
+    let reach = facts.toExit;
+    this.sealed.clear();
+    for (const space of [...this.spaces].sort((left, right) => right.area - left.area)) {
+      const label = labelPoint(space);
+      const own = (cell: number) => pointInPolygon(centre(grid, cell), space.ring) && !space.holes.some((hole) => pointInPolygon(centre(grid, cell), hole));
+      const near = cellAt(grid, label.x, label.y);
+      if (nearestFree(grid, near, 3, (cell) => own(cell) && reach[cell] < INF) >= 0) continue;
+      const cell = nearestFree(grid, near, 3, own);
+      if (cell < 0) continue;
+      this.sealed.add(space);
+      cells.push(cell);
+      reach = distanceField(grid, cells);
+    }
+    return cells;
+  }
+
+  /** The walk over the floor as it is furnished now, with the item standing on every cell. */
+  private walk() {
+    const { grid } = this;
+    const taken = new Int32Array(grid.nx * grid.ny).fill(-1);
+    const blocked = Uint8Array.from(grid.blocked);
+    this.out.forEach((item, index) => {
+      if (!onFloor(item)) return;
+      const ring = solidRing(item);
+      const box = polygonBox(ring);
+      for (let y = Math.max(0, Math.floor(box.y / grid.g) - 1); y <= Math.min(grid.ny - 1, (box.y + box.d) / grid.g + 1); y += 1) {
+        for (let x = Math.max(0, Math.floor(box.x / grid.g) - 1); x <= Math.min(grid.nx - 1, (box.x + box.w) / grid.g + 1); x += 1) {
+          const cell = y * grid.nx + x;
+          if (blocked[cell] || !pointInPolygon(centre(grid, cell), ring, grid.g * 0.3)) continue;
+          blocked[cell] = 1;
+          taken[cell] = index;
+        }
+      }
+    });
+    return { taken, reach: distanceField({ ...grid, blocked }, this.measured!.starts) };
+  }
+
+  /** The cells a person would stand on to use an item. */
+  private around(item: Entity) {
+    const ring = footprint(item, 0.35);
+    return ring.flatMap((a, index) => {
+      const b = ring[(index + 1) % ring.length];
+      const count = Math.max(1, Math.ceil(gap(a, b) / 0.25));
+      return Array.from({ length: count }, (_, step): Pt => [a[0] + ((b[0] - a[0]) * step) / count, a[1] + ((b[1] - a[1]) * step) / count]);
+    }).filter(([x, y]) => x > 0 && y > 0 && x < this.source.W && y < this.source.D).map(([x, y]) => cellAt(this.grid, x, y));
+  }
+
+  /** Opens an aisle that ends at a wall on both sides, by giving up the fewest desks that let people in. */
+  private openAisles() {
+    const { grid } = this;
+    for (let pass = 0; pass < 12; pass += 1) {
+      const { taken, reach } = this.walk();
+      const shut = this.out.filter((item) => item.k === "desk" && !this.around(item).some((cell) => reach[cell] < INF));
+      if (!shut.length) return;
+      const goal = new Set(shut.flatMap((item) => this.around(item)).filter((cell) => !grid.blocked[cell] && taken[cell] < 0));
+      const cost = new Float64Array(grid.nx * grid.ny).fill(Infinity);
+      const from = new Int32Array(grid.nx * grid.ny).fill(-1);
+      const heap = new Heap();
+      for (const cell of this.measured!.starts) {
+        cost[cell] = 0;
+        heap.push(0, cell);
+      }
+      let end = -1;
+      for (let item = heap.pop(); item && end < 0; item = heap.pop()) {
+        const [value, cell] = item;
+        if (value > cost[cell]) continue;
+        if (goal.has(cell)) end = cell;
+        const x = cell % grid.nx;
+        for (const next of [x ? cell - 1 : -1, x < grid.nx - 1 ? cell + 1 : -1, cell - grid.nx, cell + grid.nx]) {
+          if (next < 0 || next >= cost.length || grid.blocked[next]) continue;
+          const other = taken[next];
+          const total = value + 0.001 + (other < 0 || other === taken[cell] ? 0 : this.out[other].k === "desk" ? 1 : 3);
+          if (total >= cost[next]) continue;
+          cost[next] = total;
+          from[next] = cell;
+          heap.push(total, next);
+        }
+      }
+      // Nothing leads there, so the desks go.
+      const gone = new Set<Entity>(end < 0 ? shut : []);
+      for (let at = end; at >= 0; at = from[at]) if (taken[at] >= 0) gone.add(this.out[taken[at]]);
+      if (!gone.size) return;
+      for (const item of gone) this.remove(item);
+    }
+  }
+
+  private remove(item: Entity) {
+    this.out.splice(this.out.indexOf(item), 1);
+    this.placed.splice(this.placed.findIndex((other) => other.id === item.id), 1);
+    this.seats -= furnitureSpec(item).seats ?? 0;
+  }
+
+  private get laneWidth() {
+    return this.option === "C" ? 1.8 : 1.5;
+  }
+
+  private onLane(ring: Ring, box: Rect, lane = this.lane) {
     const { g, nx, ny } = this.grid;
     for (let y = Math.max(0, Math.floor(box.y / g)); y <= Math.min(ny - 1, Math.floor((box.y + box.d) / g)); y += 1) {
       for (let x = Math.max(0, Math.floor(box.x / g)); x <= Math.min(nx - 1, Math.floor((box.x + box.w) / g)); x += 1) {
-        if (this.lane[y * nx + x] && pointInPolygon([(x + 0.5) * g, (y + 0.5) * g], ring)) return true;
+        if (lane[y * nx + x] && pointInPolygon([(x + 0.5) * g, (y + 0.5) * g], ring)) return true;
       }
     }
     return false;
@@ -222,16 +363,15 @@ class Furnisher {
   /** True when an item stands on clear floor of its own room with room to use it. */
   clear(space: Space, item: Entity, { pad = 0.02, front, lanes = true }: Rules = {}) {
     const ring = footprint(item, pad);
-    if (!insideRing(ring, space.ring)) return false;
     const box = polygonBox(ring);
+    const others = (outline: Ring, around: Rect, fronts: boolean) =>
+      this.placed.some((other) => !this.group?.includes(other) && ((meets(other.box, around) && overlapDepth(other.ring, outline) > 0.005) || (fronts && other.front !== undefined && overlapDepth(other.front, outline) > 0.02)));
+    // The quick tests come first. Most spots fail one of them.
+    if (others(ring, box, true) || (lanes && this.onLane(ring, box)) || !insideRing(ring, space.ring)) return false;
     if (space.holes.some((hole) => crossesRing(ring, hole) || pointInPolygon(ring[0], hole) || pointInPolygon(hole[0], ring))) return false;
     if (this.keep.some((other) => meets(other.box, box) && overlapDepth(other.ring, ring) > 0)) return false;
     if (this.inner.some((other) => other.room !== space.room && meets(other.box, box) && covers(ring, other.ring))) return false;
     if (shellBlock(this.shell, ring)) return false;
-    if (lanes && this.onLane(ring, box)) return false;
-    const others = (outline: Ring, around: Rect, fronts: boolean) =>
-      this.placed.some((other) => !this.group?.includes(other) && ((meets(other.box, around) && overlapDepth(other.ring, outline) > 0.005) || (fronts && other.front !== undefined && overlapDepth(other.front, outline) > 0.02)));
-    if (others(ring, box, true)) return false;
     const depth = front ?? clearanceOf(item.k as FurnitureKind).front;
     if (depth > 0.1) {
       const strip = frontRing(item, depth);
@@ -244,9 +384,10 @@ class Furnisher {
   private commit(item: Entity, front?: number) {
     const ring = footprint(item);
     const depth = front ?? clearanceOf(item.k as FurnitureKind).front;
-    const placed: Placed = { ring, box: polygonBox(ring), ...(depth > 0.1 ? { front: frontRing(item, depth) } : {}) };
+    const id = nextEntityId();
+    const placed: Placed = { ring, box: polygonBox(ring), id, ...(depth > 0.1 ? { front: frontRing(item, depth) } : {}) };
     this.placed.push(placed);
-    this.out.push({ ...item, id: nextEntityId() });
+    this.out.push({ ...item, id });
     this.seats += furnitureSpec(item).seats ?? 0;
     return placed;
   }
@@ -433,7 +574,12 @@ class Furnisher {
     const people = seatsNamed(name);
     if (/hand ?wash/i.test(name)) return this.line(space, "vanity", 2) > 0;
     if (SERVICE.has(k) || EMPTY.test(name)) return "base";
+    if (isTeamRoom(space.room)) return this.team(space, people);
     if (/dish ?wash/i.test(name)) return this.kitchen(space, "dishwasher");
+    if (/luggage|cloak/i.test(name)) return this.line(space, "lockbank", Math.max(2, Math.floor(space.area / 4)), { front: 0.6 }) > 0;
+    if (/breakout|ante ?room|waiting/i.test(name)) return this.lounge(space);
+    if (/dining|canteen|cafe/i.test(name) && k !== "pantry") return this.dining(space, people || Math.floor(space.area / 2.6));
+    if (/bubble|tele\.? ?booth|phone ?booth/i.test(name)) return Boolean((space.area > 7 && this.middle(space, single("huddle"), { pad: 0.05, front: 0 })) || this.middle(space, single("meet2"), { pad: 0.02, front: 0 }));
     if (/tuck ?shop|kiosk|snack/i.test(name)) return this.shop(space);
     if (/baine? ?marie|serving|servery|buffet/i.test(name)) return this.line(space, "counter", Math.max(2, Math.floor(space.area / 7)), { join: 0.05 }) > 0;
     if (k === "storeroom" || /store|storage|archive|record|mail/i.test(name)) return this.store(space, /mail/i.test(name));
@@ -452,16 +598,21 @@ class Furnisher {
     if (k === "meeting" || k === "board") return this.meeting(space, people || (k === "board" ? 12 : Math.floor(space.area / 2.2)));
     if (WORK.test(name)) return this.work(space);
     if (DESKS.test(name)) return this.desks(space, people || Math.min(8, Math.max(1, Math.floor(space.area / 5))));
-    if (people) return this.meeting(space, people);
-    if (space.area >= 30 && !space.drawn) return this.work(space);
-    return space.area >= 30 && this.work(space);
+    if (people || /interview|discussion|huddle/i.test(name)) return this.meeting(space, people || 4);
+    return this.isWork(space) && this.work(space);
+  }
+
+  /** True for the spaces that take the workstations of the brief. */
+  isWork(space: Space) {
+    return roomUse(space.room, space.area, this.shell) === "work";
   }
 
   meeting(space: Space, people: number) {
     const order: Array<[FurnitureKind, number]> = [["meet12", 12], ["meet8", 8], ["meet6", 6], ["meet4", 4], ["meet2", 2]];
     // The smallest table that seats everyone, then smaller ones when the room is tight.
     const start = Math.max(0, order.findLastIndex(([, seats]) => seats >= people));
-    const table = order.slice(start).find(([k]) => this.middle(space, single(k), { pad: 0.25, front: 0 }))?.[0];
+    const long = people > 14 && this.middle(space, LONG_TABLE, { pad: 0.25 });
+    const table = long ? "meet12" : order.slice(start).find(([k]) => this.middle(space, single(k), { pad: 0.25, front: 0 }))?.[0];
     if (!table) return false;
     const at = this.out.at(-1)!;
     // The screen goes on the wall at the head of the table.
@@ -517,7 +668,7 @@ class Furnisher {
       if (people - seats < Math.min(per, 2)) break;
       seats += per * this.rows(space, single(k), { gapU: 0.45, gapV: this.option === "C" ? 0.7 : 0.5, per, limit: people - seats, pad: 0.1 });
     }
-    if (seats < people) this.shortfalls.push(`${space.room.name || "The dining hall"} seats ${seats} of the ${people} people named on the drawing with full walking lanes.`);
+    if (seats < people) this.shortfalls.push(`${space.room.name || "The dining hall"} seats ${seats} of the ${people} people ${peopleNamed(space.room.name ?? "") ? "named on the drawing" : "its area allows"} with full walking lanes.`);
     this.plants(space, this.option === "A" ? 2 : Math.min(8, Math.round(space.area / 60)));
     return seats > 0;
   }
@@ -586,8 +737,8 @@ class Furnisher {
 
   desks(space: Space, people: number) {
     const start = this.seats;
-    if (space.area > 45 && people > 8) return this.work(space);
-    this.line(space, "desk", people, { join: 0.05 });
+    if (space.area > 18 && people > 4) this.blocks(space, people, 2);
+    if (this.seats - start < people) this.line(space, "desk", people - (this.seats - start), { join: 0.05 });
     if (this.seats === start) this.middle(space, single("desk"), { pad: 0.02 });
     if (this.seats - start < people && seatsNamed(space.room.name ?? "")) this.shortfalls.push(`${space.room.name} takes ${this.seats - start} of ${people} desks with a clear passage.`);
     if (/command|surveillance|cctv|control/i.test(space.room.name ?? "")) this.wall(space, "display", { front: 0 });
@@ -643,53 +794,209 @@ class Furnisher {
     return placed > 0;
   }
 
+  // ---------------- desks ----------------
+
+  /** Desks for a room whose name says how many people sit in it. */
+  private team(space: Space, people: number) {
+    const start = this.seats;
+    const want = Math.min(people, this.wants.get(space) ?? people);
+    this.blocks(space, want, 2);
+    if (this.seats - start < want) this.blocks(space, want - (this.seats - start), 1);
+    const got = this.seats - start;
+    if (got < want) this.shortfalls.push(`${space.room.name} takes ${got} of ${want} desks with clear aisles.`);
+    if (space.area > 60) this.wall(space, "printer");
+    this.line(space, "store", Math.min(4, Math.floor(space.area / 30)));
+    if (this.option !== "A") this.plants(space, Math.min(4, Math.max(1, Math.round(space.area / 50))));
+    return got > 0;
+  }
+
+  /** The desks each space should take. */
+  readonly wants = new Map<Space, number>();
+  private readonly holds = new Map<string, number>();
+
+  /** How many desks a space holds with compact aisles, found by laying them out with the walking lanes led through. */
+  capacity(space: Space) {
+    const key = `${space.room.id}:${this.inner.length}`;
+    const known = this.holds.get(key);
+    if (known !== undefined) return known;
+    const count = this.arrange(space, Infinity, 3, this.spacings().slice(-1))?.desks.length ?? 0;
+    this.holds.set(key, count);
+    return count;
+  }
+
+  /** Shares the workstations of the brief between the team rooms and the open floor, by the room each of them has. */
+  share() {
+    const spaces = this.spaces.filter((space) => this.isWork(space));
+    const teams = spaces.filter((space) => isTeamRoom(space.room));
+    const open = spaces.filter((space) => !teams.includes(space));
+    // A label can sit in a sliver of floor that holds nobody.
+    const marked = (space: Space) => Math.min(peopleNamed(space.room.name ?? ""), Math.floor(space.area / 1.8));
+    const labelled = teams.reduce((sum, space) => sum + marked(space), 0);
+    const left = Math.max(0, this.brief.ws - this.seats);
+    const part = labelled > left ? left / labelled : 1;
+    for (const space of teams) this.wants.set(space, Math.round(marked(space) * part));
+    if (labelled > left) this.shortfalls.push(`The team rooms on the drawing are marked for ${labelled} seats and the brief leaves ${left} for them, so each room takes its share.`);
+    // The largest space comes last and takes whatever the others could not.
+    return [...teams, ...open.sort((left, right) => this.capacity(left) - this.capacity(right))];
+  }
+
+  /** Aisle and desk sizes from generous to compact. The first that seats everyone is used, so a floor is filled evenly. */
+  private spacings(): Array<Omit<Spacing, "run">> {
+    const cross = this.laneWidth + 0.1;
+    const gaps = this.option === "A" ? [0.9, 0.6, 0.45, 0.3] : this.option === "B" ? [1.2, 0.9, 0.6, 0.45, 0.3] : [1.5, 1.2, 0.9, 0.6, 0.45];
+    const list = gaps.map((gap) => ({ gap, cross, width: FURNITURE.desk.w }));
+    return this.option === "C" ? list : [...list, { gap: 0.3, cross: 1.6, width: 1.2 }];
+  }
+
+  private blockers(space: Space): Obstacle[] {
+    const { shell } = this;
+    const around = polygonBox(space.ring);
+    return [
+      ...shell.walls,
+      ...[...shell.columns, ...shell.glass, ...shell.fixtures.map((item) => item.ring), ...shell.stairs.map((item) => item.ring), ...shell.doors.flatMap(doorSpace)].map((ring) => ({ ring })),
+      ...shell.rooms.filter((room) => room.kind === "lift" || room.kind === "shaft").map((room) => ({ ring: room.ring })),
+      ...this.keep,
+      ...this.inner.filter((other) => other.room !== space.room),
+      ...this.placed.flatMap((item) => [{ ring: item.ring }, ...(item.front ? [{ ring: item.front }] : [])]),
+    ].filter((item) => meets(polygonBox(item.ring), around));
+  }
+
+  /** The walls of a space that daylight comes through. */
+  private windows(space: Space) {
+    return space.edges.filter((edge) => {
+      const [x, y] = middleOf(edge);
+      return edge.length > 1.5 && !inOutline(this.shell, [x - edge.n[0] * 0.9, y - edge.n[1] * 0.9]);
+    });
+  }
+
+  /**
+   * Stands desks in team blocks. Every direction, aisle, and block length is laid out over the whole space
+   * and the walking lanes are led through the aisles. The arrangement that seats the people asked for with
+   * the most generous spacing wins. Rows at right angles to the windows are preferred, so nobody faces the glare.
+   */
+  private arrange(space: Space, want: number, least: number, levels = this.spacings()) {
+    const obstacles = this.blockers(space);
+    const windows = this.windows(space);
+    const glass = windows.reduce((sum, edge) => sum + edge.length, 0);
+    const across = (q: number) => {
+      const [ux, uy] = turn(1, 0, q);
+      return glass ? windows.reduce((sum, edge) => sum + edge.length * Math.abs(edge.n[0] * ux + edge.n[1] * uy), 0) / glass : 0.5;
+    };
+    const floors = this.directions(space).flatMap((q) => [q, q + 1]).map((q) => ({ floor: new FreeFloor(space, obstacles, q), bonus: (Number.isFinite(want) ? want : 0) * 0.08 * across(q) }));
+    const base = Math.max(3, Math.min(6, Math.round(this.scheme.cluster)));
+    const runs = space.area < 60 ? [2, 3, 4, 6] : [...new Set([base, base + 1, base + 2])];
+    let winner = null as { plan: DeskPlan; desks: DeskSpot[]; lane: Uint8Array; value: number } | null;
+    for (const [index, spacing] of levels.entries()) {
+      const plans = floors
+        .flatMap(({ floor, bonus }) => packDesks(floor, spacing, runs, least).map((plan) => ({ plan, bonus, value: Math.min(plan.desks.length, want * 1.2) + bonus })))
+        .sort((left, right) => right.value - left.value);
+      if (!plans.length) continue;
+      // Tighter aisles are tried at once when even the bare floor cannot hold everyone.
+      if (index < levels.length - 1 && Math.max(...plans.map((item) => item.plan.desks.length)) < want) continue;
+      const consider = (plan: DeskPlan, bonus: number, lane: Uint8Array) => {
+        const desks = wholeBlocks(plan.desks.filter((desk) => {
+          const ring = boxRing(desk.x, desk.y, desk.w, DESK_DEPTH, desk.r);
+          return !this.onLane(ring, polygonBox(ring), lane);
+        }), least);
+        const value = Math.min(desks.length, want) + bonus;
+        if (!winner || value > winner.value) winner = { plan, desks, lane, value };
+        return desks.length;
+      };
+      for (const { plan, bonus } of plans.slice(0, 3)) {
+        const lane = this.walkways(plan.desks);
+        if (consider(plan, bonus, lane) >= want) break;
+        // The lanes are known now, so the blocks move up to them instead of being cut by them.
+        const { g, nx, ny } = this.grid;
+        const floor = new FreeFloor(space, obstacles, plan.q, (x, y) => {
+          const [i, j] = [Math.floor(x / g), Math.floor(y / g)];
+          return i >= 0 && j >= 0 && i < nx && j < ny && lane[j * nx + i] > 0;
+        });
+        const [next] = packDesks(floor, spacing, runs, least, 1);
+        if (next && consider(next, bonus, lane) >= want) break;
+      }
+      if (winner && winner.desks.length >= want) break;
+    }
+    return winner && { ...winner, windows, across: glass > 0 && across(winner.plan.q) > 0.7 };
+  }
+
+  /** Stands the best arrangement on the floor, and returns how many desks it added. */
+  blocks(space: Space, want: number, least: number) {
+    const winner = want < 1 ? null : this.arrange(space, want, least);
+    if (!winner) return 0;
+    this.lane = winner.lane;
+    const start = this.seats;
+    for (const desk of this.trim(space, winner.desks, want, winner.windows)) {
+      const item = { ...this.shape("desk", desk), ...(desk.w !== FURNITURE.desk.w ? { len: desk.w } : {}) };
+      if (this.clear(space, item, { pad: 0, front: 0 })) this.commit(item, 0);
+    }
+    this.openAisles();
+    const placed = this.seats - start;
+    if (placed > 0) this.planned.push({ space, desks: placed, blocks: new Set(winner.desks.map((desk) => desk.block)).size, spacing: winner.plan.spacing, across: winner.across });
+    return placed;
+  }
+
+  /** Keeps whole blocks closest to the daylight, and leaves the rest of the floor in one piece. */
+  private trim(space: Space, desks: DeskSpot[], want: number, windows: Edge[]) {
+    if (desks.length <= want) return desks;
+    const point = labelPoint(space);
+    const light = ({ x, y }: { x: number; y: number }) => (windows.length ? Math.min(...windows.map((edge) => {
+      const along = Math.max(0, Math.min(edge.length, (x - edge.a[0]) * edge.u[0] + (y - edge.a[1]) * edge.u[1]));
+      return gap([x, y], [edge.a[0] + edge.u[0] * along, edge.a[1] + edge.u[1] * along]);
+    })) : gap([x, y], [point.x, point.y]));
+    const teams = new Map<number, DeskSpot[]>();
+    for (const desk of desks) (teams.get(desk.block) ?? teams.set(desk.block, []).get(desk.block)!).push(desk);
+    const order = [...teams.values()].map((team) => ({ team, far: team.reduce((sum, desk) => sum + light(desk), 0) / team.length })).sort((left, right) => left.far - right.far);
+    return order.flatMap(({ team }) => team).slice(0, want);
+  }
+
   // ---------------- open workspace ----------------
 
-  /** Adds the rooms the brief asks for along the walls of a large open space, then fills the rest with desks. */
+  /** Fills an open space with its share of the desks, then gives the floor that is left a use. */
   work(space: Space) {
     const start = this.seats;
+    const before = this.out.length;
     this.open = true;
-    if (space.area >= 110) this.divide(space);
-    const left = () => this.brief.ws - this.seats;
-    const { gap: aisle } = this.scheme;
-    const wide = Math.max(1.2, Math.min(1.8, aisle)) + (this.option === "C" ? 0.3 : 0);
-    if (this.option !== "A" && space.area > 90) this.middle(space, single(this.option === "C" ? "huddle" : "high"), { pad: 0.7, front: 0 });
-    for (let index = 0; index < Math.min(this.brief.booth, Math.floor(space.area / 60)); index += 1) this.wall(space, "booth");
-    if (this.option === "A" && left() >= 8) this.rows(space, BENCHES, { gapU: 1.3, gapV: wide, per: 4, limit: left(), pad: 0.05 });
-    if (left() > 0) this.rows(space, PAIR, { gapU: 0, gapV: wide, per: 1, limit: left(), pad: 0.02, run: Math.max(3, Math.min(8, Math.round(this.scheme.cluster))), cross: 1.3 });
-    if (left() > 0) this.rows(space, single("desk"), { gapU: 0, gapV: 1.2, per: 1, limit: left(), pad: 0.02, front: 0.8 });
+    const want = this.wants.get(space) ?? Math.max(0, this.brief.ws - this.seats);
+    const drawnBooths = this.rooms.filter((room) => /booth/i.test(room.name ?? "")).length;
+    for (let index = drawnBooths + this.out.filter((item) => item.k === "booth").length; index < Math.min(this.brief.booth || 0, Math.floor(space.area / 60)); index += 1) this.wall(space, "booth");
+    this.blocks(space, want, space.area > 90 ? 4 : 2);
+    // The ends and corners the main direction could not use may still take a small block.
+    if (this.seats > start && this.seats - start < want) this.blocks(space, want - (this.seats - start), 2);
+    const spare = space.area - (this.seats - start) * AREA_PER_DESK;
+    const corners = Math.max(0, Math.min(this.option === "A" ? 3 : 6, Math.floor(spare / (this.option === "C" ? 35 : 50))));
+    for (let index = 0; index < corners; index += 1) {
+      const setting = index % 3 === 0 ? single("huddle") : index % 3 === 1 ? LOUNGE : single("high");
+      if (!this.middle(space, setting, { pad: index % 3 === 1 ? 0.3 : 0.7, front: 0 })) break;
+    }
     if (space.area > 90) this.wall(space, "printer");
     this.line(space, "store", Math.min(6, Math.floor(space.area / 60)));
     this.plants(space, this.option === "A" ? 1 : Math.min(8, Math.round(space.area / 50)));
-    return this.seats > start || this.out.length > 0;
+    return this.out.length > before;
   }
 
-  private has(...kinds: RoomKind[]) {
-    return [...this.rooms, ...this.added].some((room) => kinds.includes(room.k));
-  }
-
-  divide(space: Space) {
-    const { brief, option } = this;
-    const scale = option === "C" ? 1.15 : option === "A" ? 0.92 : 1;
-    const wanted: Array<{ k: RoomKind; name: string; w: number; d: number; near: boolean }> = [];
-    const add = (k: RoomKind, name: string, w: number, d: number, near = false) => wanted.push({ k, name, w: w * scale, d: d * scale, near });
-    if (!this.has("reception")) add("reception", "Reception", 6, 4.4, true);
-    if (!this.has("pantry") && space.area > 150) add("pantry", "Pantry", 5, 4.2);
-    const meetings = this.rooms.filter((room) => room.k === "meeting" || room.k === "board").length;
-    for (let index = meetings; index < brief.meet; index += 1) add(index === 0 && option === "C" ? "board" : "meeting", index === 0 && option === "C" ? "Boardroom" : `Meeting ${index + 1}`, index === 0 ? 5.6 : 4.4, 4.2, index === 0);
-    const cabins = this.rooms.filter((room) => room.k === "cabin").length;
-    for (let index = cabins; index < brief.cab; index += 1) add("cabin", `Cabin ${index + 1}`, 3.4, 3.8);
-    if (!this.has("it") && space.area > 300) add("it", "IT room", 3.4, 3);
-    if (!this.has("storeroom") && space.area > 200) add("storeroom", "Store", 3, 3);
-    let budget = space.area * 0.42;
-    for (const item of wanted) {
-      if (item.w * item.d > budget) continue;
-      const made = this.carve(space, item);
-      if (!made) this.shortfalls.push(`${item.name} did not fit along the walls of ${space.room.name || "the open space"}.`);
-      else budget -= polygonArea(made.poly!);
+  /** Adds the rooms the program still needs along the walls of the open floor. Desks keep their area first. */
+  divide() {
+    const open = this.spaces.filter((space) => this.isWork(space) && !isTeamRoom(space.room) && space.area >= 60).sort((left, right) => right.area - left.area);
+    if (!open.length) return;
+    const total = open.reduce((sum, space) => sum + space.area, 0);
+    const holds = open.reduce((sum, space) => sum + this.capacity(space), 0);
+    const need = Math.max(0, this.brief.ws - this.seats - this.program.labelled);
+    // What one desk really takes on this floor, columns and corridors included.
+    let budget = Math.min(this.roomLimit, total * 0.42, total - need * Math.max(AREA_PER_DESK, total / Math.max(1, holds)));
+    const skipped: string[] = [];
+    for (const item of this.program.missing) {
+      // A floor cannot do without an arrival point and a pantry. Every other room gives way to the desks.
+      const vital = item.k === "reception" || item.k === "pantry";
+      const made = (vital || item.w * item.d <= budget) && open.some((space) => {
+        // Where the full size finds no wall, a room the floor cannot do without is built smaller.
+        const room = this.carve(space, item) ?? (vital ? this.carve(space, { ...item, w: item.w * 0.75, d: item.d * 0.85 }) ?? this.carve(space, { ...item, w: 3.6, d: 3 }) : null);
+        if (room) budget -= polygonArea(room.poly!);
+        return Boolean(room);
+      });
+      if (!made) skipped.push(item.name);
     }
+    if (skipped.length) this.shortfalls.push(`${list(skipped)} ${skipped.length > 1 ? "were" : "was"} left out, because the desks need that floor or no wall is free.`);
     if (!this.added.length) return;
-    this.layLanes();
     for (const room of this.added) if (!this.spaces.some((item) => item.room === room)) this.spaces.push(this.spaceOf(room));
     this.layLanes();
   }
@@ -700,12 +1007,14 @@ class Furnisher {
     const entry = this.entries[0];
     const floor = region([space]);
     const options: Array<{ edge: Edge; along: number; value: number }> = [];
+    // Enclosed rooms go to the inner walls first, so the desks keep the windows.
+    const windows = new Set(this.windows(space));
     for (const edge of space.edges) {
       for (let along = want.w / 2; along + want.w / 2 <= edge.length; along += 0.2) {
         const at: Pt = [edge.a[0] + edge.u[0] * along, edge.a[1] + edge.u[1] * along];
         // Rooms line up beside each other, near the entrance or away from it.
         const beside = Math.min(12, ...this.inner.map((other) => Math.max(0, edgeDistance({ ring: other.ring, holes: [] }, ...at) - want.w / 2)));
-        options.push({ edge, along, value: (want.near ? -1 : 0.4) * Math.min(30, gap(at, entry)) - (this.inner.length ? beside * 1.2 : 0) - Math.min(along - want.w / 2, edge.length - along - want.w / 2) * 0.1 });
+        options.push({ edge, along, value: (want.near ? -1 : 0.4) * Math.min(30, gap(at, entry)) - (this.inner.length ? beside * 1.6 : 0) - (windows.has(edge) ? 8 : 0) - Math.min(along - want.w / 2, edge.length - along - want.w / 2) * 0.1 });
       }
     }
     for (const { edge, along } of options.sort((left, right) => right.value - left.value)) {
@@ -743,20 +1052,11 @@ class Furnisher {
 
   /** Drops anything that a person could not walk up to. */
   settle() {
-    const doc = { ...this.source, ents: [...this.rooms, ...this.added, ...this.parts, ...this.out] };
-    const { grid, toExit } = buildFacts(doc, this.context);
-    const reached = (item: Entity) => {
-      const ring = footprint(item, 0.35);
-      return ring.some((a, index) => {
-        const b = ring[(index + 1) % ring.length];
-        const count = Math.max(1, Math.ceil(gap(a, b) / 0.25));
-        return Array.from({ length: count }, (_, step): Pt => [a[0] + ((b[0] - a[0]) * step) / count, a[1] + ((b[1] - a[1]) * step) / count]).some(([x, y]) => x > 0 && y > 0 && x < doc.W && y < doc.D && toExit[cellAt(grid, x, y)] < INF);
-      });
-    };
+    const { reach } = this.walk();
     const loose = new Set<FurnitureKind>(["plant", "tallplant", "display", "wboard"]);
     // Rooms the drawing shows without a door stay furnished, because the way in was not drawn.
     const closed = this.spaces.filter((space) => space.room.wall !== "open" && !space.doors.length);
-    return this.out.filter((item) => loose.has(item.k as FurnitureKind) || closed.some((space) => pointInPolygon([item.x, item.y], space.ring)) || reached(item));
+    return this.out.filter((item) => loose.has(item.k as FurnitureKind) || closed.some((space) => pointInPolygon([item.x, item.y], space.ring)) || this.around(item).some((cell) => reach[cell] < INF));
   }
 }
 
@@ -796,35 +1096,72 @@ const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join
 
 /** Designs the interior of a drawn building without changing the building. */
 export function furnishShell(source: LayoutDoc, brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()): LayoutDoc {
+  type Plan = ReturnType<typeof furnishOnce>;
+  const rooms = ({ doc }: Plan) => doc.ents.filter((entity) => doc.made?.includes(entity.id));
+  const areaOf = (list: Entity[]) => list.reduce((sum, room) => sum + polygonArea(room.poly!), 0);
+  const spare = (plan: Plan) => rooms(plan).filter((room) => room.k !== "reception" && room.k !== "pantry");
+  const worth = (plan: Plan) => Math.min(plan.seats, brief.ws) * ROOM_PER_DESK + areaOf(spare(plan));
+  let best = furnishOnce(source, brief, option, variation, context, Infinity);
+  let last = best;
+  // The desks come first. When they fall short, the floor is planned again with just enough fewer rooms.
+  for (let pass = 0; pass < 2 && last.seats < brief.ws && spare(last).length; pass += 1) {
+    const limit = pass ? 0 : Math.max(0, areaOf(rooms(last)) - Math.max(12, (brief.ws - last.seats) * AREA_PER_DESK * 2));
+    last = furnishOnce(source, brief, option, variation, context, limit);
+    if (worth(last) > worth(best)) best = last;
+  }
+  return best.doc;
+}
+
+function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variation: number, context: BuildingContext, roomLimit: number): { doc: LayoutDoc; seats: number } {
   const shell = source.shell!;
   // Rooms an earlier run added are designed again. Rooms from the drawing or added by hand stay.
   const rooms = source.ents.filter((entity) => isRoom(entity) && !source.made?.includes(entity.id)) as Room[];
   const parts = source.ents.filter((entity) => !isRoom(entity) && furnitureSpec(entity)?.part);
-  const work = new Furnisher(shell, source, rooms, parts, brief, option, variation, context);
+  const work = new Furnisher(shell, source, rooms, parts, brief, option, variation, context, roomLimit);
   const unknown: string[] = [];
   let furnished = 0;
-  // Fixed uses first, so the open workspace gets whatever seats are left.
-  const size = (space: Space) => (WORK.test(space.room.name ?? "") || (space.room.k === "other" && space.area >= 30) ? 1 : 0);
-  for (const space of [...work.spaces].sort((left, right) => size(left) - size(right) || right.area - left.area)) {
+  const run = (space: Space) => {
     const done = work.furnish(space);
     if (done === true) furnished += 1;
     else if (done === false) unknown.push(space.room.name || ROOMS[space.room.k].n);
+  };
+  // Fixed uses first, so the open floor is planned for exactly the people who are left.
+  [...work.spaces].filter((space) => !work.isWork(space)).sort((left, right) => right.area - left.area).forEach(run);
+  work.divide();
+  const floors = work.share();
+  const open = floors.filter((space) => !isTeamRoom(space.room));
+  for (const space of floors) {
+    if (open.includes(space)) {
+      const rest = open.slice(open.indexOf(space));
+      const total = Math.max(1, rest.reduce((sum, item) => sum + work.capacity(item), 0));
+      work.wants.set(space, rest.length === 1 ? Math.max(0, brief.ws - work.seats) : Math.round(Math.min(1, Math.max(0, brief.ws - work.seats) / total) * work.capacity(space)));
+    }
+    run(space);
   }
+  // Anything the open floor could not hold goes to the rooms with floor to spare.
+  const before = work.seats;
+  for (const space of floors.filter((item) => item !== open.at(-1)).sort((left, right) => right.area - left.area)) if (work.seats < brief.ws && space.area > 40) work.blocks(space, brief.ws - work.seats, 2);
+  if (work.seats > before) work.shortfalls.push(`${work.seats - before} ${work.seats - before > 1 ? "desks" : "desk"} went to rooms with floor to spare, beyond the seats marked on the drawing, because the open floor is full.`);
   for (const room of work.added) {
     const space = work.spaces.find((item) => item.room === room);
     if (space) work.furnish(space);
   }
   const items = work.settle();
   const seats = items.reduce((sum, item) => sum + (furnitureSpec(item).seats ?? 0), 0);
+  const main = [...work.planned].sort((left, right) => right.desks - left.desks)[0];
+  const sealed = [...work.sealed].filter((space) => space.area > 12 && roomUse(space.room, space.area, shell) !== "core").map((space) => space.room.name || ROOMS[space.room.k].n);
   const kept = source.notes.filter((note) => note.startsWith("Converted from") || shell.issues.includes(note));
   const notes = [
     ...(kept.length ? kept : ["Converted from the uploaded floor plan."]),
     `Architect scheme: ${schemeLabel(work.scheme)}.`,
     `Furnished ${furnished} rooms by the names on the drawing. The drawn walls, columns, doors, and rooms were not changed.`,
+    ...(seats ? [`Planned ${seats} workstations on ${Math.round(shell.net * SQFT_PER_M2).toLocaleString("en-IN")} sq ft of carpet area, which is ${Math.round((shell.net * SQFT_PER_M2) / seats)} sq ft each${brief.density ? `, against ${brief.density} in the brief` : ""}.`] : []),
+    ...(main ? [`Desks in ${main.space.room.name || "the open floor"} stand in ${main.blocks} team ${main.blocks > 1 ? "blocks" : "block"} of ${main.spacing.width} m desks, with ${(main.spacing.gap + CHAIRS).toFixed(1)} m between worktops and ${main.spacing.cross.toFixed(1)} m cross aisles.${main.across ? " The rows run at right angles to the windows, so screens stay free of glare." : ""}`] : []),
     ...(work.added.length ? [`Added ${work.added.length} rooms inside the open floor: ${list(work.added.map((room) => room.name!))}.`] : []),
     ...(seats < brief.ws ? [`This floor takes ${seats} workstations, against ${brief.ws} in the brief. ${work.open ? "The rest do not fit with clear aisles." : "The drawing has no open work area."}`] : []),
     ...(unknown.length ? [`Left empty because the drawing does not say what they are for: ${list([...new Set(unknown)].slice(0, 8))}. Rename a room and generate again to furnish it.`] : []),
+    ...(sealed.length ? [`The drawing shows no way in to ${list([...new Set(sealed)].slice(0, 6))}. Check the entrance.`] : []),
     ...work.shortfalls.slice(0, 6),
   ];
-  return { ...source, shell, ents: [...rooms, ...work.added, ...parts, ...items], fin: strategyFinish(option), notes, made: work.added.length ? work.added.map((room) => room.id) : undefined, fit: undefined };
+  return { seats, doc: { ...source, shell, ents: [...rooms, ...work.added, ...parts, ...items], fin: strategyFinish(option), notes, made: work.added.length ? work.added.map((room) => room.id) : undefined, fit: undefined } };
 }

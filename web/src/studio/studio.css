@@ -239,6 +239,12 @@
 .studio-metric { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .studio-stack { display: flex; flex-shrink: 0; gap: 2px; height: 10px; margin-top: 4px; background: var(--in); border-radius: 5px; overflow: hidden; }
 .studio-stack i { display: block; }
+.studio-space { display: grid; gap: 8px; }
+.studio-space table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.studio-space th, .studio-space td { padding: 3px 0 3px 6px; text-align: right; font-weight: 400; white-space: nowrap; }
+.studio-space th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.studio-space thead th { color: var(--mut); }
+.studio-fit { display: grid; gap: 8px; padding: 10px; border: 1px solid #e8a44e; border-radius: 6px; font-size: 13px; }
 .studio-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
 .studio-tools { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; z-index: 3; }
 .studio-tools button, .studio-tools input { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--overlay); color: var(--ink); }

@@ -22,6 +22,8 @@ export type Brief = {
   budget: number;
   /** Target density in square feet per person. */
   density: number;
+  /** True when someone gave the headcount. Otherwise it follows the floor area and the density. */
+  typed?: boolean;
 };
 
 export type Look = {

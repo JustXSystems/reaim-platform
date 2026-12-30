@@ -169,6 +169,7 @@ export const FURNITURE: Record<FurnitureKind, FurnitureSpec> = {
     n: "Workstation",
     w: 1.4,
     d: 1.5,
+    stretch: true,
     rate: 32000,
     seats: 1,
     g: "work",

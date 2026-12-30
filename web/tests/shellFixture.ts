@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { roomsFromShell } from "../src/studio/cadRooms";
 import { buildShell } from "../src/studio/cadShell";
+import { strip } from "../src/studio/planGeometry";
 import type { Ring } from "../src/studio/roomShape";
 import type { Shell } from "../src/studio/shell";
 import type { Entity, FurnitureKind, LayoutDoc } from "../src/studio/types";
@@ -31,6 +32,26 @@ export function buildingShell(): Shell {
     ],
     labels: [{ text: "RECEPTION", x: 4, y: 6 }, { text: "MEETING & REVIEW", x: 12, y: 3 }],
     hatches: [box(0, 0, 3, 0.2), box(4, 0, 16, 0.2), box(0, 0, 0.2, 12), box(0, 11.8, 8, 12), box(7.8, 6, 8, 12), box(7.8, 6, 16, 6.2), box(15.8, 0, 16, 6.2)].map(base).concat([{ layer: "N-EXISTING", ring: box(3, 8, 3.5, 8.5), solid: true }]),
+  } as never);
+  assert.ok(built);
+  return built.shell;
+}
+
+/** One open floor with five outside walls, two of them slanted, and a door in the top wall. */
+export function openFloor(): Shell {
+  const corners: Ring = [[0.2, 0.2], [35.8, 0.2], [35.8, 14], [25, 23.8], [0.2, 19]];
+  const walls = corners.map((from, index) => strip(from, corners[(index + 1) % corners.length], 0.3, 0.15));
+  const top: Ring[] = [strip([0.2, 0.2], [8, 0.2], 0.3, 0.15), strip([9, 0.2], [35.8, 0.2], 0.3, 0.15)];
+  const points = Array.from({ length: 33 }, (_, step): [number, number] => [8 + Math.cos((Math.PI / 2) * (1 - step / 32)), 0.2 + Math.sin((Math.PI / 2) * (1 - step / 32))]);
+  const built = buildShell({
+    W: 36,
+    D: 24,
+    paths: [
+      { kind: "open", layer: "N-DOOR", points, arc: { x: 8, y: 0.2, r: 1 }, group: 1 },
+      { kind: "open", layer: "N-DOOR", points: [[8, 0.2], points[0]], group: 1 },
+    ],
+    labels: [],
+    hatches: [...top, ...walls.slice(1)].map((ring) => ({ layer: "N-EXISTING", ring, solid: false })).concat([{ layer: "N-EXISTING", ring: [[17, 11], [17.6, 11], [17.6, 11.6], [17, 11.6]], solid: true }]),
   } as never);
   assert.ok(built);
   return built.shell;

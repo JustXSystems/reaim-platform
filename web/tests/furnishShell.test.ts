@@ -4,7 +4,6 @@ import { applyGuideline } from "../src/compliance/apply";
 import { defaultContext } from "../src/compliance/context";
 import { compliantPlan, repairCompliant } from "../src/compliance/generate";
 import { clashes } from "../src/studio/analysis";
-import { buildShell } from "../src/studio/cadShell";
 import { furnitureSpec, isRoom } from "../src/studio/catalog";
 import { crossesRing, shellBlock } from "../src/studio/collide";
 import { sanitizeDoc } from "../src/studio/document";
@@ -12,36 +11,14 @@ import { seatsNamed } from "../src/studio/furnishShell";
 import { footprint } from "../src/studio/geometry";
 import { settleMount } from "../src/studio/mounts";
 import { fitOut } from "../src/studio/outfit";
-import { strip } from "../src/studio/planGeometry";
-import { pointInPolygon, type Ring } from "../src/studio/roomShape";
-import type { Shell } from "../src/studio/shell";
+import { pointInPolygon } from "../src/studio/roomShape";
 import type { Brief, LayoutDoc, OptionId } from "../src/studio/types";
-import { buildingShell, item, structure } from "./shellFixture";
+import { buildingShell, item, openFloor, structure } from "./shellFixture";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
 const brief = (doc: LayoutDoc, ws: number) => ({ W: doc.W, D: doc.D, ws, cab: 2, meet: 2, booth: 1 }) as Brief;
 const items = (doc: LayoutDoc) => doc.ents.filter((entity) => !isRoom(entity) && !furnitureSpec(entity)?.part);
 const desks = (doc: LayoutDoc) => items(doc).reduce((sum, item) => sum + (item.k === "desk" || item.k === "bench" ? furnitureSpec(item).seats || 1 : 0), 0);
-
-/** One open floor with five outside walls, two of them slanted, and a door in the top wall. */
-function openFloor(): Shell {
-  const corners: Ring = [[0.2, 0.2], [35.8, 0.2], [35.8, 14], [25, 23.8], [0.2, 19]];
-  const walls = corners.map((from, index) => strip(from, corners[(index + 1) % corners.length], 0.3, 0.15));
-  const top: Ring[] = [strip([0.2, 0.2], [8, 0.2], 0.3, 0.15), strip([9, 0.2], [35.8, 0.2], 0.3, 0.15)];
-  const points = Array.from({ length: 33 }, (_, step): [number, number] => [8 + Math.cos((Math.PI / 2) * (1 - step / 32)), 0.2 + Math.sin((Math.PI / 2) * (1 - step / 32))]);
-  const built = buildShell({
-    W: 36,
-    D: 24,
-    paths: [
-      { kind: "open", layer: "N-DOOR", points, arc: { x: 8, y: 0.2, r: 1 }, group: 1 },
-      { kind: "open", layer: "N-DOOR", points: [[8, 0.2], points[0]], group: 1 },
-    ],
-    labels: [],
-    hatches: [...top, ...walls.slice(1)].map((ring) => ({ layer: "N-EXISTING", ring, solid: false })).concat([{ layer: "N-EXISTING", ring: [[17, 11], [17.6, 11], [17.6, 11.6], [17, 11.6]], solid: true }]),
-  } as never);
-  assert.ok(built);
-  return built.shell;
-}
 
 function sound(doc: LayoutDoc) {
   const shell = doc.shell!;

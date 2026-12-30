@@ -9,7 +9,8 @@ import { spin } from "./geometry";
 import { rememberIds } from "./ids";
 import { ensureFitted, fitAll, fitFor, fitOut } from "./outfit";
 import { fitRoomToPoly } from "./roomShape";
-import { cleanShell } from "./shell";
+import { cleanShell, type Shell } from "./shell";
+import { peopleAt } from "./spaceProgram";
 import type {
   ApprovalStatus,
   Brief,
@@ -50,7 +51,21 @@ export function completeBrief(brief: Partial<Brief> & Pick<Brief, "W" | "D">, fi
 /** Keeps the client headcount and density when the floor size changes. */
 export function planBrief(W: number, D: number, current: Brief, finish: FinishId = "signature"): Brief {
   const derived = deriveBrief(W, D, finish);
-  return completeBrief({ ...derived, ws: current.ws, density: current.density || derived.density }, finish);
+  return completeBrief({ ...derived, ws: current.ws, density: current.density || derived.density, typed: headcountGiven(current) }, finish);
+}
+
+/** True when the headcount came from a person. Older files do not say, so any figure but the default counts. */
+export function headcountGiven(brief: Brief) {
+  return brief.typed ?? brief.ws !== deriveBrief(brief.W, brief.D).ws;
+}
+
+/** The brief for a drawn building. Without a given headcount, the floor is planned for the people its real carpet area holds. */
+export function shellBrief(shell: Shell, current: Brief, finish: FinishId = "signature"): Brief {
+  const typed = headcountGiven(current);
+  const scale = Math.sqrt(shell.net / Math.max(1, shell.W * shell.D));
+  const derived = deriveBrief(shell.W * scale, shell.D * scale, finish);
+  const density = current.density || derived.density;
+  return completeBrief({ ...derived, W: shell.W, D: shell.D, density, typed, ws: typed ? current.ws : peopleAt(shell.net, density) }, finish);
 }
 
 export function projectFloor(areaSqft: number) {
@@ -68,7 +83,7 @@ export function briefFromProject(project: ProjectBriefInput): Brief {
       : project.seats > 0 && project.area_sqft > 0
         ? clamp(Math.round(project.area_sqft / project.seats), ...LIMITS.density)
         : densitySqftOf("B");
-  return completeBrief({ ...base, ws, density }, finish);
+  return completeBrief({ ...base, ws, density, typed: project.seats > 0 }, finish);
 }
 
 export function applyProjectRecord(state: StudioState, project: ProjectBriefInput, regenerate = false, cityChanged = false): StudioState {
@@ -310,6 +325,7 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
       booth: Number(briefIn.booth) || 0,
       budget: Number(briefIn.budget) || 16_000_000,
       density: Number(briefIn.density) || 0,
+      ...(typeof briefIn.typed === "boolean" ? { typed: briefIn.typed } : {}),
     }),
     look: {
       floor: lookIn.floor && lookIn.floor in FLOORS ? lookIn.floor : "oak",
