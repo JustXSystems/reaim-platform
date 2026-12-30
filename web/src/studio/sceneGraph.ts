@@ -189,7 +189,7 @@ export function populateStudioScene(
 
   const bag: PartBag = {};
   const dummy = new THREE.Object3D();
-  const add = (
+  const add: (
     shape: Shape,
     materialName: string,
     x: number,
@@ -198,11 +198,23 @@ export function populateStudioScene(
     width: number,
     depth: number,
     height: number,
+    rotation?: number,
+    yaw?: number,
+  ) => void = (
+    shape,
+    materialName,
+    x,
+    y,
+    base,
+    width,
+    depth,
+    height,
     rotation = 0,
+    yaw,
   ) => {
     if (width <= 0 || depth <= 0 || height <= 0) return;
     dummy.position.set(x - doc.W / 2, base + height / 2, y - doc.D / 2);
-    dummy.rotation.set(0, (-rotation * Math.PI) / 2, 0);
+    dummy.rotation.set(0, yaw ?? (-rotation * Math.PI) / 2, 0);
     dummy.scale.set(width, height, depth);
     dummy.updateMatrix();
     const key = `${shape}:${materialName}`;
@@ -255,6 +267,16 @@ export function populateStudioScene(
     const door = doorAt(entity);
     const glass = entity.wall === "glass";
     const wallHeight = glass ? 2.7 : detailed ? 2.8 : 1.3;
+    if (entity.poly && entity.poly.length >= 3) {
+      for (let index = 0; index < entity.poly.length; index += 1) {
+        const [x0, y0] = entity.poly[index];
+        const [x1, y1] = entity.poly[(index + 1) % entity.poly.length];
+        const length = Math.hypot(x1 - x0, y1 - y0);
+        if (length < 0.08) continue;
+        add("b", glass ? "glass" : "wall", (x0 + x1) / 2, (y0 + y1) / 2, 0, length, glass ? 0.03 : 0.12, wallHeight, 0, -Math.atan2(y1 - y0, x1 - x0));
+      }
+      continue;
+    }
     const sides: Array<["n" | "s" | "e" | "w", boolean, number, number, number]> = [
       ["n", true, box.y, box.x, box.x + box.w],
       ["s", true, box.y + box.d, box.x, box.x + box.w],

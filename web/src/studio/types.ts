@@ -119,6 +119,8 @@ export type Entity = {
   z?: number;
   /** Id of the furniture or room this item moves with. */
   on?: string;
+  /** CAD room outline in studio metres, used when the drawing is a DWG or DXF. */
+  poly?: Array<[number, number]>;
 };
 
 export type PlanLayers = { kit: boolean; service: boolean };
@@ -165,6 +167,7 @@ export type Underlay = {
   labels?: Array<{ text: string; x: number; y: number }>;
   imageWidth?: number;
   imageHeight?: number;
+  cad?: import("./cadModel").CadModel;
 };
 
 export type StudioState = {

@@ -71,7 +71,14 @@ export function planDxf(doc: LayoutDoc, compliance?: { report: ComplianceReport;
   box("SHELL", { x: 0, y: 0, w: doc.W, d: doc.D });
   for (const entity of doc.ents) {
     if (isRoom(entity)) {
-      box(`ROOM_${(entity.wall || "solid").toUpperCase()}`, rect(entity));
+      if (entity.poly && entity.poly.length >= 3) {
+        entity.poly.forEach((start, index) => {
+          const end = entity.poly![(index + 1) % entity.poly!.length];
+          lines.push("0", "LINE", "8", `ROOM_${(entity.wall || "solid").toUpperCase()}`, "10", start[0].toFixed(3), "20", (doc.D - start[1]).toFixed(3), "11", end[0].toFixed(3), "21", (doc.D - end[1]).toFixed(3));
+        });
+      } else {
+        box(`ROOM_${(entity.wall || "solid").toUpperCase()}`, rect(entity));
+      }
       lines.push("0", "TEXT", "8", "LABELS", "10", (rect(entity).x + 0.3).toFixed(3), "20", (doc.D - rect(entity).y - 0.6).toFixed(3), "40", "0.3", "1", String(entity.name || "Room").replace(/[^\x20-\x7e]/g, "?"));
       continue;
     }

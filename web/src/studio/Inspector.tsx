@@ -62,7 +62,7 @@ export function Inspector({
               aria-label="Width in metres"
               type="number"
               min={1.5}
-              max={40}
+              max={200}
               step={0.1}
               value={entity.w}
               onChange={(event) => onChange({ w: Number(event.target.value) })}
@@ -74,7 +74,7 @@ export function Inspector({
               aria-label="Depth in metres"
               type="number"
               min={1.5}
-              max={40}
+              max={200}
               step={0.1}
               value={entity.d}
               onChange={(event) => onChange({ d: Number(event.target.value) })}

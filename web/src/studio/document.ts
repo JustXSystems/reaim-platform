@@ -187,8 +187,15 @@ function cleanEntity(value: unknown, index: number): Entity | null {
   };
   if (kind in ROOMS) {
     const room = ROOMS[kind as keyof typeof ROOMS];
-    entity.w = clamp(Number(item.w) || room.w, 1.5, 80);
-    entity.d = clamp(Number(item.d) || room.d, 1.5, 80);
+    entity.w = clamp(Number(item.w) || room.w, 1.5, 200);
+    entity.d = clamp(Number(item.d) || room.d, 1.5, 200);
+    if (Array.isArray(item.poly)) {
+      const poly = item.poly
+        .filter((point) => Array.isArray(point) && Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])))
+        .slice(0, 400)
+        .map((point) => [Number(point[0]), Number(point[1])] as [number, number]);
+      if (poly.length >= 3) entity.poly = poly;
+    }
     entity.door = asDoor(item.door);
     entity.wall = asWall(item.wall, room.wall);
     entity.name = String(item.name || room.n).slice(0, 30);
@@ -279,6 +286,7 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
             : undefined,
           imageWidth: Number.isFinite(Number(underIn.imageWidth)) ? Number(underIn.imageWidth) : undefined,
           imageHeight: Number.isFinite(Number(underIn.imageHeight)) ? Number(underIn.imageHeight) : undefined,
+          cad: underIn.cad && Array.isArray(underIn.cad.paths) ? underIn.cad : undefined,
         }
       : null;
   const rates: Record<string, number> = {};

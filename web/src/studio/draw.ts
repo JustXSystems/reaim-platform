@@ -1,5 +1,6 @@
 import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1 } from "./catalog";
 import { doorAt, rect, solidBox, stretchOf } from "./geometry";
+import { roomArea } from "./roomShape";
 import { iconMarkup, roomIcon } from "./icons";
 import type { Entity, EntityKind, LayoutDoc, Look, OptionId, PlanLayers, WalkResult } from "./types";
 
@@ -246,7 +247,12 @@ export function drawPlan(
     const box = rect(entity);
     const selected = options.selected === entity.id || options.extra === entity.id;
     const bad = clashIds.has(entity.id);
-    markup += `<g data-id="${entity.id}"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${ROOMS[entity.k].c}" ${options.walk || options.underlay ? 'fill-opacity=".3"' : ""} ${entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`}/>`;
+    const fill = `${ROOMS[entity.k].c}`;
+    const opacity = options.walk || options.underlay ? 'fill-opacity=".3"' : "";
+    const stroke = entity.wall === "open" ? 'stroke="#9aa8b4" stroke-width=".05" stroke-dasharray=".25 .2"' : `stroke="${entity.wall === "glass" ? "#6d9db3" : "#2c3945"}" stroke-width="${entity.wall === "glass" ? 0.1 : 0.16}"`;
+    markup += entity.poly && entity.poly.length >= 3
+      ? `<g data-id="${entity.id}"><polygon points="${entity.poly.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(" ")}" fill="${fill}" ${opacity} ${stroke}/>`
+      : `<g data-id="${entity.id}"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${fill}" ${opacity} ${stroke}/>`;
     if (entity.wall !== "open") {
       const door = doorAt(entity);
       const leaf = entity.dw ?? 0.9;
@@ -258,9 +264,13 @@ export function drawPlan(
         : `<path d="M${door.x} ${door.y - half}V${door.y + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
     }
     if (!options.thumbnail) {
-      markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(entity.w * entity.d)} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;
+      markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(roomArea(entity))} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;
     }
-    if (selected || bad) markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`;
+    if (selected || bad) {
+      markup += entity.poly && entity.poly.length >= 3
+        ? `<polygon points="${entity.poly.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(" ")}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`
+        : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`;
+    }
     if (selected) markup += `<rect data-h="1" x="${box.x + box.w - 0.35}" y="${box.y + box.d - 0.35}" width=".7" height=".7" fill="#e8a44e" stroke="#101722" stroke-width=".05" style="cursor:nwse-resize"/>`;
     markup += "</g>";
   }

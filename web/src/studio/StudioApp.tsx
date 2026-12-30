@@ -45,6 +45,7 @@ import { drawingFixtures, readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
 import { entityName, rect } from "./geometry";
+import { resizeRoomPoly } from "./roomShape";
 import { carried, followHost, nearestHost, settleMount } from "./mounts";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
@@ -412,6 +413,7 @@ export function StudioApp({
         labels: importing.labels,
         imageWidth: importing.width,
         imageHeight: importing.height,
+        cad: importing.cad,
       };
       const next = { ...state, under: underlay, building: withDrawnCounts(state.building ?? defaultContext(project?.city), drawingFixtures(underlay)) };
       if (!convert) {
@@ -636,8 +638,9 @@ export function StudioApp({
     if (!entity) return;
     Object.assign(entity, patch);
     if (isRoom(entity)) {
-      entity.w = clamp(Number.isFinite(entity.w) ? entity.w : 1.5, 1.5, 40);
-      entity.d = clamp(Number.isFinite(entity.d) ? entity.d : 1.5, 1.5, 40);
+      entity.w = clamp(Number.isFinite(entity.w) ? entity.w : 1.5, 1.5, 200);
+      entity.d = clamp(Number.isFinite(entity.d) ? entity.d : 1.5, 1.5, 200);
+      if (entity.poly && ("w" in patch || "d" in patch)) resizeRoomPoly(entity, entity.w, entity.d);
       entity.name = (entity.name || "").slice(0, 30);
     } else if (entity.len != null) {
       entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, furnitureOf(entity.k)?.mount ? 0.2 : 0.6, 20);

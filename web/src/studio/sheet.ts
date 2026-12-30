@@ -3,6 +3,7 @@ import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { FURNITURE, furnitureSpec, isRoom, onFloor, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
 import { doorAt, rect, stretchOf } from "./geometry";
+import { roomArea } from "./roomShape";
 import type { Entity, FurnitureKind, LayoutDoc, Look, OptionId, PlanLayers } from "./types";
 
 function escapeHtml(value: string) {
@@ -95,7 +96,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   const oy = 44 + Math.max(0, (171 - planH) / 2);
   const X = (value: number) => ox + value * k;
   const Y = (value: number) => oy + value * k;
-  const open = doc.W * doc.D - rooms.reduce((sum, room) => sum + room.w * room.d, 0);
+  const open = doc.W * doc.D - rooms.reduce((sum, room) => sum + roomArea(room), 0);
   const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const mm = (value: number) => Math.round(value * 1000).toLocaleString("en-US");
 
@@ -142,8 +143,9 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   let drawing = "";
   for (const room of rooms) {
     const box = rect(room);
-    drawing +=
-      room.wall === "open"
+    drawing += room.poly && room.poly.length >= 3
+      ? `<polygon points="${room.poly.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${room.wall === "open" ? muted : ink}" stroke-width="${room.wall === "glass" ? 0.11 : 0.14}" ${room.wall === "open" ? 'stroke-dasharray=".3 .2"' : ""}/>`
+      : room.wall === "open"
         ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width="${0.25 / k}" stroke-dasharray=".3 .2"/>`
         : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.11 : 0.14}"/>`;
     if (room.wall === "open") continue;
@@ -198,7 +200,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
   schedule += `<text x="306" y="24" font-size="3" fill="${muted}">No</text><text x="314" y="24" font-size="3" fill="${muted}">Room</text><text x="384" y="24" font-size="3" fill="${muted}" text-anchor="end">Size, m</text><text x="408" y="24" font-size="3" fill="${muted}" text-anchor="end">Area</text>`;
   rooms.forEach((room, index) => {
     const y = 30 + index * rowH;
-    schedule += `<text x="306" y="${y}" font-size="3.2" fill="${ink}">${index + 1}</text><text x="314" y="${y}" font-size="3.2" fill="${ink}">${escapeHtml(room.name || "Room")}</text><text x="384" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${room.w.toFixed(2)} × ${room.d.toFixed(2)}</text><text x="408" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${(room.w * room.d).toFixed(1)}</text>`;
+    schedule += `<text x="306" y="${y}" font-size="3.2" fill="${ink}">${index + 1}</text><text x="314" y="${y}" font-size="3.2" fill="${ink}">${escapeHtml(room.name || "Room")}</text><text x="384" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${room.w.toFixed(2)} × ${room.d.toFixed(2)}</text><text x="408" y="${y}" font-size="3.2" fill="${ink}" text-anchor="end">${roomArea(room).toFixed(1)}</text>`;
   });
   const totalY = 30 + rooms.length * rowH;
   schedule += `<text x="314" y="${totalY}" font-size="3.2" fill="${ink}">Open workspace</text><text x="408" y="${totalY}" font-size="3.2" fill="${ink}" text-anchor="end">${open.toFixed(1)}</text>`;
@@ -333,8 +335,9 @@ export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false) {
   markup += `<path d="M0 ${doc.D + 1.3}H${doc.W}M0 ${doc.D + 1.05}v.5M${doc.W} ${doc.D + 1.05}v.5M${doc.W + 1.2} 0V${doc.D}M${doc.W + 0.95} 0h.5M${doc.W + 0.95} ${doc.D}h.5" stroke="${accent}" stroke-width=".04" fill="none"/><text x="${doc.W / 2}" y="${doc.D + 1.95}" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.W * 1000)} mm</text><text transform="translate(${doc.W + 1.8} ${doc.D / 2}) rotate(90)" text-anchor="middle" font-size=".5" fill="${accent}">${Math.round(doc.D * 1000)} mm</text>`;
   for (const room of rooms) {
     const box = rect(room);
-    markup +=
-      room.wall === "open"
+    markup += room.poly && room.poly.length >= 3
+      ? `<polygon points="${room.poly.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${room.wall === "open" ? muted : ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}" ${room.wall === "open" ? 'stroke-dasharray=".3 .2"' : ""}/>`
+      : room.wall === "open"
         ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${muted}" stroke-width=".05" stroke-dasharray=".3 .2"/>`
         : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${room.wall === "glass" ? 0.1 : 0.14}"/>`;
     if (room.wall === "open") continue;

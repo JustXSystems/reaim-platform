@@ -1,5 +1,6 @@
 import { isRoom } from "./catalog";
 import { entityName } from "./geometry";
+import { roomArea } from "./roomShape";
 import type { LayoutDoc, Metrics } from "./types";
 
 export type MeasureRoom = {
@@ -30,7 +31,7 @@ export function measurePlan(doc: LayoutDoc, stats: Metrics): MeasureReport {
       name: entityName(room),
       width: room.w,
       depth: room.d,
-      area: room.w * room.d,
+      area: roomArea(room),
     })),
     longestWalk: stats.W.max,
     routed: stats.W.routes.length,

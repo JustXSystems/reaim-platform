@@ -1,6 +1,7 @@
 import { kbNum } from "@/knowledge/runtime";
 import { clamp, COVER_LABEL, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom, onFloor, type FurnitureSpec, type LibraryGroup } from "./catalog";
 import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
+import { roomArea } from "./roomShape";
 import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
 
 export function clashes(doc: LayoutDoc): Clash[] {
@@ -297,7 +298,7 @@ export function metrics(doc: LayoutDoc, look: Look, rates: Record<string, number
   const found = clashes(doc);
   const meetingSeats = doc.ents.reduce((sum, entity) => sum + (!isRoom(entity) ? furnitureSpec(entity).meet || 0 : 0), 0);
   const rooms = doc.ents.filter(isRoom);
-  let used = rooms.reduce((sum, entity) => sum + entity.w * entity.d, 0);
+  let used = rooms.reduce((sum, entity) => sum + roomArea(entity), 0);
   for (const entity of doc.ents) {
     if (onFloor(entity) && !rooms.some((room) => hit(rect(entity), rect(room)))) {
       const box = rect(entity);

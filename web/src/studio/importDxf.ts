@@ -1,5 +1,6 @@
 import { assembleCadDrawing, cleanCadText, fixtureForBlock, isClutterLayer, isDoorLayer, markPath, pathFrom, type CadLabel, type CadPath, type CadSymbol, type Point, type Vertex } from "./cadDraw";
 
+
 type Pair = [number, string];
 type Entity = { t: string; g: Pair[] };
 type Block = { b: [number, number]; e: Entity[] };
@@ -122,7 +123,10 @@ export function readDxf(text: string) {
         const height = numberOf(entity, 40, 1);
         const mapped = transform(point);
         const top = transform([point[0], point[1] + height]);
-        labels.push([mapped, Math.hypot(mapped[0] - top[0], mapped[1] - top[1]), cleanCadText(textOf(entity, 1)), entity.t]);
+        const item: CadLabel = [mapped, Math.hypot(mapped[0] - top[0], mapped[1] - top[1]), cleanCadText(textOf(entity, 1)), entity.t];
+        item.rotation = numberOf(entity, 50);
+        item.attachment = entity.t === "MTEXT" ? numberOf(entity, 71, 1) : numberOf(entity, 72) === 1 || numberOf(entity, 72) === 4 ? 5 : numberOf(entity, 72) === 2 ? 3 : 1;
+        labels.push(item);
       } else if (entity.t === "INSERT" && depth < 8) {
         if (clutter && !fixtureForBlock(textOf(entity, 2))) continue;
         const inserted = blocks[textOf(entity, 2)];

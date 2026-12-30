@@ -3,10 +3,13 @@ import {
   assembleCadDrawing,
   cleanCadText,
   fixtureForBlock,
+  hatchRings,
   isClutterLayer,
   isDoorLayer,
+  isWallHatchLayer,
   markPath,
   pathFrom,
+  type CadHatchRing,
   type CadLabel,
   type CadPath,
   type CadSymbol,
@@ -35,7 +38,8 @@ type DwgPolyline = DwgEntity & { flag: number; vertices: Array<DwgPoint & { bulg
 type DwgArc = DwgEntity & { center: DwgPoint; radius: number; startAngle: number; endAngle: number };
 type DwgCircle = DwgEntity & { center: DwgPoint; radius: number };
 type DwgSpline = DwgEntity & { controlPoints?: DwgPoint[]; fitPoints?: DwgPoint[] };
-type DwgText = DwgEntity & { text: string; startPoint?: DwgPoint; insertionPoint?: DwgPoint; textHeight?: number };
+type DwgText = DwgEntity & { text: string; startPoint?: DwgPoint; insertionPoint?: DwgPoint; endPoint?: DwgPoint; textHeight?: number; rotation?: number; halign?: number; valign?: number; attachmentPoint?: number; extentsWidth?: number };
+type DwgHatch = DwgEntity & { boundaryPaths?: Array<{ edges?: Array<{ type?: number; start?: DwgPoint; end?: DwgPoint; center?: DwgPoint; radius?: number; startAngle?: number; endAngle?: number; isCCW?: number }>; vertices?: Array<DwgPoint & { bulge?: number }>; isClosed?: number }> };
 type DwgBlock = { name: string; basePoint: DwgPoint; entities: DwgEntity[] };
 type DwgDatabase = {
   header: { INSUNITS?: number };
@@ -103,6 +107,7 @@ function drawingFromDatabase(db: DwgDatabase) {
   const paths: CadPath[] = [];
   const labels: CadLabel[] = [];
   const symbols: CadSymbol[] = [];
+  const hatches: CadHatchRing[] = [];
   let count = 0;
 
   const walk = (items: DwgEntity[], transform: (point: Point) => Point, depth: number, layer = "0", inFixture = false) => {
@@ -135,6 +140,13 @@ function drawingFromDatabase(db: DwgDatabase) {
         const points = arcPoints(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.endAngle, true);
         put(points);
         if (isDoorLayer(name) && points.length >= 2) put([points[0], points[points.length - 1]]);
+      } else if (entity.type === "HATCH") {
+        if (!clutter && isWallHatchLayer(name)) {
+          for (const ring of hatchRings((entity as DwgHatch).boundaryPaths)) {
+            hatches.push({ layer: name, ring: ring.map(transform) });
+            count += 1;
+          }
+        }
       } else if (entity.type === "SPLINE") {
         const spline = entity as DwgSpline;
         const points = (spline.fitPoints?.length ? spline.fitPoints : spline.controlPoints) ?? [];
@@ -146,7 +158,13 @@ function drawingFromDatabase(db: DwgDatabase) {
         const mapped = transform(point);
         const top = transform([point[0], point[1] + height]);
         const value = cleanCadText(String(text.text ?? ""));
-        if (value) labels.push([mapped, Math.hypot(mapped[0] - top[0], mapped[1] - top[1]), value, entity.type]);
+        if (value) {
+          const item: CadLabel = [mapped, Math.hypot(mapped[0] - top[0], mapped[1] - top[1]), value, entity.type];
+          item.rotation = text.rotation ?? 0;
+          item.width = text.extentsWidth;
+          item.attachment = text.attachmentPoint ?? (text.halign === 1 || text.halign === 4 ? 5 : text.halign === 2 ? 3 : 1);
+          labels.push(item);
+        }
       } else if (entity.type === "INSERT" && depth < 8) {
         const insert = entity as DwgInsert;
         if (clutter && !fixtureForBlock(insert.name)) continue;
@@ -190,7 +208,7 @@ function drawingFromDatabase(db: DwgDatabase) {
   };
 
   walk(db.entities, (point) => point, 0);
-  return assembleCadDrawing(paths, labels, symbols, db.header.INSUNITS ?? 0);
+  return assembleCadDrawing(paths, labels, symbols, db.header.INSUNITS ?? 0, hatches);
 }
 
 export async function readDwg(bytes: ArrayBuffer) {

@@ -1,4 +1,5 @@
 import { isRoom } from "./catalog";
+import { roomArea } from "./roomShape";
 import type { DoorSide, LayoutDoc, WallKind } from "./types";
 
 const DOOR: Record<DoorSide, string> = { n: "top", s: "bottom", e: "right", w: "left" };
@@ -27,7 +28,7 @@ export function planVerifyReport(doc: LayoutDoc, walls = 0): VerifyReport {
     name: room.name || "Room",
     width: room.w,
     depth: room.d,
-    area: room.w * room.d,
+    area: roomArea(room),
     wall: room.wall || "solid",
     door: room.wall === "open" ? "open zone" : `door ${DOOR[room.door || "s"]}`,
   }));

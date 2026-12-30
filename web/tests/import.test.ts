@@ -11,6 +11,8 @@ import { generateOptionsFromPlan } from "../src/studio/layout";
 import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readImageSize, readPdfLabels, readPdfSize } from "../src/studio/planLabels";
 import { readDwg } from "../src/studio/importDwg";
 import { readDxf } from "../src/studio/importDxf";
+import { roomsFromCad } from "../src/studio/cadRooms";
+import { roomArea } from "../src/studio/roomShape";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 import { readFileSync } from "node:fs";
 
@@ -207,6 +209,9 @@ describe("title block size", () => {
     const drawing = await readDwg(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     assert.ok(Math.abs(drawing.widthMetres - 12) < 0.3, `DWG width ${drawing.widthMetres}`);
     assert.ok(drawing.labels.some((label) => /RECEPTION/i.test(label.text)));
+    assert.ok(drawing.cad?.paths.length, "compact DWG kept no CAD vectors");
+    const traced = roomsFromCad(drawing.cad!, drawing.cad!.W, drawing.cad!.D);
+    assert.ok(traced.rooms >= 5, `compact DWG vector rooms ${traced.rooms}`);
   });
 
   test("partition layers keep the whole labelled floor instead of one room cluster", () => {
@@ -230,6 +235,44 @@ describe("title block size", () => {
     assert.ok(drawing.labels.some((label) => /TOILET/i.test(label.text)));
     assert.ok(drawing.labels.some((label) => /CAFETERIA/i.test(label.text)));
     assert.ok(drawing.labels.some((label) => /TRAINING/i.test(label.text)));
+  });
+
+  test("compact DXF rooms come from CAD wall loops instead of raster boxes", () => {
+    const drawing = readDxf(readFileSync(join(root, "public/samples/dxf/dxf-compact-suite.dxf"), "utf8"));
+    assert.ok(drawing.cad, "compact DXF kept no CAD vectors");
+    const traced = roomsFromCad(drawing.cad, drawing.cad.W, drawing.cad.D);
+    const rooms = traced.entities.filter(isRoom);
+    const names = rooms.map((room) => room.name || "");
+    assert.ok(rooms.length >= 6, `vector rooms ${rooms.length}: ${names.join(", ")}`);
+    for (const name of ["Reception", "Meeting", "Cabin 1", "Open Desks", "Cabin 2", "WC"]) {
+      assert.equal(names.includes(name), true, `compact DXF missing ${name}: ${names.join(", ")}`);
+    }
+    const reception = rooms.find((room) => room.name === "Reception");
+    assert.ok(reception?.poly && reception.poly.length >= 4, "Reception has no CAD polygon");
+    assert.ok(Math.abs(roomArea(reception!) - 13.44) < 1.2, `Reception area ${roomArea(reception!)}`);
+    assert.ok(rooms.every((room) => room.poly && room.poly.length >= 4), "a compact room lost its CAD outline");
+  });
+
+  test("rotated CAD walls stay on the drawn outline", () => {
+    const drawing = readDxf(
+      [
+        "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "6", "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+        "0", "LWPOLYLINE", "8", "WALL", "90", "4", "70", "1",
+        "10", "2", "20", "1",
+        "10", "10", "20", "3",
+        "10", "8", "20", "9",
+        "10", "0", "20", "7",
+        "0", "TEXT", "8", "TEXT", "10", "4.5", "20", "4.8", "40", "0.3", "1", "CAFETERIA",
+        "0", "ENDSEC", "0", "EOF",
+      ].join("\n"),
+    );
+    const traced = roomsFromCad(drawing.cad!, drawing.cad!.W, drawing.cad!.D);
+    const room = traced.entities.find(isRoom);
+    assert.ok(room?.poly && room.poly.length >= 4, "rotated cafeteria has no polygon");
+    assert.ok(roomArea(room!) > 30, `rotated cafeteria area ${roomArea(room!)}`);
+    const boxArea = (room!.w || 0) * (room!.d || 0);
+    assert.ok(roomArea(room!) < boxArea * 0.92, `rotated room still filled its bounding box ${roomArea(room!)} vs ${boxArea}`);
   });
 
   test("CAD room names drop leftover MTEXT codes", () => {
@@ -301,8 +344,12 @@ describe("drawing labels", () => {
     assert.equal(classifyLabel("CABIN 2 =")?.name, "Cabin 2");
     assert.equal(classifyLabel("WIDTH"), null);
     assert.equal(classifyLabel("SLAB LVL."), null);
+    assert.equal(classifyLabel("300 MM HIGH PARAPET"), null);
     assert.equal(classifyLabel("3 W LED FOCUS LIGHT"), null);
     assert.equal(classifyLabel("LAB")?.kind, "storeroom");
+    assert.equal(classifyLabel("MALE CHANGE ROOM")?.wall, "solid");
+    assert.equal(classifyLabel("WELLNESS FEMALE")?.name, "Wellness Female");
+    assert.equal(classifyLabel("BMS ROOM")?.wall, "solid");
   });
 
   test("clinic PDF text includes the drawn room labels", async () => {

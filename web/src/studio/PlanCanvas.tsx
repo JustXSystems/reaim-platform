@@ -5,6 +5,7 @@ import { ComplianceOverlay, type ComplianceLayer } from "@/compliance/Compliance
 import { clone, furnitureSpec, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
 import { rect } from "./geometry";
+import { moveRoomPoly, resizeRoomPoly } from "./roomShape";
 import { carried, settleMount } from "./mounts";
 import type { LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
 
@@ -262,6 +263,7 @@ export const PlanCanvas = forwardRef<
             entity.d = depth;
             entity.x = box.x + width / 2;
             entity.y = box.y + depth / 2;
+            if (entity.poly) resizeRoomPoly(entity, width, depth);
           }
         } else {
           const moving = new Map(next.ents.map((item) => [item.id, item]));
@@ -276,6 +278,10 @@ export const PlanCanvas = forwardRef<
             if (entity && original) {
               entity.x = Math.round((original.x + dx) * 100) / 100;
               entity.y = Math.round((original.y + dy) * 100) / 100;
+              if (entity.poly && original.poly) {
+                entity.poly = original.poly.map(([px, py]) => [px, py]);
+                moveRoomPoly(entity, entity.x - original.x, entity.y - original.y);
+              }
             }
           }
         }

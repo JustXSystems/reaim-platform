@@ -2,6 +2,7 @@ import { adjacencyRules, affinity, band, circ, facilityKit, facilityOn, stratBoo
 import { kbBool, kbChanged, kbNum } from "@/knowledge/runtime";
 import { clone, FURNITURE, isRoom, ROOMS } from "./catalog";
 import { doorAt, hit, inside, rect } from "./geometry";
+import { roomArea, roomContainsBox } from "./roomShape";
 import { nextEntityId } from "./ids";
 import { architectFor } from "./architects";
 import { architectProgram } from "./program";
@@ -10,7 +11,7 @@ import type { Brief, Entity, FurnitureKind, OptionId, Rect, RoomKind } from "./t
 type Room = Entity & { k: RoomKind; w: number; d: number };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
-const area = (room: Room) => room.w * room.d;
+const area = (room: Room) => roomArea(room);
 
 function itemBox(kind: FurnitureKind, x: number, y: number, rotation: number): Rect {
   const spec = FURNITURE[kind];
@@ -158,7 +159,8 @@ export function nameAndFurnish(entities: Entity[], W: number, D: number, brief: 
 
   const tryPlace = (kind: FurnitureKind, x: number, y: number, rotation: number, room: Room) => {
     const box = itemBox(kind, x, y, rotation);
-    if (!inside(box, padded(rect(room), circ("imported_room_offset")), 0.02)) return false;
+    if (!roomContainsBox(room, box, circ("imported_room_offset"))) return false;
+    if (!room.poly && !inside(box, padded(rect(room), circ("imported_room_offset")), 0.02)) return false;
     if (!enclosed.some((item) => inside(box, rect(item), 0.05)) && (box.x < facade || box.y < facade || box.x + box.w > W - facade || box.y + box.d > D - facade)) return false;
     if (occupied.some((other) => hit(box, other, 0.08))) return false;
     if (room.wall !== "open") {

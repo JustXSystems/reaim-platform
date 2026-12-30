@@ -1,5 +1,6 @@
 import { readDwg } from "./importDwg";
 import { readDxf } from "./importDxf";
+import { rotateCadModel, type CadModel } from "./cadModel";
 import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
 
@@ -49,6 +50,7 @@ export type ImportedPlan = {
   labels?: PlanLabel[];
   cropLocked?: boolean;
   unread?: boolean;
+  cad?: CadModel;
 };
 
 async function withCrop(plan: Omit<ImportedPlan, "crop"> & { crop?: CropBox }, reading?: HTMLCanvasElement | string): Promise<ImportedPlan> {
@@ -120,6 +122,7 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
     labels: plan.labels?.map((label) => ({ ...label, x: plan.height - label.y, y: label.x })),
     cropLocked: plan.cropLocked,
     unread: plan.unread,
+    cad: plan.cad ? rotateCadModel(plan.cad) : undefined,
   };
 }
 
@@ -142,6 +145,7 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
         labels: cadLabels(drawing.labels),
         crop: [0, 0, raster.width, raster.height],
         cropLocked: true,
+        cad: drawing.cad,
       },
       raster.canvas,
     );
@@ -161,6 +165,7 @@ export async function readFloorPlan(file: File): Promise<ImportedPlan> {
         labels: cadLabels(drawing.labels),
         crop: [0, 0, raster.width, raster.height],
         cropLocked: true,
+        cad: drawing.cad,
       },
       raster.canvas,
     );

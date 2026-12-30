@@ -857,6 +857,11 @@ export async function floorPicture(underlay: Underlay) {
 }
 
 export async function convertUnderlay(underlay: Underlay) {
+  if (underlay.cad?.paths.length) {
+    const { roomsFromCad } = await import("./cadRooms");
+    const vector = roomsFromCad(underlay.cad, underlay.W, underlay.D);
+    if (vector.rooms >= 2) return vector;
+  }
   const picture = await floorPicture(underlay);
   const traced = tracePlan(picture, underlay.W, underlay.D);
   const labels = underlay.labels?.length ? underlay.labels : await readImageLabels(underlay.src).catch(() => []);

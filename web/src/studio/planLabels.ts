@@ -1,5 +1,6 @@
 import { isRoom } from "./catalog";
 import { countFixtures, FIXTURE_KINDS, fixtureName, hasFixtures, totalFixtures, type FixtureCounts } from "./fixtures";
+import { pointInPolygon } from "./roomShape";
 import type { Entity, RoomKind, Underlay } from "./types";
 
 export type PlanLabel = {
@@ -28,7 +29,7 @@ function cleanText(text: string) {
 export function classifyLabel(text: string): { kind: RoomKind; name: string; wall?: "glass" | "solid" | "open" } | null {
   const raw = cleanText(text);
   if (!raw || SKIP.test(raw) || TITLE.test(raw) || /^\d+([.,]\d+)?\s*m$/i.test(raw)) return null;
-  if (/\bSLAB\b|\bLVL\b|\bLEVEL\b/.test(raw.toUpperCase())) return null;
+  if (/\bSLAB\b|\bLVL\b|\bLEVEL\b|\bPARAPET\b/.test(raw.toUpperCase())) return null;
   const key = raw.toUpperCase();
   if (/RECEPTION|WAITING|LOBBY|ARRIVAL/.test(key)) return { kind: "reception", name: title(raw), wall: "open" };
   if (/BOARD/.test(key) && !/SWITCH|SKIRTING|DADO|DASH/.test(key)) return { kind: "board", name: title(raw), wall: "glass" };
@@ -53,6 +54,7 @@ export function classifyLabel(text: string): { kind: RoomKind; name: string; wal
     if (/FOCUS/.test(key)) return { kind: "focus", name: title(raw), wall: "glass" };
     return { kind: "other", name: title(raw), wall: "solid" };
   }
+  if (/CHANGE|WELLNESS|FACULTY|\bBMS\b|TRANSPORT|SHOWER/.test(key)) return { kind: "other", name: title(raw), wall: "solid" };
   if (/^[A-Z0-9][A-Z0-9 .'-]{1,24}$/.test(key) && /[A-Z]{3,}/.test(key)) return { kind: "other", name: title(raw) };
   return null;
 }
@@ -75,7 +77,7 @@ export function applyPlanLabels(entities: Entity[], labels: PlanLabel[], underla
         const y = (label.y / Math.max(imageHeight, 1)) * underlay.h + underlay.y;
         return { label, x, y, classified: classifyLabel(label.text) };
       })
-      .filter((item) => item.classified && Math.abs(item.x - room.x) <= room.w / 2 + 0.2 && Math.abs(item.y - room.y) <= room.d / 2 + 0.2)
+      .filter((item) => item.classified && (room.poly && room.poly.length >= 3 ? pointInPolygon([item.x, item.y], room.poly, 0.25) : Math.abs(item.x - room.x) <= room.w / 2 + 0.2 && Math.abs(item.y - room.y) <= room.d / 2 + 0.2))
       .sort((left, right) => Math.hypot(left.x - room.x, left.y - room.y) - Math.hypot(right.x - room.x, right.y - room.y));
     const openName = (text: string) => /cafe|cafeteria|lobby|reception|training|recreation|atrium/i.test(text);
     const ranked = room.w * room.d >= 80 && hits.some((item) => openName(item.label.text)) ? hits.filter((item) => openName(item.label.text) || item.classified?.kind === "reception" || item.classified?.kind === "training" || item.classified?.kind === "lounge") : hits;

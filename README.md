@@ -41,7 +41,7 @@ npm run dev --prefix web -- --port 3005
 - Knowledge base: http://localhost:3005/knowledge
 - API health: http://127.0.0.1:8000/health
 
-Commercial floor-plan samples for upload testing live in [`web/public/samples`](web/public/samples). The pack includes architect scans, CAD images, PDF sheets, DXF drawings, and a DWG sample, with suggested sizes in `catalog.json`. Layout Studio reads DWG in the browser with LibreDWG, explodes model-space blocks, and draws the full floor plate with walls, partitions, openings, and room names before the same 2D/3D layout flow used for DXF.
+Commercial floor-plan samples for upload testing live in [`web/public/samples`](web/public/samples). The pack includes architect scans, CAD images, PDF sheets, DXF drawings, and a DWG sample, with suggested sizes in `catalog.json`. Layout Studio reads DWG in the browser with LibreDWG, explodes model-space blocks, and keeps the CAD vectors, including wall hatch boundaries. Conversion rebuilds rooms from those hatch solids, partition loops, and closed door openings, so large commercial fit-outs keep the drawn outlines, labels, and areas. PDF and image plans still use raster tracing.
 
 GitHub Actions runs API tests, web lint, TypeScript checks, and the Next.js build on pull requests and `main`.
 

@@ -2,7 +2,7 @@
 
 Included now as the working prototype:
 
-- Floor plan upload as DWG, DXF, PDF, or image, including the bundled commercial sample pack. DWG files are read from the CAD database, with the whole floor plate kept for conversion.
+- Floor plan upload as DWG, DXF, PDF, or image, including the bundled commercial sample pack. DWG and DXF files keep CAD vectors. Large fit-outs rebuild rooms from wall hatch solids, partition loops, and closed door openings, then store those polygons. PDF and image plans still trace from the raster.
 - Three layout options from a brief
 - 2D editing with a furniture library
 - Live 3D view
