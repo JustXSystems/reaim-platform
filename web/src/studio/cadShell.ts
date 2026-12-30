@@ -28,7 +28,7 @@ import {
   type Shape,
 } from "./planGeometry";
 import { polygonArea, polygonBox, polygonCentroid, polygonPerimeter, type Ring } from "./roomShape";
-import { moveShell, type Shell, type ShellDoor, type ShellFixture, type ShellRoom, type ShellSpaceKind, type ShellStair } from "./shell";
+import { mapShell, type Shell, type ShellDoor, type ShellFixture, type ShellRoom, type ShellSpaceKind, type ShellStair } from "./shell";
 
 type Pt = [number, number];
 type Seg = { a: Pt; b: Pt; len: number; ux: number; uy: number; layer: string; group?: number };
@@ -253,6 +253,41 @@ function pairLeaves(leaves: Leaf[]): ShellDoor[] {
       width: dist(leaf.hinge, end),
       angle: axis(leaf.hinge, end),
     });
+  }
+  return doors;
+}
+
+/** Sliding doors are drawn as thin panels that run end to end on neighbouring tracks. */
+function slidingDoors(cad: CadModel): ShellDoor[] {
+  const panels = cad.paths.flatMap((path) => {
+    if (path.arc || path.points.length < 4 || path.points.length > 5 || !(isWallLayer(path.layer) || isOpenLayer(path.layer))) return [];
+    const box = orientedBox(convexHull(path.points));
+    return box.short > 0.02 && box.short < 0.09 && box.long > 0.6 && box.long < 2.5 ? [box] : [];
+  });
+  const used = new Set<(typeof panels)[number]>();
+  const doors: ShellDoor[] = [];
+  for (const first of panels) {
+    if (used.has(first)) continue;
+    const [ux, uy] = [Math.cos(first.angle), Math.sin(first.angle)];
+    const along = (box: typeof first) => (box.x - first.x) * ux + (box.y - first.y) * uy;
+    const across = (box: typeof first) => (box.y - first.y) * ux - (box.x - first.x) * uy;
+    const set = [first];
+    used.add(first);
+    for (let index = 0; index < set.length; index += 1) {
+      for (const other of panels) {
+        if (used.has(other) || Math.abs(Math.sin(other.angle - first.angle)) > 0.05 || Math.abs(across(other)) > 0.25) continue;
+        const gap = Math.abs(along(other) - along(set[index])) - (other.long + set[index].long) / 2;
+        if (gap > 0.08 || gap < -0.3) continue;
+        used.add(other);
+        set.push(other);
+      }
+    }
+    const tracks = set.map(across);
+    if (set.length < 2 || Math.max(...tracks) - Math.min(...tracks) < 0.02) continue;
+    const from = Math.min(...set.map((box) => along(box) - box.long / 2));
+    const to = Math.max(...set.map((box) => along(box) + box.long / 2));
+    const [middle, track] = [(from + to) / 2, (Math.min(...tracks) + Math.max(...tracks)) / 2];
+    doors.push({ kind: "glass", leaves: [], at: [first.x + ux * middle - uy * track, first.y + uy * middle + ux * track], width: to - from, angle: first.angle });
   }
   return doors;
 }
@@ -689,11 +724,26 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
   const site = grow(fromRings(outline), 0.02);
   const indoors = (point: Pt) => outline.some((ring) => contains({ ring, holes: [] }, point));
 
+  const facing = (door: ShellDoor) => {
+    const [nx, ny] = [-Math.sin(door.angle), Math.cos(door.angle)];
+    const probe = (side: number, reach: number): Pt => [door.at[0] + nx * reach * side, door.at[1] + ny * reach * side];
+    return {
+      outside: [1, -1].filter((side) => !indoors(probe(side, 0.6))).length,
+      beside: [1, -1].flatMap((side) => {
+        const room = [0.2, 0.35, 0.5].map((reach) => named.find((item) => contains({ ring: item.ring, holes: item.holes }, probe(side, reach)))).find(Boolean);
+        return room ? [room.kind] : [];
+      }),
+    };
+  };
+  const welcomes = (kinds: ShellSpaceKind[]) => kinds.some((kind) => kind === "reception" || kind === "lobby");
+  // Sliding windows are drawn like sliding doors, so only a set opening into a lobby or reception is an entrance.
+  for (const door of slidingDoors(cad)) {
+    const { outside, beside } = facing(door);
+    if (outside === 1 && welcomes(beside) && !doors.some((other) => dist(other.at, door.at) < (other.width + door.width) / 2)) doors.push(door);
+  }
   for (const door of doors) {
-    const [nx, ny] = [-Math.sin(door.angle) * 0.6, Math.cos(door.angle) * 0.6];
-    const outside = [1, -1].filter((side) => !indoors([door.at[0] + nx * side, door.at[1] + ny * side])).length;
-    const beside = sides(door).filter(Boolean).map((space) => space!.tags.map((tag) => spaceKind(tag.name))).flat();
-    if (outside === 1) door.kind = door.kind === "glass" || beside.some((kind) => kind === "reception" || kind === "lobby") ? "entry" : "exit";
+    const { outside, beside } = facing(door);
+    if (outside === 1) door.kind = door.kind === "glass" || welcomes(beside) ? "entry" : "exit";
     else if (beside.includes("shaft") && door.width < 0.95) door.kind = "shaft";
   }
 
@@ -721,7 +771,9 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
     net: named.reduce((sum, room) => sum + room.area, 0),
     issues: [...new Set(issues)],
   };
-  return { shell: moveShell(shell, -box.x, -box.y), x: box.x, y: box.y };
+  // A millimetre is finer than any drawing is built to, and keeps saved projects small.
+  const snap = (value: number) => Math.round(value * 1000) / 1000;
+  return { shell: mapShell(shell, ([x, y]) => [snap(x - box.x), snap(y - box.y)], { W: snap(box.w), D: snap(box.d), area: 1, length: 1, turn: 0 }), x: box.x, y: box.y };
 }
 
 /** How much of a space's edge is real base-building wall, from 0 to 1. */

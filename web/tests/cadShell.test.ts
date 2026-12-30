@@ -164,6 +164,40 @@ describe("structure from CAD vectors", () => {
     assert.ok(shell.issues.some((issue) => /share an open space/.test(issue)), shell.issues.join(" | "));
   });
 
+  /** Two overlapping panels on neighbouring tracks, standing in a gap of the top wall. */
+  const sliding = [line("N-EXISTING", [3, 0.12], [3, 0.07], [4.55, 0.07], [4.55, 0.12]), line("N-EXISTING", [4.5, 0.17], [4.5, 0.12], [6, 0.12], [6, 0.17])];
+  const front = [box(0, 0, 3, 0.2), box(6, 0, 12, 0.2), ...shellWalls.slice(1).map((item) => item.ring)].map(base);
+
+  test("sliding panels between the street and a lobby are the entrance", () => {
+    const shell = read({ hatches: front, paths: [...sliding, line("N-EXISTING", [3, 0.02], [6, 0.02])], labels: [{ text: "ENTRANCE LOBBY", x: 6, y: 4 }] });
+    const entries = shell.doors.filter((item) => item.kind === "entry");
+    assert.equal(entries.length, 1, JSON.stringify(shell.doors));
+    close(entries[0].width, 3, 0.05, "entrance width");
+    close(entries[0].at[0], 4.5, 0.05, "entrance position");
+  });
+
+  test("the same panels in an office wall are a window, not a door", () => {
+    const shell = read({ hatches: front, paths: [...sliding, line("N-EXISTING", [3, 0.02], [6, 0.02])], labels: [{ text: "OPEN OFFICE", x: 6, y: 4 }] });
+    assert.deepEqual(shell.doors, []);
+  });
+
+  test("a swing door through the outer wall is an exit", () => {
+    const shell = read({
+      hatches: [box(0, 0, 4, 0.2), box(5, 0, 12, 0.2), ...shellWalls.slice(1).map((item) => item.ring)].map(base),
+      paths: door([4, 0.1], 1, Math.PI / 2, 0, 1),
+      labels: [{ text: "OPEN OFFICE", x: 6, y: 4 }],
+    });
+    assert.deepEqual(shell.doors.map((item) => item.kind), ["exit"]);
+  });
+
+  test("a service name printed inside a room never turns its door into a shaft door", () => {
+    const shell = read({
+      paths: [...faces(5.95, 0.2, 6.05, 3), ...faces(5.95, 3.9, 6.05, 7.8), ...door([6, 3], 0.9, Math.PI / 2, 0, 1)],
+      labels: [{ text: "GENTS TOILET", x: 3, y: 4 }, { text: "COM", x: 2, y: 6 }, { text: "CAFETERIA", x: 9, y: 4 }],
+    });
+    assert.deepEqual(shell.doors.map((item) => item.kind), ["door"]);
+  });
+
   test("names on the drawing map to the right kind of space", () => {
     assert.equal(spaceKind("P. Lift"), "lift");
     assert.equal(spaceKind("Ser.lift Lobby"), "lobby");
