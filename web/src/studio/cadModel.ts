@@ -1,20 +1,30 @@
-import { isDoorLayer, isWallHatchLayer, type Point } from "./cadDraw";
+import type { CadArc, CadFitting, Point } from "./cadDraw";
+import { scaleShell, turnShell, type Shell } from "./shell";
 
 export type CadPathModel = {
   kind: "wall" | "open" | "fine";
   layer: string;
   points: Point[];
+  /** Centre and radius when the CAD entity is a true arc, such as a door swing. */
+  arc?: CadArc;
+  /** Paths drawn by the same block share a group. */
+  group?: number;
 };
 
 export type CadLabelModel = {
   text: string;
   x: number;
   y: number;
+  /** Printed text height in metres. */
+  size?: number;
+  layer?: string;
 };
 
 export type CadHatchModel = {
   layer: string;
   ring: Point[];
+  holes?: Point[][];
+  solid?: boolean;
 };
 
 export type CadModel = {
@@ -23,6 +33,9 @@ export type CadModel = {
   paths: CadPathModel[];
   labels: CadLabelModel[];
   hatches?: CadHatchModel[];
+  fittings?: CadFitting[];
+  /** The structure read from the drawing. Everything shown to the user comes from this. */
+  shell?: Shell;
 };
 
 export function scaleCadModel(cad: CadModel, W: number, D: number): CadModel {
@@ -31,52 +44,33 @@ export function scaleCadModel(cad: CadModel, W: number, D: number): CadModel {
   }
   const sx = W / cad.W;
   const sy = D / cad.D;
-  return {
-    W,
-    D,
-    paths: cad.paths.map((path) => ({
-      ...path,
-      points: path.points.map(([x, y]) => [x * sx, y * sy] as Point),
-    })),
-    labels: cad.labels.map((label) => ({ ...label, x: label.x * sx, y: label.y * sy })),
-    hatches: cad.hatches?.map((hatch) => ({
-      ...hatch,
-      ring: hatch.ring.map(([x, y]) => [x * sx, y * sy] as Point),
-    })),
-  };
+  return { ...mapCad(cad, ([x, y]) => [x * sx, y * sy], (sx + sy) / 2), W, D, shell: cad.shell && scaleShell(cad.shell, sx, sy) };
 }
 
 export function rotateCadModel(cad: CadModel): CadModel {
+  return { ...mapCad(cad, ([x, y]) => [cad.D - y, x], 1), W: cad.D, D: cad.W, shell: cad.shell && turnShell(cad.shell) };
+}
+
+export function moveCadModel(cad: CadModel, dx: number, dy: number): CadModel {
+  return mapCad(cad, ([x, y]) => [x + dx, y + dy], 1);
+}
+
+function mapCad(cad: CadModel, move: (point: Point) => Point, scale: number): CadModel {
   return {
-    W: cad.D,
-    D: cad.W,
-    paths: cad.paths.map((path) => ({
-      ...path,
-      points: path.points.map(([x, y]) => [cad.D - y, x] as Point),
-    })),
-    labels: cad.labels.map((label) => ({ ...label, x: cad.D - label.y, y: label.x })),
-    hatches: cad.hatches?.map((hatch) => ({
-      ...hatch,
-      ring: hatch.ring.map(([x, y]) => [cad.D - y, x] as Point),
-    })),
+    ...cad,
+    paths: cad.paths.map((path) => {
+      const next = { ...path, points: path.points.map(move) };
+      if (path.arc) {
+        const [x, y] = move([path.arc.x, path.arc.y]);
+        next.arc = { x, y, r: path.arc.r * scale };
+      }
+      return next;
+    }),
+    labels: cad.labels.map((label) => {
+      const [x, y] = move([label.x, label.y]);
+      return { ...label, x, y, ...(label.size ? { size: label.size * scale } : {}) };
+    }),
+    hatches: cad.hatches?.map((hatch) => ({ ...hatch, ring: hatch.ring.map(move), ...(hatch.holes ? { holes: hatch.holes.map((hole) => hole.map(move)) } : {}) })),
+    fittings: cad.fittings?.map((fitting) => ({ ...fitting, points: fitting.points.map(move) })),
   };
-}
-
-export function structuralCadPaths(cad: CadModel) {
-  return cad.paths.filter((path) => {
-    if (path.points.length < 2) return false;
-    if (path.kind === "wall") return true;
-    if (/glaz|glass/i.test(path.layer) && !isDoorLayer(path.layer)) return true;
-    return isDoorLayer(path.layer) && path.points.length <= 3;
-  });
-}
-
-export function hatchEdgePaths(cad: CadModel) {
-  return (cad.hatches ?? [])
-    .filter((hatch) => hatch.ring.length >= 3 && isWallHatchLayer(hatch.layer))
-    .map((hatch) => ({
-      kind: "wall" as const,
-      layer: hatch.layer,
-      points: hatch.ring,
-    }));
 }

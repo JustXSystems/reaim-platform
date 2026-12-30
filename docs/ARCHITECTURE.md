@@ -21,7 +21,7 @@ Browser  →  Next.js web (:3005)
 | API | FastAPI, Pydantic | Projects, health, studio documents |
 | Data | PostgreSQL | Project record, studio revisions, and the architectural knowledge base |
 | Knowledge | `web/src/knowledge`, `api/app/knowledge.py` | Planning parameters that drive layout generation |
-| CAD ingest | LibreDWG, DXF reader, JSTS | DWG/DXF vectors stay in drawing millimetres. Wall hatches, partitions, and door openings rebuild room polygons. PDF and images still trace from the raster. |
+| CAD ingest | LibreDWG, DXF reader, Clipper2 | Both formats feed one structural engine (`cadDatabase.ts`, `cadShell.ts`). Overlays run on a whole-number 0.1 mm grid. The result is a `Shell`: outline, walls, glazing, columns, doors, stairs, shafts, fixtures, and room polygons with clear areas. PDF and images still trace from the raster. |
 
 One project record is the source of truth. Drawing geometry is confirmed before generation. Layouts, 2D edits, and 3D views all read from that model. Later BOQ and vendor modules inherit the approved revision id.
 

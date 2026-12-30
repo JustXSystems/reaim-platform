@@ -126,50 +126,35 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
   };
 }
 
+function fromCad(name: string, drawing: Awaited<ReturnType<typeof readDwg>>) {
+  const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
+  const scale = raster.width / drawing.canvas.width;
+  return withCrop(
+    {
+      name,
+      src: raster.src,
+      width: raster.width,
+      height: raster.height,
+      suggestedWidth: drawing.widthMetres,
+      suggestedDepth: drawing.cad.D,
+      page: 1,
+      pages: 1,
+      labels: cadLabels(drawing.labels),
+      // The floor itself, without the blank margin around it, so one drawn metre stays one metre.
+      crop: drawing.plate.map((value) => value * scale) as CropBox,
+      cropLocked: true,
+      cad: drawing.cad,
+    },
+    raster.canvas,
+  );
+}
+
 export async function readFloorPlan(file: File): Promise<ImportedPlan> {
   const name = file.name.toLowerCase();
   if (file.size > 40_000_000) throw new Error("This file is over 40 MB. Export a smaller PDF, DWG, DXF, or image.");
   if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
-  if (/\.dwg$/.test(name) || file.type === "image/vnd.dwg" || file.type === "application/acad") {
-    const drawing = await readDwg(await file.arrayBuffer());
-    const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
-    return withCrop(
-      {
-        name: file.name,
-        src: raster.src,
-        width: raster.width,
-        height: raster.height,
-        suggestedWidth: drawing.widthMetres,
-        page: 1,
-        pages: 1,
-        labels: cadLabels(drawing.labels),
-        crop: [0, 0, raster.width, raster.height],
-        cropLocked: true,
-        cad: drawing.cad,
-      },
-      raster.canvas,
-    );
-  }
-  if (/\.dxf$/.test(name)) {
-    const drawing = readDxf(await file.text());
-    const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
-    return withCrop(
-      {
-        name: file.name,
-        src: raster.src,
-        width: raster.width,
-        height: raster.height,
-        suggestedWidth: drawing.widthMetres,
-        page: 1,
-        pages: 1,
-        labels: cadLabels(drawing.labels),
-        crop: [0, 0, raster.width, raster.height],
-        cropLocked: true,
-        cad: drawing.cad,
-      },
-      raster.canvas,
-    );
-  }
+  if (/\.dwg$/.test(name) || file.type === "image/vnd.dwg" || file.type === "application/acad") return fromCad(file.name, await readDwg(await file.arrayBuffer()));
+  if (/\.dxf$/.test(name)) return fromCad(file.name, readDxf(await file.text()));
   if (/\.pdf$/.test(name) || file.type === "application/pdf") {
     const pdf = await file.arrayBuffer();
     try {

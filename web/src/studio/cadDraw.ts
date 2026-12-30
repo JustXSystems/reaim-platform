@@ -1,11 +1,17 @@
 import { countFixtures, FIXTURE_KINDS, fixtureForBlock } from "./fixtures";
 import { classifyLabel } from "./planLabels";
-import type { CadModel } from "./cadModel";
+import { buildShell } from "./cadShell";
+import { moveCadModel, type CadModel } from "./cadModel";
+import { pointInPolygon, polygonArea, polygonPerimeter } from "./roomShape";
+import { paintShell } from "./shellDraw";
 
 export type Point = [number, number];
-export type CadPath = Point[] & { wl?: boolean; layer?: string; kind?: "wall" | "open" | "fine" };
-export type CadLabel = [Point, number, string, string] & { rotation?: number; width?: number; attachment?: number };
+export type CadArc = { x: number; y: number; r: number };
+export type CadPath = Point[] & { wl?: boolean; layer?: string; kind?: "wall" | "open" | "fine"; arc?: CadArc; group?: number };
+export type CadLabel = [Point, number, string, string] & { rotation?: number; width?: number; attachment?: number; layer?: string };
 export type CadSymbol = [Point, string];
+/** Outline of one block that matters to the building: a sanitary fixture or a glass door set. */
+export type CadFitting = { kind: "fixture" | "glassdoor"; name: string | null; points: Point[] };
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type Vertex = [number, number, number];
 
@@ -29,7 +35,7 @@ export function isWallLayer(name: string) {
 }
 
 export function isWallHatchLayer(name: string) {
-  return /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing|glaz|glass|hatch/i.test(name) && !/furn|plnt|equip|title|text/i.test(name) && !isClutterLayer(name);
+  return /wall|partition|partn|prtn|part[-_ ]?gyp|shell|brick|masonry|col(?:umn)?|existing|glaz|glass|hatch|struct|rcc|concrete/i.test(name) && !/furn|plnt|equip|title|text/i.test(name) && !isClutterLayer(name);
 }
 
 export function isOccupyLayer(name: string) {
@@ -42,6 +48,22 @@ export function isOpenLayer(name: string) {
 
 export function isDoorLayer(name: string) {
   return /door/i.test(name) && !isClutterLayer(name);
+}
+
+export function isSanitaryLayer(name: string) {
+  return /sanit|plumb|toilet|urinal|basin|(?:^|[-_ ])wc(?:$|[-_ ])/i.test(name) && !/text|dim|anno/i.test(name);
+}
+
+/** Pairs each hatch boundary with the islands cut out of it. */
+export function nestRings(rings: Point[][]) {
+  const sorted = rings.map((ring) => ({ ring, area: polygonArea(ring), holes: [] as Point[][] })).filter((item) => item.area > 0).sort((left, right) => right.area - left.area);
+  const outer: typeof sorted = [];
+  for (const item of sorted) {
+    const host = outer.find((other) => item.ring.every((point) => pointInPolygon(point, other.ring, Math.sqrt(other.area) * 1e-3)));
+    if (!host) outer.push(item);
+    else if (item.area < host.area * 0.98) host.holes.push(item.ring);
+  }
+  return outer.map(({ ring, holes }) => ({ ring, holes }));
 }
 
 export function cadLabelCenter(label: CadLabel): Point {
@@ -72,7 +94,7 @@ export function cleanCadText(text: string) {
     .slice(0, 60);
 }
 
-export type CadHatchRing = { layer: string; ring: Point[] };
+export type CadHatchRing = { layer: string; ring: Point[]; holes?: Point[][]; solid?: boolean };
 
 type HatchEdge = {
   type?: number;
@@ -83,6 +105,9 @@ type HatchEdge = {
   startAngle?: number;
   endAngle?: number;
   isCCW?: number | boolean;
+  lengthOfMinorAxis?: number;
+  controlPoints?: Array<{ x: number; y: number }>;
+  fitDatum?: Array<{ x: number; y: number }>;
 };
 
 type HatchPath = {
@@ -99,16 +124,17 @@ export function hatchRings(boundaryPaths: HatchPath[] | undefined): Point[][] {
       const vertices: Vertex[] = path.vertices.map((vertex) => [vertex.x, vertex.y, vertex.bulge ?? 0]);
       ring.push(...pathFrom(vertices, path.isClosed !== 0 && path.isClosed !== false));
     } else {
-      for (const edge of path.edges ?? []) {
-        if (edge.type === 2 && edge.center && edge.radius != null && edge.startAngle != null && edge.endAngle != null) {
-          const arc = hatchArc(edge.center.x, edge.center.y, edge.radius, edge.startAngle, edge.endAngle, edge.isCCW !== 0 && edge.isCCW !== false);
-          if (ring.length && arc.length) arc.shift();
-          ring.push(...arc);
-          continue;
-        }
-        if (edge.start) ring.push([edge.start.x, edge.start.y]);
-        if (edge.end) ring.push([edge.end.x, edge.end.y]);
-      }
+      const runs = (path.edges ?? []).map(hatchEdge).filter((run) => run.length > 1);
+      runs.forEach((run, index) => {
+        // Edges may be stored back to front, so follow whichever end continues the loop.
+        const gap = (point: Point, other: Point) => Math.hypot(point[0] - other[0], point[1] - other[1]);
+        const [first, last] = [run[0], run[run.length - 1]];
+        const at = ring[ring.length - 1];
+        const next = runs[index + 1];
+        const flip = at ? gap(at, last) < gap(at, first) : next ? Math.min(gap(first, next[0]), gap(first, next[next.length - 1])) < Math.min(gap(last, next[0]), gap(last, next[next.length - 1])) : false;
+        const points = flip ? [...run].reverse() : run;
+        ring.push(...(at && gap(at, points[0]) < 1e-6 ? points.slice(1) : points));
+      });
     }
     if (ring.length >= 3) {
       const first = ring[0];
@@ -120,19 +146,31 @@ export function hatchRings(boundaryPaths: HatchPath[] | undefined): Point[][] {
   return rings;
 }
 
-function hatchArc(cx: number, cy: number, radius: number, start: number, end: number, ccw: boolean): Point[] {
-  let sweep = end - start;
-  if (ccw) {
-    while (sweep <= 0) sweep += Math.PI * 2;
-    if (sweep > Math.PI) sweep -= Math.PI * 2;
-  } else {
-    while (sweep >= 0) sweep -= Math.PI * 2;
-    if (sweep < -Math.PI) sweep += Math.PI * 2;
+function hatchEdge(edge: HatchEdge): Point[] {
+  const angles = edge.startAngle != null && edge.endAngle != null;
+  if ((edge.type === 2 || edge.type === 3) && edge.center && angles) {
+    // CAD stores clockwise boundary arcs with mirrored angles.
+    const turn = edge.isCCW === 0 || edge.isCCW === false ? -1 : 1;
+    let sweep = edge.endAngle! - edge.startAngle!;
+    while (sweep <= 1e-9) sweep += Math.PI * 2;
+    while (sweep > Math.PI * 2 + 1e-9) sweep -= Math.PI * 2;
+    const steps = Math.max(8, Math.ceil(sweep / 0.16));
+    const at = (step: number) => turn * (edge.startAngle! + (sweep * step) / steps);
+    const { x, y } = edge.center;
+    if (edge.type === 2) {
+      const radius = edge.radius ?? 0;
+      return Array.from({ length: steps + 1 }, (_, step) => [x + radius * Math.cos(at(step)), y + radius * Math.sin(at(step))] as Point);
+    }
+    const [mx, my] = [edge.end?.x ?? 0, edge.end?.y ?? 0];
+    const major = Math.hypot(mx, my);
+    const ratio = (edge.lengthOfMinorAxis ?? 1) > 1 ? edge.lengthOfMinorAxis! / (major || 1) : (edge.lengthOfMinorAxis ?? 1);
+    return Array.from({ length: steps + 1 }, (_, step) => {
+      const [c, s] = [Math.cos(at(step)), Math.sin(at(step)) * ratio];
+      return [x + mx * c - my * s, y + my * c + mx * s] as Point;
+    });
   }
-  return Array.from({ length: 17 }, (_, step) => {
-    const angle = start + (sweep * step) / 16;
-    return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)] as Point;
-  });
+  if (edge.type === 4) return ((edge.fitDatum?.length ? edge.fitDatum : edge.controlPoints) ?? []).map((point) => [point.x, point.y] as Point);
+  return edge.start && edge.end ? [[edge.start.x, edge.start.y], [edge.end.x, edge.end.y]] : [];
 }
 
 export function pathFrom(vertices: Vertex[], closed: boolean): Point[] {
@@ -373,7 +411,7 @@ function strokeKind(path: CadPath): "wall" | "open" | "fine" {
   return "fine";
 }
 
-export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = []) {
+export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = [], fittings: CadFitting[] = []) {
   if (!paths.length) {
     throw new Error("No lines were found in this drawing. Export the plan view from model space and import it again.");
   }
@@ -413,19 +451,26 @@ export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols
   context.lineCap = "square";
   context.lineJoin = "miter";
   context.fillStyle = "#101722";
-  for (const hatch of hatches) {
-    if (!isWallHatchLayer(hatch.layer) || hatch.ring.length < 3) continue;
-    const box = spanOf(hatch.ring);
-    if (!box || box.x1 - box.x0 > width * 0.45 || box.y1 - box.y0 > height * 0.45) continue;
-    if (!overlaps(hatch.ring as CadPath, plate, pad)) continue;
+  // Walls can run the whole length of a building, so a floor finish is told apart by its thickness and not its reach.
+  const solids = hatches.filter((hatch) => {
+    if (!isWallHatchLayer(hatch.layer) || hatch.ring.length < 3 || !overlaps(hatch.ring as CadPath, plate, pad)) return false;
+    const box = spanOf(hatch.ring)!;
+    if (box.x1 - box.x0 <= width * 0.45 && box.y1 - box.y0 <= height * 0.45) return true;
+    const rings = [hatch.ring, ...(hatch.holes ?? [])];
+    const area = polygonArea(hatch.ring) - rings.slice(1).reduce((sum, hole) => sum + polygonArea(hole), 0);
+    return (2 * area) / Math.max(rings.reduce((sum, ring) => sum + polygonPerimeter(ring), 0), 1e-9) < 0.8 * metre;
+  });
+  for (const hatch of solids) {
     context.beginPath();
-    hatch.ring.forEach((point, index) => {
-      const [px, py] = project(point);
-      if (index) context.lineTo(px, py);
-      else context.moveTo(px, py);
-    });
-    context.closePath();
-    context.fill();
+    for (const ring of [hatch.ring, ...(hatch.holes ?? [])]) {
+      ring.forEach((point, index) => {
+        const [px, py] = project(point);
+        if (index) context.lineTo(px, py);
+        else context.moveTo(px, py);
+      });
+      context.closePath();
+    }
+    context.fill("evenodd");
   }
   for (const kind of ["fine", "open", "wall"] as const) {
     context.strokeStyle = kind === "fine" ? "#5b6570" : "#101722";
@@ -485,24 +530,41 @@ export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols
       kind: strokeKind(path),
       layer: path.layer || "0",
       points: path.map(toStudio),
+      ...(path.arc ? { arc: { x: toStudio([path.arc.x, path.arc.y])[0], y: toStudio([path.arc.x, path.arc.y])[1], r: path.arc.r * unitScale } } : {}),
+      ...(path.group ? { group: path.group } : {}),
     })),
     labels: plateLabels
       .filter(([, , label]) => label.trim())
       .map((entry) => {
         const [x, y] = toStudio(cadLabelCenter(entry));
-        return { text: entry[2].trim(), x, y };
+        return { text: entry[2].trim(), x, y, size: entry[1] * unitScale, ...(entry.layer ? { layer: entry.layer } : {}) };
       }),
-    hatches: hatches
-      .filter((hatch) => isWallHatchLayer(hatch.layer) && hatch.ring.length >= 3)
-      .filter((hatch) => {
-        const box = spanOf(hatch.ring);
-        return Boolean(box && box.x1 - box.x0 <= width * 0.45 && box.y1 - box.y0 <= height * 0.45 && overlaps(hatch.ring as CadPath, plate, pad));
-      })
-      .map((hatch) => ({ layer: hatch.layer, ring: hatch.ring.map(toStudio) })),
+    hatches: solids.map((hatch) => ({ layer: hatch.layer, ring: hatch.ring.map(toStudio), holes: (hatch.holes ?? []).map((hole) => hole.map(toStudio)), solid: hatch.solid })),
+    fittings: fittings.filter((fitting) => fitting.points.some((point) => inside(point, plate, pad))).map((fitting) => ({ ...fitting, points: fitting.points.map(toStudio) })),
   };
 
-  return { canvas, widthMetres: width * unitScale, labels: read, cad };
+  const built = buildShell(cad);
+  if (!built) return { canvas, widthMetres: width * unitScale, labels: read, cad, plate: [36, 36, width * scale, height * scale] as Plate };
+  const moved: CadModel = { ...moveCadModel(cad, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
+  // The import preview shows the structure that will be converted, at the same crop.
+  const size = 3000 / Math.max(moved.W, moved.D);
+  const preview = blank(moved.W * size + 72, moved.D * size + 72);
+  paintShell(preview.getContext("2d")!, built.shell, size, 36, 36);
+  return {
+    canvas: preview,
+    widthMetres: moved.W,
+    labels: read.map((label) => ({
+      ...label,
+      x: Math.round(36 + (((label.x - 36) / scale) * unitScale - built.x) * size),
+      y: Math.round(36 + (((label.y - 36) / scale) * unitScale - built.y) * size),
+    })),
+    cad: moved,
+    plate: [36, 36, moved.W * size, moved.D * size] as Plate,
+  };
 }
+
+/** Where the measured floor sits on the drawn sheet, in pixels. */
+type Plate = [number, number, number, number];
 
 export function markPath(points: Point[], layer: string): CadPath {
   const path = points as CadPath;

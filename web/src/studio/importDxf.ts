@@ -1,17 +1,105 @@
-import { assembleCadDrawing, cleanCadText, fixtureForBlock, isClutterLayer, isDoorLayer, markPath, pathFrom, type CadLabel, type CadPath, type CadSymbol, type Point, type Vertex } from "./cadDraw";
-
+import { drawingFromDatabase, type CadBlock, type CadEntity } from "./cadDatabase";
 
 type Pair = [number, string];
 type Entity = { t: string; g: Pair[] };
-type Block = { b: [number, number]; e: Entity[] };
+type Block = { name: string; b: [number, number]; e: Entity[] };
+type XY = { x: number; y: number };
 
-function numberOf(entity: Entity, code: number, fallback = 0) {
-  const pair = entity.g.find((item) => item[0] === code);
-  return pair ? Number(pair[1]) : fallback;
-}
+const RADIANS = Math.PI / 180;
 
 function textOf(entity: Entity, code: number) {
   return entity.g.find((item) => item[0] === code)?.[1] ?? "";
+}
+
+function numberOf(entity: Entity, code: number, fallback = 0) {
+  const value = Number(textOf(entity, code) || fallback);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+const pointOf = (entity: Entity, code = 10): XY => ({ x: numberOf(entity, code), y: numberOf(entity, code + 10) });
+
+/** Every point stored under one group code, in order. */
+function pointsOf(pairs: Pair[], code: number) {
+  const points: Array<XY & { bulge: number }> = [];
+  for (const [item, value] of pairs) {
+    if (item === code) points.push({ x: Number(value), y: 0, bulge: 0 });
+    else if (points.length && item === code + 10) points[points.length - 1].y = Number(value);
+    else if (points.length && item === 42) points[points.length - 1].bulge = Number(value);
+  }
+  return points;
+}
+
+/** Reads a hatch outline, which is a list of loops made of either corners or separate edges. */
+function boundaryOf(entity: Entity) {
+  const start = entity.g.findIndex(([code]) => code === 91);
+  if (start < 0) return [];
+  const pairs = entity.g;
+  let at = start + 1;
+  const loops: Array<Record<string, unknown>> = [];
+  /** Takes pairs up to the next one that begins another loop, edge, or the pattern settings. */
+  const take = (stops: number[]) => {
+    const from = at;
+    while (at < pairs.length && !stops.includes(pairs[at][0])) at += 1;
+    return pairs.slice(from, at);
+  };
+  for (let loop = 0; loop < Number(pairs[start][1]) && at < pairs.length; loop += 1) {
+    while (at < pairs.length && pairs[at][0] !== 92) at += 1;
+    if (at >= pairs.length) break;
+    const kind = Number(pairs[at][1]);
+    at += 1;
+    if (kind & 2) {
+      const body = take([92, 97, 75]);
+      loops.push({ vertices: pointsOf(body, 10), isClosed: true });
+      continue;
+    }
+    const edges: Array<Record<string, unknown>> = [];
+    take([72, 92, 75]);
+    while (pairs[at]?.[0] === 72) {
+      const type = Number(pairs[at][1]);
+      at += 1;
+      const body: Entity = { t: "EDGE", g: take(type === 4 ? [72, 92, 75] : [72, 92, 97, 75]) };
+      if (type === 1) edges.push({ type, start: pointOf(body), end: pointOf(body, 11) });
+      else if (type === 2) edges.push({ type, center: pointOf(body), radius: numberOf(body, 40), startAngle: numberOf(body, 50) * RADIANS, endAngle: numberOf(body, 51) * RADIANS, isCCW: numberOf(body, 73, 1) });
+      else if (type === 3) edges.push({ type, center: pointOf(body), end: pointOf(body, 11), lengthOfMinorAxis: numberOf(body, 40, 1), startAngle: numberOf(body, 50) * RADIANS, endAngle: numberOf(body, 51) * RADIANS, isCCW: numberOf(body, 73, 1) });
+      else if (type === 4) edges.push({ type, controlPoints: pointsOf(body.g, 10), fitDatum: pointsOf(body.g, 11) });
+    }
+    loops.push({ edges });
+  }
+  return loops;
+}
+
+/** Turns DXF records into the same entities the DWG reader produces, so both formats share one engine. */
+function convert(items: Entity[]): CadEntity[] {
+  const out: CadEntity[] = [];
+  const add = (source: Entity, type: string, rest: Record<string, unknown>) =>
+    out.push({ type, layer: textOf(source, 8), isInPaperSpace: numberOf(source, 67) === 1, isVisible: numberOf(source, 60) !== 1, ...rest } as CadEntity);
+  for (let index = 0; index < items.length; index += 1) {
+    const entity = items[index];
+    if (entity.t === "LINE") add(entity, "LINE", { startPoint: pointOf(entity), endPoint: pointOf(entity, 11) });
+    else if (entity.t === "LWPOLYLINE") add(entity, "LWPOLYLINE", { flag: numberOf(entity, 70), vertices: pointsOf(entity.g, 10) });
+    else if (entity.t === "POLYLINE") {
+      const vertices: Array<XY & { bulge: number }> = [];
+      while (items[index + 1]?.t === "VERTEX") {
+        const vertex = items[(index += 1)];
+        vertices.push({ ...pointOf(vertex), bulge: numberOf(vertex, 42) });
+      }
+      add(entity, "POLYLINE2D", { flag: numberOf(entity, 70), vertices });
+    } else if (entity.t === "CIRCLE") add(entity, "CIRCLE", { center: pointOf(entity), radius: numberOf(entity, 40) });
+    else if (entity.t === "ARC") add(entity, "ARC", { center: pointOf(entity), radius: numberOf(entity, 40), startAngle: numberOf(entity, 50) * RADIANS, endAngle: numberOf(entity, 51) * RADIANS });
+    else if (entity.t === "SPLINE") add(entity, "SPLINE", { controlPoints: pointsOf(entity.g, 10), fitPoints: pointsOf(entity.g, 11) });
+    else if (entity.t === "HATCH") add(entity, "HATCH", { solidFill: numberOf(entity, 70), boundaryPaths: boundaryOf(entity) });
+    else if (entity.t === "TEXT" || entity.t === "ATTRIB") {
+      add(entity, entity.t, { text: textOf(entity, 1), startPoint: pointOf(entity), textHeight: numberOf(entity, 40, 1), rotation: numberOf(entity, 50) * RADIANS, halign: numberOf(entity, 72) });
+    } else if (entity.t === "MTEXT") {
+      // Long notes are stored in 250-character pieces that come before the last one.
+      const text = entity.g.filter(([code]) => code === 3).map(([, value]) => value).join("") + textOf(entity, 1);
+      const [dx, dy] = [numberOf(entity, 11), numberOf(entity, 21)];
+      add(entity, "MTEXT", { text, insertionPoint: pointOf(entity), textHeight: numberOf(entity, 40, 1), rotation: dx || dy ? Math.atan2(dy, dx) : numberOf(entity, 50) * RADIANS, attachmentPoint: numberOf(entity, 71, 1), extentsWidth: numberOf(entity, 42) });
+    } else if (entity.t === "INSERT") {
+      add(entity, "INSERT", { name: textOf(entity, 2), insertionPoint: pointOf(entity), xScale: numberOf(entity, 41, 1), yScale: numberOf(entity, 42, 1), rotation: numberOf(entity, 50) * RADIANS });
+    }
+  }
+  return out;
 }
 
 export function readDxf(text: string) {
@@ -27,7 +115,7 @@ export function readDxf(text: string) {
 
   let unit = 0;
   let section = "";
-  const blocks: Record<string, Block> = {};
+  const blocks: Block[] = [];
   const entities: Entity[] = [];
   let block: Block | null = null;
   let current: Entity | null = null;
@@ -46,7 +134,8 @@ export function readDxf(text: string) {
         continue;
       }
       if (value === "BLOCK") {
-        block = { b: [0, 0], e: [] };
+        block = { name: "", b: [0, 0], e: [] };
+        blocks.push(block);
         current = { t: "BLOCK", g: [] };
         continue;
       }
@@ -61,115 +150,13 @@ export function readDxf(text: string) {
     } else if (current) {
       current.g.push([code, value]);
       if (current.t === "BLOCK" && block) {
-        if (code === 2) blocks[value] = block;
+        if (code === 2) block.name = value;
         if (code === 10) block.b[0] = Number(value);
         if (code === 20) block.b[1] = Number(value);
       }
     }
   }
 
-  const paths: CadPath[] = [];
-  const labels: CadLabel[] = [];
-  const symbols: CadSymbol[] = [];
-  let count = 0;
-  const walk = (items: Entity[], transform: (point: Point) => Point, depth: number, layer = "0", inFixture = false) => {
-    for (let index = 0; index < items.length && count < 180000; index += 1) {
-      const entity = items[index];
-      if (numberOf(entity, 67) === 1) continue;
-      const name = textOf(entity, 8) && textOf(entity, 8) !== "0" ? textOf(entity, 8) : layer;
-      const clutter = isClutterLayer(name);
-      const put = (points: Point[]) => {
-        if (points.length < 2 || clutter) return;
-        paths.push(markPath(points.map(transform), name));
-        count += 1;
-      };
-
-      if (entity.t === "LINE") {
-        put([
-          [numberOf(entity, 10), numberOf(entity, 20)],
-          [numberOf(entity, 11), numberOf(entity, 21)],
-        ]);
-      } else if (entity.t === "LWPOLYLINE") {
-        const vertices: Vertex[] = [];
-        for (const [itemCode, itemValue] of entity.g) {
-          if (itemCode === 10) vertices.push([Number(itemValue), 0, 0]);
-          if (!vertices.length) continue;
-          if (itemCode === 20) vertices[vertices.length - 1][1] = Number(itemValue);
-          if (itemCode === 42) vertices[vertices.length - 1][2] = Number(itemValue);
-        }
-        put(pathFrom(vertices, Boolean(numberOf(entity, 70) & 1)));
-      } else if (entity.t === "POLYLINE") {
-        const vertices: Vertex[] = [];
-        while (items[index + 1]?.t === "VERTEX") {
-          const vertex = items[++index];
-          vertices.push([numberOf(vertex, 10), numberOf(vertex, 20), numberOf(vertex, 42)]);
-        }
-        put(pathFrom(vertices, Boolean(numberOf(entity, 70) & 1)));
-      } else if (entity.t === "CIRCLE" || entity.t === "ARC") {
-        const x = numberOf(entity, 10);
-        const y = numberOf(entity, 20);
-        const radius = numberOf(entity, 40);
-        const start = entity.t === "ARC" ? numberOf(entity, 50) : 0;
-        let end = entity.t === "ARC" ? numberOf(entity, 51) : 360;
-        if (end <= start) end += 360;
-        const arc = Array.from({ length: 33 }, (_, step) => {
-          const angle = ((start + ((end - start) * step) / 32) * Math.PI) / 180;
-          return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)] as Point;
-        });
-        put(arc);
-        if (entity.t === "ARC" && isDoorLayer(name) && arc.length >= 2) put([arc[0], arc[arc.length - 1]]);
-      } else if (entity.t === "TEXT" || entity.t === "MTEXT") {
-        const point: Point = [numberOf(entity, 10), numberOf(entity, 20)];
-        const height = numberOf(entity, 40, 1);
-        const mapped = transform(point);
-        const top = transform([point[0], point[1] + height]);
-        const item: CadLabel = [mapped, Math.hypot(mapped[0] - top[0], mapped[1] - top[1]), cleanCadText(textOf(entity, 1)), entity.t];
-        item.rotation = numberOf(entity, 50);
-        item.attachment = entity.t === "MTEXT" ? numberOf(entity, 71, 1) : numberOf(entity, 72) === 1 || numberOf(entity, 72) === 4 ? 5 : numberOf(entity, 72) === 2 ? 3 : 1;
-        labels.push(item);
-      } else if (entity.t === "INSERT" && depth < 8) {
-        if (clutter && !fixtureForBlock(textOf(entity, 2))) continue;
-        const inserted = blocks[textOf(entity, 2)];
-        if (!inserted) continue;
-        const x = numberOf(entity, 10);
-        const y = numberOf(entity, 20);
-        const sx = numberOf(entity, 41, 1);
-        const sy = numberOf(entity, 42, 1);
-        const rotation = (numberOf(entity, 50) * Math.PI) / 180;
-        const cosine = Math.cos(rotation);
-        const sine = Math.sin(rotation);
-        const fixture = inFixture ? null : fixtureForBlock(textOf(entity, 2));
-        const firstPath = paths.length;
-        const firstLabel = labels.length;
-        walk(
-          inserted.e,
-          ([a, b]) => {
-            const u = (a - inserted.b[0]) * sx;
-            const v = (b - inserted.b[1]) * sy;
-            return transform([x + u * cosine - v * sine, y + u * sine + v * cosine]);
-          },
-          depth + 1,
-          name,
-          inFixture || Boolean(fixture),
-        );
-        if (fixture) {
-          const drawn = paths.slice(firstPath).flat();
-          labels.splice(firstLabel);
-          const middle = (axis: 0 | 1) => {
-            let low = Infinity;
-            let high = -Infinity;
-            for (const point of drawn) {
-              low = Math.min(low, point[axis]);
-              high = Math.max(high, point[axis]);
-            }
-            return (low + high) / 2;
-          };
-          symbols.push([drawn.length ? [middle(0), middle(1)] : transform([x, y]), fixture]);
-        }
-      }
-    }
-  };
-
-  walk(entities, (point) => point, 0);
-  return assembleCadDrawing(paths, labels, symbols, unit);
+  const entries: CadBlock[] = blocks.map((item) => ({ name: item.name, basePoint: { x: item.b[0], y: item.b[1] }, entities: convert(item.e) }));
+  return drawingFromDatabase({ header: { INSUNITS: unit }, entities: convert(entities), tables: { BLOCK_RECORD: { entries } } });
 }

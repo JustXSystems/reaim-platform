@@ -59,6 +59,19 @@ export function classifyLabel(text: string): { kind: RoomKind; name: string; wal
   return null;
 }
 
+const ACRONYMS = /^(?:AHU|A\.H\.U|BMS|ID|IT|WC|EWC|UPS|PHE|HVAC|FHR|FHC|ELV|HR|LAN|MEP|DG|HT|LT|ICRES|CCTV)$/;
+
+/** Tidies a printed room name without losing its abbreviations, counts, or punctuation. */
+export function roomTitle(value: string) {
+  const text = value.replace(/\s+/g, " ").replace(/\s*-\s*(?=\d)/g, " - ").trim();
+  const mixed = /[a-z]/.test(text);
+  return text.replace(/[A-Za-z][A-Za-z.'\u2019]*/g, (word) => {
+    const upper = word.toUpperCase();
+    if (ACRONYMS.test(upper) || (mixed && word.length > 1 && word === upper)) return upper;
+    return upper[0] + word.slice(1).toLowerCase();
+  });
+}
+
 function title(value: string) {
   return value
     .toLowerCase()
