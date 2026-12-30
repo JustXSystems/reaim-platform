@@ -59,6 +59,8 @@ export function seatsNamed(name: string) {
 class Furnisher {
   readonly out: Entity[] = [];
   readonly added: Room[] = [];
+  /** Rooms standing inside a drawn space: the user's own, then those added here. */
+  private readonly inner: Array<{ room: Room; ring: Ring; box: Rect }> = [];
   readonly spaces: Space[] = [];
   readonly entries: Pt[];
   readonly scheme: ArchitectScheme;
@@ -81,7 +83,10 @@ class Furnisher {
   ) {
     this.scheme = architectFor(option, variation);
     for (const part of parts) this.block(footprint(part));
-    for (const room of rooms) this.spaces.push(this.spaceOf(room));
+    for (const room of rooms) {
+      this.spaces.push(this.spaceOf(room));
+      if (!shellRoomOf(shell, room)) this.partition(room);
+    }
     this.entries = effectiveExits(context, source).map((exit): Pt => [exit.x, exit.y]);
     if (!this.entries.length) this.entries.push([source.W / 2, source.D / 2]);
     this.layLanes();
@@ -89,6 +94,11 @@ class Furnisher {
 
   private block(ring: Ring) {
     this.placed.push({ ring, box: polygonBox(ring) });
+  }
+
+  private partition(room: Room) {
+    const ring = footprint(room);
+    this.inner.push({ room, ring, box: polygonBox(ring) });
   }
 
   private spaceOf(room: Room): Space {
@@ -216,7 +226,7 @@ class Furnisher {
     const box = polygonBox(ring);
     if (space.holes.some((hole) => crossesRing(ring, hole) || pointInPolygon(ring[0], hole) || pointInPolygon(hole[0], ring))) return false;
     if (this.keep.some((other) => meets(other.box, box) && overlapDepth(other.ring, ring) > 0)) return false;
-    if (this.added.some((room) => room !== space.room && meets(polygonBox(room.poly!), box) && (crossesRing(ring, room.poly!) || pointInPolygon(ring[0], room.poly!)))) return false;
+    if (this.inner.some((other) => other.room !== space.room && meets(other.box, box) && covers(ring, other.ring))) return false;
     if (shellBlock(this.shell, ring)) return false;
     if (lanes && this.onLane(ring, box)) return false;
     const others = (outline: Ring, around: Rect, fronts: boolean) =>
@@ -694,8 +704,8 @@ class Furnisher {
       for (let along = want.w / 2; along + want.w / 2 <= edge.length; along += 0.2) {
         const at: Pt = [edge.a[0] + edge.u[0] * along, edge.a[1] + edge.u[1] * along];
         // Rooms line up beside each other, near the entrance or away from it.
-        const beside = Math.min(12, ...this.added.map((room) => Math.max(0, edgeDistance({ ring: room.poly!, holes: [] }, ...at) - want.w / 2)));
-        options.push({ edge, along, value: (want.near ? -1 : 0.4) * Math.min(30, gap(at, entry)) - (this.added.length ? beside * 1.2 : 0) - Math.min(along - want.w / 2, edge.length - along - want.w / 2) * 0.1 });
+        const beside = Math.min(12, ...this.inner.map((other) => Math.max(0, edgeDistance({ ring: other.ring, holes: [] }, ...at) - want.w / 2)));
+        options.push({ edge, along, value: (want.near ? -1 : 0.4) * Math.min(30, gap(at, entry)) - (this.inner.length ? beside * 1.2 : 0) - Math.min(along - want.w / 2, edge.length - along - want.w / 2) * 0.1 });
       }
     }
     for (const { edge, along } of options.sort((left, right) => right.value - left.value)) {
@@ -707,12 +717,13 @@ class Furnisher {
       const around = polygonBox([...body, ...front]);
       if (this.onLane(body, polygonBox(body))) continue;
       if (this.keep.some((other) => meets(other.box, around) && overlapDepth(other.ring, body) > 0)) continue;
-      if (this.added.some((room) => meets(polygonBox(room.poly!), around) && (overlapDepth(clockwise(room.poly!), front) > 0.02 || overlapDepth(clockwise(room.poly!), body) > 0.02))) continue;
+      const lane = box(want.w / 2 - 0.03, want.d + 0.03, want.d + 1.27);
+      if (this.inner.some((other) => meets(other.box, around) && (covers(lane, other.ring) || covers(body, other.ring)))) continue;
       if (this.placed.some((other) => meets(other.box, around) && (overlapDepth(other.ring, body) > 0 || overlapDepth(other.ring, front) > 0))) continue;
       const shape = shapesOf(intersect(region([{ ring: box(want.w / 2, -0.6, want.d), holes: [] }]), floor)).sort((left, right) => shapeArea(right) - shapeArea(left))[0];
       if (!shape || shape.holes.length || shapeArea(shape) < want.w * want.d * 0.92) continue;
       const poly = tidyRing(shape.ring, 0.01).map(([x, y]): Pt => [r3(x), r3(y)]);
-      if (this.added.some((room) => regionArea(intersect(region([shape]), region([{ ring: room.poly!, holes: [] }]))) > 0.02)) continue;
+      if (this.inner.some((other) => regionArea(intersect(region([shape]), region([{ ring: other.ring, holes: [] }]))) > 0.02)) continue;
       const [nx, ny] = edge.n;
       const door = Math.abs(ny) > Math.abs(nx) ? (ny > 0 ? "s" : "n") : nx > 0 ? "e" : "w";
       const side = this.variation % 2 ? -1 : 1;
@@ -721,6 +732,7 @@ class Furnisher {
       const bounds = polygonBox(poly);
       room.dp = r3(door === "s" || door === "n" ? (dx - bounds.x) / bounds.w : (dy - bounds.y) / bounds.d);
       this.added.push(room);
+      this.partition(room);
       this.keep.push({ ring: front, box: polygonBox(front) });
       return room;
     }
@@ -777,6 +789,8 @@ class Heap {
   }
 }
 
+/** True when a convex outline shares floor with a room of any shape. */
+const covers = (item: Ring, room: Ring) => crossesRing(item, room) || pointInPolygon(item[0], room) || pointInPolygon(room[0], item);
 const middleOf = (edge: Edge): Pt => [edge.a[0] + (edge.u[0] * edge.length) / 2, edge.a[1] + (edge.u[1] * edge.length) / 2];
 const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
 

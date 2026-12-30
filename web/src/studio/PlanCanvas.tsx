@@ -1,14 +1,14 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type PointerEvent, type WheelEvent } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type WheelEvent } from "react";
 import { ComplianceOverlay, type ComplianceLayer } from "@/compliance/ComplianceOverlay";
 import { clone, furnitureSpec, isRoom } from "./catalog";
 import { drawPlan } from "./draw";
-import { rect } from "./geometry";
-import { moveRoomPoly, resizeRoomPoly } from "./roomShape";
+import { addCorner, isFixedRoom, keepRoom, moveCorner, removeCorner, shiftEntity, snapPoint, snapTurn, turnEntity } from "./editPlan";
+import { boxRing, footprint, rect, ringText, turn } from "./geometry";
+import { resizeRoomPoly, type Ring } from "./roomShape";
 import { carried, settleMount } from "./mounts";
-import { shellRoomOf } from "./shell";
-import type { LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
+import type { Entity, LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
 
 type ViewBox = { x: number; y: number; w: number; h: number; k: number };
 
@@ -38,14 +38,23 @@ export const PlanCanvas = forwardRef<
     onSwapPick?: (id: string) => void;
     compliance?: ComplianceLayer | null;
     onPick?: ((x: number, y: number) => void) | null;
+    /** Commits a room whose outline changed. */
+    onReshape: (next: LayoutDoc) => void;
+    /** While on, each click adds a corner of a new room. */
+    sketching?: boolean;
+    onSketch?: (ring: Ring) => void;
+    onSketchCancel?: () => void;
   }
->(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, layers, underlay, onSelect, onChange, onDropItem, onSwapPick, compliance, onPick }, ref) {
+>(function PlanCanvas({ doc, look, selected, extra, swapPick, clashes, walk, dimensions, layers, underlay, onSelect, onChange, onDropItem, onSwapPick, compliance, onPick, onReshape, sketching, onSketch, onSketchCancel }, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const viewRef = useRef<ViewBox | null>(null);
-  viewRef.current = view;
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   const drag = useRef<{
-    type: "pan" | "move" | "size";
+    type: "pan" | "move" | "size" | "corner" | "edge" | "turn";
+    index?: number;
     x: number;
     y: number;
     start: LayoutDoc;
@@ -57,6 +66,13 @@ export const PlanCanvas = forwardRef<
   const [live, setLive] = useState<LayoutDoc | null>(null);
   const liveRef = useRef<LayoutDoc | null>(null);
   const shown = live ?? doc;
+  const lastCorner = useRef({ id: "", index: -1, time: 0 });
+  const [sketch, setSketch] = useState<Ring>([]);
+  const [cursor, setCursor] = useState<[number, number] | null>(null);
+  const chosen = shown.ents.find((item) => item.id === selected);
+  const editable = chosen && !isFixedRoom(shown, chosen) ? chosen : null;
+  /** Metres that cover a number of screen pixels at the current zoom. */
+  const px = (count: number) => count * (view?.k ?? 0.05);
   // Zoom in close to pick single accessories off their furniture.
   const passive = (view?.k ?? 1) > 0.016;
 
@@ -150,6 +166,43 @@ export const PlanCanvas = forwardRef<
     return [view.x + (event.clientX - box.left) * view.k, view.y + (event.clientY - box.top) * view.k] as const;
   };
 
+  /** The next corner of a new room, straight from the last one while Shift is held. */
+  const sketchPoint = (event: PointerEvent<SVGSVGElement>): [number, number] => {
+    const [x, y] = point(event);
+    const last = sketch.at(-1);
+    const [sx, sy] = event.altKey ? [Math.round(x * 100) / 100, Math.round(y * 100) / 100] : snapPoint(doc, x, y, px(12));
+    if (!event.shiftKey || !last) return [sx, sy];
+    return Math.abs(x - last[0]) > Math.abs(y - last[1]) ? [sx, last[1]] : [last[0], sy];
+  };
+
+  useEffect(() => {
+    if (!sketching) return;
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement | null)?.closest?.("input, select, textarea")) return;
+      if (!["Escape", "Enter", "Backspace"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === "Backspace") {
+        setSketch((current) => current.slice(0, -1));
+        return;
+      }
+      if (event.key === "Enter" && sketch.length < 3) return;
+      setSketch([]);
+      if (event.key === "Enter") onSketch?.(sketch);
+      else onSketchCancel?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sketching, sketch, onSketch, onSketchCancel]);
+
+  // Corners left over from an unfinished room never carry into the next one.
+  useEffect(() => {
+    if (!sketching) return;
+    return () => {
+      setSketch([]);
+      setCursor(null);
+    };
+  }, [sketching]);
+
   const zoomAt = (nextScale: number, cx: number, cy: number, current: ViewBox) => {
     const scale = Math.min(0.2, Math.max(0.006, nextScale));
     const factor = scale / current.k;
@@ -169,7 +222,7 @@ export const PlanCanvas = forwardRef<
       role="application"
       aria-label="Floor plan"
       tabIndex={0}
-      style={onPick ? { cursor: "crosshair" } : undefined}
+      style={onPick || sketching ? { cursor: "crosshair" } : undefined}
       onDragOver={(event: DragEvent<SVGSVGElement>) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
@@ -194,6 +247,16 @@ export const PlanCanvas = forwardRef<
           onPick(x, y);
           return;
         }
+        if (sketching) {
+          const next = sketchPoint(event);
+          const [first, last] = [sketch[0], sketch.at(-1)];
+          const near = (other: [number, number] | undefined, reach: number) => Boolean(other && Math.hypot(other[0] - next[0], other[1] - next[1]) < reach);
+          if (sketch.length > 2 && (near(first, px(12)) || near(last, px(4)))) {
+            setSketch([]);
+            onSketch?.(sketch);
+          } else if (!near(last, px(4))) setSketch([...sketch, next]);
+          return;
+        }
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
         } catch {
@@ -209,6 +272,21 @@ export const PlanCanvas = forwardRef<
         const target = event.target as SVGElement;
         const group = target.closest("[data-id]");
         const [x, y] = point(event);
+        const handle = (["corner", "edge", "turn"] as const).find((type) => target.hasAttribute(`data-${type}`));
+        if (handle && editable) {
+          const index = Number(target.getAttribute(`data-${handle}`));
+          const last = lastCorner.current;
+          if (handle === "corner" && last.id === editable.id && last.index === index && event.timeStamp - last.time < 350) {
+            lastCorner.current = { id: "", index: -1, time: 0 };
+            drag.current = null;
+            const next = removeCorner(doc, editable.id, index);
+            if (next) onReshape(next);
+            return;
+          }
+          if (handle === "corner") lastCorner.current = { id: editable.id, index, time: event.timeStamp };
+          drag.current = { type: handle, index, x, y, start: doc, ids: [editable.id], view };
+          return;
+        }
         if (target.getAttribute("data-h")) {
           drag.current = { type: "size", x, y, start: clone(doc), ids: selected ? [selected] : [], view };
           return;
@@ -223,7 +301,7 @@ export const PlanCanvas = forwardRef<
           onSelect(id);
           const entity = doc.ents.find((item) => item.id === id);
           // Rooms of the drawn building stay between their walls, so dragging one pans the plan.
-          if (entity && shellRoomOf(doc.shell, entity)) {
+          if (isFixedRoom(doc, entity)) {
             drag.current = { type: "pan", x: event.clientX, y: event.clientY, start: doc, ids: [], view };
             return;
           }
@@ -248,6 +326,10 @@ export const PlanCanvas = forwardRef<
           }
           return;
         }
+        if (sketching) {
+          setCursor(sketchPoint(event));
+          return;
+        }
         if (!drag.current || !view) return;
         if (drag.current.type === "pan") {
           setView({
@@ -258,6 +340,27 @@ export const PlanCanvas = forwardRef<
           return;
         }
         const [x, y] = point(event);
+        if (drag.current.type === "corner" || drag.current.type === "edge" || drag.current.type === "turn") {
+          const { start, ids, type, index = 0 } = drag.current;
+          const [id] = ids;
+          // A click that barely moves is not a drag.
+          if (!liveRef.current && Math.hypot(x - drag.current.x, y - drag.current.y) < px(3)) return;
+          let shaped: LayoutDoc | null | undefined;
+          if (type === "turn") {
+            const entity = start.ents.find((item) => item.id === id)!;
+            const from = isRoom(entity) ? 0 : entity.r;
+            const free = Math.atan2(y - entity.y, x - entity.x) / (Math.PI / 2) + 1;
+            shaped = turnEntity(start, id, (event.altKey ? free : snapTurn(start, entity, free)) - from);
+          } else {
+            const [cx, cy] = event.altKey ? [x, y] : snapPoint(start, x, y, px(10), id);
+            shaped = type === "corner" ? moveCorner(start, id, index, cx, cy) : addCorner(start, id, index, cx, cy);
+          }
+          // An outline that would cross itself is held at the last good position.
+          if (!shaped) return;
+          liveRef.current = shaped;
+          setLive(shaped);
+          return;
+        }
         const next = clone(drag.current.start);
         if (drag.current.type === "size" && selected) {
           const entity = next.ents.find((item) => item.id === selected);
@@ -282,15 +385,11 @@ export const PlanCanvas = forwardRef<
             const entity = moving.get(id);
             const original = originals.get(id);
             if (entity && original) {
-              entity.x = Math.round((original.x + dx) * 100) / 100;
-              entity.y = Math.round((original.y + dy) * 100) / 100;
-              if (entity.poly && original.poly) {
-                entity.poly = original.poly.map(([px, py]) => [px, py]);
-                moveRoomPoly(entity, entity.x - original.x, entity.y - original.y);
-              }
+              shiftEntity(entity, dx, dy);
             }
           }
         }
+        if (selected) keepRoom(next, selected);
         liveRef.current = next;
         setLive(next);
       }}
@@ -301,7 +400,8 @@ export const PlanCanvas = forwardRef<
           const lead = liveRef.current.ents.find((item) => item.id === drag.current!.ids[0]);
           const start = drag.current.start.ents.find((item) => item.id === lead?.id);
           if (lead && start && drag.current.type === "move" && furnitureSpec(lead)?.mount && (lead.x !== start.x || lead.y !== start.y)) settleMount(liveRef.current, lead);
-          onChange(liveRef.current, true);
+          if (lead && isRoom(lead) && drag.current.type !== "move") onReshape(liveRef.current);
+          else onChange(liveRef.current, true);
         }
         liveRef.current = null;
         setLive(null);
@@ -319,7 +419,62 @@ export const PlanCanvas = forwardRef<
         <image href={underlay.src} x={underlay.x} y={underlay.y} width={underlay.w} height={underlay.h} opacity={underlay.op} />
       ) : null}
       <g dangerouslySetInnerHTML={{ __html: markup }} />
+      {editable && !sketching ? <EditHandles entity={editable} px={px} /> : null}
+      {sketching && sketch.length ? (
+        <g pointerEvents="none">
+          <polyline points={ringText(cursor ? [...sketch, cursor] : sketch)} fill="#e8a44e" fillOpacity={0.15} stroke="#d08a35" strokeWidth={px(2)} />
+          {sketch.map(([x, y], index) => (
+            <circle key={index} cx={x} cy={y} r={px(index ? 4 : 7)} fill={index ? "#d08a35" : "#fff"} stroke="#d08a35" strokeWidth={px(2)} />
+          ))}
+          {cursor ? (
+            <text x={cursor[0] + px(12)} y={cursor[1] - px(10)} fontSize={px(13)} fontWeight={600} fill="#24323e" stroke="#fff" strokeWidth={px(3)} paintOrder="stroke">
+              {Math.hypot(cursor[0] - sketch.at(-1)![0], cursor[1] - sketch.at(-1)![1]).toFixed(2)} m
+            </text>
+          ) : null}
+        </g>
+      ) : null}
       {compliance ? <ComplianceOverlay doc={shown} layer={compliance} /> : null}
     </svg>
   );
 });
+
+/** Handles that stay the same size on screen: one per corner, one between corners, and one to turn. */
+function EditHandles({ entity, px }: { entity: Entity; px: (count: number) => number }) {
+  const spec = isRoom(entity) ? null : furnitureSpec(entity);
+  const ring = footprint(entity);
+  const top = spec ? turn(0, -(entity.dep || spec.d) / 2 - px(22), entity.r) : [0, -(entity.d ?? 0) / 2 - px(26)];
+  const [tx, ty] = [entity.x + top[0], entity.y + top[1]];
+  return (
+    <g>
+      {spec ? <polygon points={ringText(boxRing(entity.x, entity.y, (entity.len || spec.w) + px(6), (entity.dep || spec.d) + px(6), entity.r))} fill="none" stroke="#d08a35" strokeWidth={px(1)} strokeDasharray={`${px(4)} ${px(3)}`} pointerEvents="none" /> : null}
+      <circle cx={tx} cy={ty} r={px(6)} fill="#fff" stroke="#d08a35" strokeWidth={px(2)} pointerEvents="none" />
+      <circle data-turn="0" cx={tx} cy={ty} r={px(12)} fill="transparent" style={{ cursor: "grab" }}>
+        <title>Drag to turn</title>
+      </circle>
+      {entity.poly
+        ? ring.map(([x, y], index) => {
+            const [bx, by] = ring[(index + 1) % ring.length];
+            if (Math.hypot(bx - x, by - y) < px(36)) return null;
+            return (
+              <g key={`e${index}`}>
+                <circle cx={(x + bx) / 2} cy={(y + by) / 2} r={px(4)} fill="#fff" stroke="#d08a35" strokeWidth={px(1.5)} pointerEvents="none" />
+                <circle data-edge={index} cx={(x + bx) / 2} cy={(y + by) / 2} r={px(11)} fill="transparent" style={{ cursor: "copy" }}>
+                  <title>Drag to add a corner</title>
+                </circle>
+              </g>
+            );
+          })
+        : null}
+      {entity.poly
+        ? ring.map(([x, y], index) => (
+            <g key={`c${index}`}>
+              <rect x={x - px(5)} y={y - px(5)} width={px(10)} height={px(10)} fill="#e8a44e" stroke="#101722" strokeWidth={px(1.2)} pointerEvents="none" />
+              <circle data-corner={index} cx={x} cy={y} r={px(13)} fill="transparent" style={{ cursor: "move" }}>
+                <title>Drag to move, double-click to remove</title>
+              </circle>
+            </g>
+          ))
+        : null}
+    </g>
+  );
+}

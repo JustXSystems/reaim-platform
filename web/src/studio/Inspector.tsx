@@ -2,7 +2,7 @@
 
 import { furnitureSpec, isRoom, libraryMeta, ROOMS } from "./catalog";
 import { entityName } from "./geometry";
-import type { DoorSide, DoorSwing, Entity, WallKind } from "./types";
+import type { DoorSide, DoorSwing, Entity, RoomKind, WallKind } from "./types";
 
 const MOUNT_LABEL = {
   surface: "On a surface",
@@ -17,9 +17,12 @@ export function Inspector({
   entity,
   attached = [],
   host = null,
+  fixed = false,
   onSelect,
   onChange,
   onRotate,
+  onAngle,
+  onShape,
   onDuplicate,
   onSwap,
   onDelete,
@@ -27,9 +30,13 @@ export function Inspector({
   entity: Entity;
   attached?: Entity[];
   host?: Entity | null;
+  /** A room of the drawn building, whose walls stay as drawn. */
+  fixed?: boolean;
   onSelect?: (id: string) => void;
   onChange: (patch: Partial<Entity>) => void;
   onRotate: () => void;
+  onAngle: (degrees: number) => void;
+  onShape: () => void;
   onDuplicate: () => void;
   onSwap?: () => void;
   onDelete: () => void;
@@ -56,6 +63,19 @@ export function Inspector({
               onChange={(event) => onChange({ name: event.target.value })}
             />
           </label>
+          <label>
+            Room type
+            <select aria-label="Room type" value={entity.k} onChange={(event) => onChange({ k: event.target.value as RoomKind })}>
+              {Object.entries(ROOMS).map(([key, value]) => (
+                <option key={key} value={key}>
+                  {value.n}
+                </option>
+              ))}
+            </select>
+          </label>
+          {fixed ? <p className="studio-muted">Part of the drawn building, so its walls stay in place. Generate furnishes it by its name and type.</p> : null}
+          {fixed ? null : (
+          <>
           <label>
             Width, m
             <input
@@ -124,6 +144,18 @@ export function Inspector({
               </label>
             </>
           ) : null}
+          <button type="button" onClick={onRotate}>
+            Rotate
+          </button>
+          {entity.poly ? (
+            <p className="studio-muted">Drag a corner to move it, or a midpoint to add one. Double-click a corner to remove it.</p>
+          ) : (
+            <button type="button" title="Give the room corners you can move, add, and remove" onClick={onShape}>
+              Edit corners
+            </button>
+          )}
+          </>
+          )}
         </>
       ) : (
         <>
@@ -164,6 +196,10 @@ export function Inspector({
               Select {entityName(host).toLowerCase()}
             </button>
           ) : null}
+          <label>
+            Angle, °
+            <input aria-label="Angle in degrees" type="number" step={5} value={Math.round(entity.r * 900) / 10} onChange={(event) => onAngle(Number(event.target.value))} />
+          </label>
           {spec?.part ? null : (
             <button type="button" onClick={onRotate}>
               Rotate
@@ -191,17 +227,21 @@ export function Inspector({
           </select>
         </label>
       ) : null}
-      <button type="button" onClick={onDuplicate}>
-        Duplicate
-      </button>
+      {fixed ? null : (
+        <button type="button" onClick={onDuplicate}>
+          Duplicate
+        </button>
+      )}
       {!room && onSwap ? (
         <button type="button" onClick={onSwap}>
           Swap
         </button>
       ) : null}
-      <button type="button" onClick={onDelete}>
-        Delete
-      </button>
+      {fixed ? null : (
+        <button type="button" onClick={onDelete}>
+          Delete
+        </button>
+      )}
     </div>
   );
 }

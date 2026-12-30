@@ -294,7 +294,8 @@ export function drawPlan(
         ? `<polygon points="${entity.poly.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(" ")}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`
         : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${bad ? "#c4362b" : "#d08a35"}" stroke-width=".14"/>`;
     }
-    if (selected) markup += `<rect data-h="1" x="${box.x + box.w - 0.35}" y="${box.y + box.d - 0.35}" width=".7" height=".7" fill="#e8a44e" stroke="#101722" stroke-width=".05" style="cursor:nwse-resize"/>`;
+    // The corners of a free-form room have handles of their own on the canvas.
+    if (selected && !entity.poly) markup += `<rect data-h="1" x="${box.x + box.w - 0.35}" y="${box.y + box.d - 0.35}" width=".7" height=".7" fill="#e8a44e" stroke="#101722" stroke-width=".05" style="cursor:nwse-resize"/>`;
     markup += "</g>";
   }
   if (shell) markup += coreMarkup(shell, PLAN_INK, options.thumbnail ? 0.05 : 0.025);

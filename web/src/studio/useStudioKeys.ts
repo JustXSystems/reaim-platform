@@ -18,7 +18,8 @@ export function useStudioKeys({
   onRedo: () => void;
   onSave: () => void;
   onDuplicate: () => void;
-  onRotate: () => void;
+  /** `fine` turns by 15 degrees instead of a quarter turn. */
+  onRotate: (fine: boolean) => void;
   onDelete: () => void;
   onDeselect: () => void;
   onNudge: (dx: number, dy: number) => void;
@@ -52,7 +53,7 @@ export function useStudioKeys({
         return;
       }
       if (command) return;
-      if (key === "r") onRotate();
+      if (key === "r") onRotate(event.shiftKey);
       if (key === "delete" || key === "backspace") {
         event.preventDefault();
         onDelete();

@@ -144,7 +144,8 @@ export function carried(doc: LayoutDoc, entity: Entity): Entity[] {
   const picked = new Map<string, Entity>();
   if (isRoom(entity)) {
     const box = rect(entity);
-    for (const item of doc.ents) if (!isRoom(item) && inside(rect(item), box, 0.1)) picked.set(item.id, item);
+    const ring = entity.poly ? footprint(entity) : null;
+    for (const item of doc.ents) if (!isRoom(item) && (ring ? pointInPolygon([item.x, item.y], ring) : inside(rect(item), box, 0.1))) picked.set(item.id, item);
   }
   let grew = true;
   while (grew) {

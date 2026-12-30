@@ -15,6 +15,8 @@ export function PlanTools({
   onFit,
   onUnderlay,
   onRemove,
+  sketching,
+  onSketch,
 }: {
   walk: boolean;
   dimensions: boolean;
@@ -28,6 +30,8 @@ export function PlanTools({
   onFit: () => void;
   onUnderlay: (value: number) => void;
   onRemove: () => void;
+  sketching: boolean;
+  onSketch: () => void;
 }) {
   return (
     <div className="studio-tools">
@@ -58,6 +62,9 @@ export function PlanTools({
       </button>
       <button type="button" onClick={onFit}>
         Fit
+      </button>
+      <button type="button" aria-pressed={sketching} title="Click each corner of a new room. It can have any shape." onClick={onSketch}>
+        Draw room
       </button>
       <button type="button" aria-pressed={dimensions} onClick={onDimensions}>
         Dimensions

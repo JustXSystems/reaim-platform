@@ -25,6 +25,7 @@ import {
   LIMITS,
   OPTIONS,
   SQFT_PER_M2,
+  ROOMS,
 } from "./catalog";
 import { metrics } from "./analysis";
 import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
@@ -44,10 +45,10 @@ import { readFloorPlan, renderPdfPage, rotateImported, type ImportedPlan } from 
 import { drawingFixtures, readPdfLabels, readPdfSize } from "./planLabels";
 import { fileFromSample, type FloorSample } from "./samples";
 import { convertUnderlay, guessFloorCrop } from "./tracePlan";
-import { entityName, rect } from "./geometry";
+import { entityName, footprint, rect } from "./geometry";
 import { resizeRoomPoly } from "./roomShape";
 import type { Shell } from "./shell";
-import { carried, followHost, nearestHost, settleMount } from "./mounts";
+import { carried, nearestHost, settleMount } from "./mounts";
 import { nextEntityId, rememberStudioIds } from "./ids";
 import { schemeFromNotes } from "./architects";
 import { CompliancePanel } from "@/compliance/CompliancePanel";
@@ -60,7 +61,7 @@ import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { DEFAULT_VERIFY_VIEWS, verifyMarks, type VerifyViews } from "@/compliance/verifyOverlay";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
-import { swapFurniture } from "./editPlan";
+import { addPolygonRoom, isFixedRoom, keepRoom, reshapeRoom, shiftEntity, swapFurniture, turnEntity } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
 import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -80,7 +81,7 @@ import { VersionPanel } from "./VersionPanel";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import { architectProgram } from "./program";
-import type { ApprovalStatus, Brief, LayoutDoc, OptionId, PlanLayers, ProjectBriefInput, StudioState, Underlay, ViewId } from "./types";
+import type { ApprovalStatus, Brief, LayoutDoc, OptionId, PlanLayers, ProjectBriefInput, RoomKind, StudioState, Underlay, ViewId } from "./types";
 
 function convertToast(traced: { shell?: Shell | null; entities: { name?: string; w?: number; d?: number; wall?: string; door?: string }[]; rooms: number; walls: number }) {
   if (traced.shell) {
@@ -136,6 +137,7 @@ export function StudioApp({
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [swapPick, setSwapPick] = useState(false);
+  const [sketching, setSketching] = useState(false);
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [future, setFuture] = useState<string[]>([]);
@@ -648,8 +650,11 @@ export function StudioApp({
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
     if (!entity) return;
+    // A new room type renames the room unless the user named it.
+    if (isRoom(entity) && patch.k && (!entity.name || entity.name === ROOMS[entity.k].n)) entity.name = ROOMS[patch.k as RoomKind].n;
     Object.assign(entity, patch);
     if (isRoom(entity)) {
+      keepRoom(nextDoc, entity.id);
       entity.w = clamp(Number.isFinite(entity.w) ? entity.w : 1.5, 1.5, 200);
       entity.d = clamp(Number.isFinite(entity.d) ? entity.d : 1.5, 1.5, 200);
       if (entity.poly && ("w" in patch || "d" in patch)) resizeRoomPoly(entity, entity.w, entity.d);
@@ -658,23 +663,45 @@ export function StudioApp({
       entity.len = clamp(Number.isFinite(entity.len) ? entity.len : 0.6, furnitureOf(entity.k)?.mount ? 0.2 : 0.6, 20);
     }
     if (!isRoom(entity) && entity.dep != null) entity.dep = clamp(Number.isFinite(entity.dep) ? entity.dep : 1, 0.2, 40);
-    replaceDoc(isRoom(entity) && ("wall" in patch || "door" in patch) ? fitOut(nextDoc, fitFor(state), true) : nextDoc, true);
+    replaceDoc(isRoom(entity) && ("wall" in patch || "door" in patch || "k" in patch) ? fitOut(nextDoc, fitFor(state), true) : nextDoc, true);
   };
 
-  const rotateSelected = () => {
-    if (!selected) return;
-    const nextDoc = clone(doc);
-    const entity = nextDoc.ents.find((item) => item.id === selected);
-    if (entity && !isRoom(entity)) {
-      const before = { ...entity };
-      entity.r = (entity.r + 1) & 3;
-      followHost(nextDoc, before);
+  /** Fittings hang on walls, so they are placed again when a room changes shape. */
+  const reshapeDoc = (next: LayoutDoc) => replaceDoc(fitOut(next, fitFor(state), true), true);
+  const FIXED_ROOM = "This room is part of the drawn building, so its walls stay in place.";
+
+  const turnSelected = (quarters: number) => {
+    if (!selected || !selectedEntity || !Number.isFinite(quarters)) return;
+    const nextDoc = turnEntity(doc, selected, quarters);
+    if (!nextDoc) setToast(FIXED_ROOM);
+    else if (isRoom(selectedEntity)) reshapeDoc(nextDoc);
+    else replaceDoc(nextDoc, true);
+  };
+  const rotateSelected = (fine = false) => turnSelected(fine ? 1 / 6 : 1);
+
+  const shapeSelected = () => {
+    const nextDoc = selected && selectedEntity ? reshapeRoom(doc, selected, footprint(selectedEntity)) : null;
+    if (nextDoc) replaceDoc(nextDoc, true);
+  };
+
+  const sketchRoom = (ring: Array<[number, number]>) => {
+    setSketching(false);
+    const added = addPolygonRoom(doc, ring);
+    if (!added) {
+      setToast("That outline crosses itself or is too small. Draw the room again.");
+      return;
     }
-    replaceDoc(nextDoc, true);
+    reshapeDoc(added.doc);
+    setSelected(added.id);
+    setToast("Room added. Choose its type and name, or drag its corners.");
   };
 
   const deleteSelected = () => {
     if (!selected) return;
+    if (isFixedRoom(doc, selectedEntity)) {
+      setToast(FIXED_ROOM);
+      return;
+    }
     const nextDoc = clone(doc);
     const gone = new Set([selected]);
     // Anything without a support of its own goes with its host.
@@ -719,11 +746,16 @@ export function StudioApp({
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
     if (!entity) return;
+    if (isFixedRoom(doc, entity)) {
+      setToast(FIXED_ROOM);
+      return;
+    }
     const kids = carried(nextDoc, entity);
     const box = rect(entity);
     const dx = box.x + box.w * 2 <= nextDoc.W ? box.w : -box.w;
     const ids = new Map([entity, ...kids].map((item) => [item.id, nextEntityId()]));
-    const copies = [entity, ...kids].map((item) => ({ ...clone(item), id: ids.get(item.id)!, x: item.x + dx, ...(item.on ? { on: ids.get(item.on) ?? item.on } : {}) }));
+    const copies = [entity, ...kids].map((item) => ({ ...clone(item), id: ids.get(item.id)!, ...(item.on ? { on: ids.get(item.on) ?? item.on } : {}) }));
+    copies.forEach((item) => shiftEntity(item, dx, 0));
     settleMount(nextDoc, copies[0], 0);
     nextDoc.ents.push(...copies);
     replaceDoc(nextDoc, true);
@@ -735,11 +767,12 @@ export function StudioApp({
     const nextDoc = clone(doc);
     const entity = nextDoc.ents.find((item) => item.id === selected);
     if (!entity) return;
-    const kids = carried(nextDoc, entity);
-    for (const item of [entity, ...kids]) {
-      item.x = Math.round((item.x + dx) * 100) / 100;
-      item.y = Math.round((item.y + dy) * 100) / 100;
+    if (isFixedRoom(doc, entity)) {
+      setToast(FIXED_ROOM);
+      return;
     }
+    for (const item of [entity, ...carried(nextDoc, entity)]) shiftEntity(item, dx, dy);
+    keepRoom(nextDoc, entity.id);
     settleMount(nextDoc, entity, 0);
     replaceDoc(nextDoc, true);
   };
@@ -1230,6 +1263,10 @@ export function StudioApp({
               }}
               onSwapPick={(id) => swapSelected(id)}
               onChange={replaceDoc}
+              onReshape={reshapeDoc}
+              sketching={sketching}
+              onSketch={sketchRoom}
+              onSketchCancel={() => setSketching(false)}
               compliance={complianceLayer}
               onPick={placingExit && rightTab === "comp" ? pickExit : null}
               onDropItem={(kind, x, y) => {
@@ -1252,7 +1289,13 @@ export function StudioApp({
                 commit({ ...state, under: { ...state.under, op: value } });
               }}
               onRemove={() => commit({ ...state, under: null })}
+              sketching={sketching}
+              onSketch={() => {
+                setSelected(null);
+                setSketching((current) => !current);
+              }}
             />
+            {sketching ? <p className="studio-note">Click each corner. Click the first corner or press Enter to finish, Backspace to undo a corner, Esc to cancel. Hold Shift for straight lines.</p> : null}
           </>
         ) : null}
         {view === "3d" || view === "render" ? (
@@ -1315,7 +1358,10 @@ export function StudioApp({
             host={selectedEntity.on ? (doc.ents.find((item) => item.id === selectedEntity.on) ?? null) : null}
             onSelect={setSelected}
             onChange={updateSelected}
-            onRotate={rotateSelected}
+            fixed={isFixedRoom(doc, selectedEntity)}
+            onRotate={() => rotateSelected()}
+            onAngle={(degrees) => turnSelected(degrees / 90 - selectedEntity.r)}
+            onShape={shapeSelected}
             onDuplicate={duplicateSelected}
             onSwap={() => swapSelected()}
             onDelete={deleteSelected}
