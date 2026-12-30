@@ -130,7 +130,7 @@ class StudioEntityIn(BaseModel):
     k: EntityKind | str
     x: float
     y: float
-    r: int = 0
+    r: float = 0
     w: float | None = None
     d: float | None = None
     door: DoorSide | None = None
@@ -168,7 +168,7 @@ class StudioBriefIn(BaseModel):
 
     W: float = Field(ge=2, le=200)
     D: float = Field(ge=2, le=200)
-    ws: int = Field(ge=4, le=300)
+    ws: int = Field(ge=4, le=800)
     meet: int = Field(ge=0, le=8)
     cab: int = Field(ge=0, le=8)
     booth: int = Field(ge=0, le=6)
