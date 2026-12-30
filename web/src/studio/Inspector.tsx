@@ -84,7 +84,7 @@ export function Inspector({
               min={1.5}
               max={200}
               step={0.1}
-              value={entity.w}
+              value={Math.round(entity.w * 100) / 100}
               onChange={(event) => onChange({ w: Number(event.target.value) })}
             />
           </label>
@@ -96,7 +96,7 @@ export function Inspector({
               min={1.5}
               max={200}
               step={0.1}
-              value={entity.d}
+              value={Math.round(entity.d * 100) / 100}
               onChange={(event) => onChange({ d: Number(event.target.value) })}
             />
           </label>
