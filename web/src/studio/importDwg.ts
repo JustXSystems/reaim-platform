@@ -1,16 +1,13 @@
-import { drawingFromDatabase, type CadDatabase } from "./cadDatabase";
-
-type LibreDwgInstance = {
-  dwg_read_data(fileContent: string | ArrayBuffer, fileType: number): number | undefined;
-  convert(data: number): CadDatabase;
-  dwg_free(data: number): void;
-};
+import { drawingFromDatabase } from "./cadDatabase";
+import { convertLean, type LibreDwgInstance } from "./dwgLean";
 
 type LibreDwgModule = {
   LibreDwg: {
     create(filepath?: string): Promise<LibreDwgInstance>;
   };
 };
+
+const UNREADABLE = "This DWG could not be opened. Export it as DXF or PDF, then import that.";
 
 let loading: Promise<LibreDwgInstance> | null = null;
 
@@ -28,15 +25,14 @@ function looksLikeDwg(bytes: ArrayBuffer) {
 }
 
 async function loadLibreDwg() {
-  const loaded = (await import("@mlightcad/libredwg-web")) as LibreDwgModule & { default?: LibreDwgModule };
+  const loaded = (await import("@mlightcad/libredwg-web")) as unknown as LibreDwgModule & { default?: LibreDwgModule };
   const LibreDwg = loaded.LibreDwg ?? loaded.default?.LibreDwg;
-  if (!LibreDwg?.create) {
-    throw new Error("This DWG could not be opened. Export it as DXF or PDF, then import that.");
-  }
+  if (!LibreDwg?.create) throw new Error(UNREADABLE);
   return LibreDwg.create(wasmDirectory());
 }
 
-async function libreDwg() {
+/** Loads the DWG reader once. */
+export async function warmDwg() {
   if (!loading) {
     loading = loadLibreDwg().catch((error) => {
       loading = null;
@@ -46,23 +42,27 @@ async function libreDwg() {
   return loading;
 }
 
-export async function readDwg(bytes: ArrayBuffer) {
-  if (!looksLikeDwg(bytes)) {
-    throw new Error("This DWG could not be opened. Export it as DXF or PDF, then import that.");
-  }
+function databaseOf(libredwg: LibreDwgInstance, bytes: ArrayBuffer, onStage: (stage: "opening" | "sorting") => void) {
+  onStage("opening");
+  const pointer = libredwg.dwg_read_data(bytes, 0);
+  if (!pointer) throw new Error(UNREADABLE);
   try {
-    const libredwg = await libreDwg();
-    const pointer = libredwg.dwg_read_data(bytes, 0);
-    if (!pointer) {
-      throw new Error("This DWG could not be opened. Export it as DXF or PDF, then import that.");
-    }
-    try {
-      return drawingFromDatabase(libredwg.convert(pointer));
-    } finally {
-      libredwg.dwg_free(pointer);
-    }
+    onStage("sorting");
+    return convertLean(libredwg, pointer);
+  } finally {
+    libredwg.dwg_free(pointer);
+  }
+}
+
+export async function readDwg(bytes: ArrayBuffer, onStage: (stage: "loading" | "opening" | "sorting" | "building") => void = () => {}) {
+  if (!looksLikeDwg(bytes)) throw new Error(UNREADABLE);
+  try {
+    onStage("loading");
+    const database = databaseOf(await warmDwg(), bytes, onStage);
+    onStage("building");
+    return drawingFromDatabase(database);
   } catch (error) {
     if (error instanceof Error && /DWG could not be opened|No lines were found/.test(error.message)) throw error;
-    throw new Error("This DWG could not be opened. Export it as DXF or PDF, then import that.", { cause: error });
+    throw new Error(UNREADABLE, { cause: error });
   }
 }

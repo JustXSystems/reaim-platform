@@ -38,7 +38,12 @@ type Leaf = { hinge: Pt; jamb: Pt; tip: Pt; r: number };
 const CAVITY = 0.17;
 const MAX_WALL = 0.42;
 
-const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** `Math.hypot` guards against overflow that metres never reach, and is several times slower. */
+const dist = (a: Pt, b: Pt) => {
+  const dx = a[0] - b[0];
+  const dy = a[1] - b[1];
+  return Math.sqrt(dx * dx + dy * dy);
+};
 const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
 function segment(a: Pt, b: Pt, layer: string, group?: number): Seg {
@@ -98,9 +103,12 @@ function indexed(shapes: Shape[]) {
       for (let x = Math.floor(point[0] - limit); x <= Math.floor(point[0] + limit); x += 1) {
         for (let y = Math.floor(point[1] - limit); y <= Math.floor(point[1] + limit); y += 1) {
           for (const [a, b] of cells.get(`${x}:${y}`) ?? []) {
-            const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+            const dx = b[0] - a[0];
+            const dy = b[1] - a[1];
             const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-            best = Math.min(best, Math.hypot(point[0] - a[0] - t * dx, point[1] - a[1] - t * dy));
+            const ox = point[0] - a[0] - t * dx;
+            const oy = point[1] - a[1] - t * dy;
+            best = Math.min(best, Math.sqrt(ox * ox + oy * oy));
           }
         }
       }
@@ -203,10 +211,16 @@ function readCrosses(segs: Seg[]) {
   const pool = segs.filter((seg) => seg.len >= 0.7 && seg.len <= 9);
   const used = new Set<Seg>();
   const rings: Ring[] = [];
+  const middles = pool.map((seg) => mid(seg.a, seg.b));
   for (let i = 0; i < pool.length; i += 1) {
+    const left = pool[i];
+    const [x, y] = middles[i];
+    const reach = left.len * 0.2;
     for (let j = i + 1; j < pool.length; j += 1) {
-      const [left, right] = [pool[i], pool[j]];
-      if (Math.min(left.len, right.len) < Math.max(left.len, right.len) * 0.6 || dist(mid(left.a, left.b), mid(right.a, right.b)) > left.len * 0.2) continue;
+      const middle = middles[j];
+      if (Math.abs(middle[0] - x) > reach || Math.abs(middle[1] - y) > reach) continue;
+      const right = pool[j];
+      if (Math.min(left.len, right.len) < Math.max(left.len, right.len) * 0.6 || dist(middles[i], middle) > reach) continue;
       const turn = left.ux * right.uy - left.uy * right.ux;
       if (Math.abs(turn) < 0.25) continue;
       const [qx, qy] = [right.a[0] - left.a[0], right.a[1] - left.a[1]];
@@ -930,7 +944,25 @@ function near(item: Region, around: Region) {
  */
 function dissolve(cells: Shape[], candidates: Cut[], blocked: (point: Pt) => boolean, apart: (left: number[], right: number[], cut: Cut) => boolean): { kept: Set<Cut>; groups: number[][] } {
   const boxes = cells.map((shape) => polygonBox(shape.ring));
-  const cellAt = ([x, y]: Pt) => cells.findIndex((shape, index) => x >= boxes[index].x && y >= boxes[index].y && x <= boxes[index].x + boxes[index].w && y <= boxes[index].y + boxes[index].d && shapeHas(shape, x, y));
+  // Probes land a few centimetres apart, so each only looks at the cells reaching into its own square metre.
+  const grid = new Map<number, number[]>();
+  const square = (x: number, y: number) => x * 65536 + y;
+  boxes.forEach((box, index) => {
+    for (let x = Math.floor(box.x); x <= Math.floor(box.x + box.w); x += 1) {
+      for (let y = Math.floor(box.y); y <= Math.floor(box.y + box.d); y += 1) {
+        const list = grid.get(square(x, y));
+        if (list) list.push(index);
+        else grid.set(square(x, y), [index]);
+      }
+    }
+  });
+  const cellAt = ([x, y]: Pt) => {
+    for (const index of grid.get(square(Math.floor(x), Math.floor(y))) ?? []) {
+      const box = boxes[index];
+      if (x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.d && shapeHas(cells[index], x, y)) return index;
+    }
+    return -1;
+  };
   const parent = cells.map((_, index) => index);
   const members = new Map(cells.map((_, index) => [index, [index]]));
   const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
@@ -1014,8 +1046,9 @@ function closeAround(barrier: Region, lines: Cut[], gaps: Cut[], places: Pt[], o
   const held = new Set(places.map(cellOf).filter((index) => index >= 0 && index !== outside));
   if (!open.map(cellOf).some((index) => held.has(index))) return null;
   const far = (item: Region) => {
-    const points = shapesOf(item).flatMap((shape) => shape.ring);
-    return Math.min(...open.map((at) => Math.min(...points.map((point) => dist(point, at)))));
+    let least = Infinity;
+    for (const shape of shapesOf(item)) for (const point of shape.ring) for (const at of open) least = Math.min(least, dist(point, at));
+    return least;
   };
   const order = (cuts: Cut[]) => cuts.map((cut) => ({ cut, far: far(cut.item) })).sort((left, right) => right.far - left.far).map((entry) => entry.cut);
   const wall = indexed(shapesOf(barrier));

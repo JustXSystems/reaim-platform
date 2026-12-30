@@ -102,33 +102,37 @@ function convert(items: Entity[]): CadEntity[] {
   return out;
 }
 
-export function readDxf(text: string) {
+/** The group codes read from anything but a hatch, whose outline depends on the order of all of them. */
+const USED = new Set([1, 2, 3, 8, 10, 11, 20, 21, 40, 41, 42, 50, 51, 60, 67, 70, 71, 72]);
+
+export function readDxf(text: string, onStage: (stage: "building") => void = () => {}) {
   if (text.startsWith("AutoCAD Binary")) {
     throw new Error("This is a binary DXF. Save it as an ASCII DXF and import it again.");
   }
 
-  const lines = text.split(/\r?\n/);
-  const pairs: Pair[] = [];
-  for (let index = 0; index + 1 < lines.length; index += 2) {
-    pairs.push([Number(lines[index]), lines[index + 1].trim()]);
-  }
-
   let unit = 0;
   let section = "";
+  let before = "";
   const blocks: Block[] = [];
   const entities: Entity[] = [];
   let block: Block | null = null;
   let current: Entity | null = null;
 
-  for (let index = 0; index < pairs.length; index += 1) {
-    const [code, value] = pairs[index];
-    if (code === 9 && value === "$INSUNITS") unit = Number(pairs[index + 1]?.[1]) || 0;
+  // A large file holds tens of millions of lines, so they are read in place and never all kept at once.
+  for (let at = 0; at < text.length; ) {
+    const middle = text.indexOf("\n", at);
+    if (middle < 0) break;
+    const stop = text.indexOf("\n", middle + 1);
+    const code = Number(text.slice(at, middle));
+    const value = text.slice(middle + 1, stop < 0 ? text.length : stop).trim();
+    at = stop < 0 ? text.length : stop + 1;
+
+    if (before === "$INSUNITS") unit = Number(value) || 0;
+    else if (before === "SECTION") section = value;
+    before = (code === 9 && value === "$INSUNITS") || (code === 0 && value === "SECTION") ? value : "";
     if (code === 0) {
       current = null;
-      if (value === "SECTION") {
-        section = pairs[index + 1]?.[1] ?? "";
-        continue;
-      }
+      if (value === "SECTION") continue;
       if (value === "ENDSEC") {
         section = "";
         continue;
@@ -148,7 +152,7 @@ export function readDxf(text: string) {
         (section === "ENTITIES" ? entities : block!.e).push(current);
       }
     } else if (current) {
-      current.g.push([code, value]);
+      if (USED.has(code) || current.t === "HATCH") current.g.push([code, value]);
       if (current.t === "BLOCK" && block) {
         if (code === 2) block.name = value;
         if (code === 10) block.b[0] = Number(value);
@@ -157,6 +161,7 @@ export function readDxf(text: string) {
     }
   }
 
+  onStage("building");
   const entries: CadBlock[] = blocks.map((item) => ({ name: item.name, basePoint: { x: item.b[0], y: item.b[1] }, entities: convert(item.e) }));
   return drawingFromDatabase({ header: { INSUNITS: unit }, entities: convert(entities), tables: { BLOCK_RECORD: { entries } } });
 }

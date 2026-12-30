@@ -30,36 +30,38 @@ const CLUTTER_LAYER =
 /** Drawings bound into another file carry its name in front, such as `FURNITURE PLAN$0$WALL`. Only the last part is the layer. */
 const ownName = (name: string) => name.split(/\$\d+\$|\|/).pop()!;
 
-export function isClutterLayer(name: string) {
-  return CLUTTER_LAYER.test(ownName(name));
+/** Remembers the answer for each layer, because a large drawing asks about the same few names millions of times. */
+function perLayer(test: (name: string) => boolean) {
+  const known = new Map<string, boolean>();
+  return (name: string) => {
+    let answer = known.get(name);
+    if (answer === undefined) known.set(name, (answer = test(name)));
+    return answer;
+  };
 }
 
-export function isStairLayer(name: string) {
-  return /stair|(?:^|[-_ ])strs?(?:$|[-_ ])|treppe|escalera|escalier/i.test(ownName(name)) && !/text|dim|anno|rail/i.test(ownName(name));
-}
+export const isClutterLayer = perLayer((name) => CLUTTER_LAYER.test(ownName(name)));
 
-export function isWallLayer(name: string) {
+export const isStairLayer = perLayer((name) => /stair|(?:^|[-_ ])strs?(?:$|[-_ ])|treppe|escalera|escalier/i.test(ownName(name)) && !/text|dim|anno|rail/i.test(ownName(name)));
+
+export const isWallLayer = perLayer((name) => {
   const own = ownName(name);
   return WALL_LAYER.test(own) && !WALL_SKIP.test(own) && !isClutterLayer(own);
-}
+});
 
 export function isWallHatchLayer(name: string) {
   const own = ownName(name);
   return (/glaz|glass|hatch|struct|rcc|concrete/i.test(own) || WALL_LAYER.test(own)) && !/furn|plnt|equip|title|text/i.test(own) && !isClutterLayer(own);
 }
 
-export function isOccupyLayer(name: string) {
+export const isOccupyLayer = perLayer((name) => {
   const own = ownName(name);
   return OCCUPY_LAYER.test(own) && !OCCUPY_SKIP.test(own) && !isClutterLayer(own);
-}
+});
 
-export function isOpenLayer(name: string) {
-  return OPEN_LAYER.test(ownName(name)) && !isClutterLayer(name);
-}
+export const isOpenLayer = perLayer((name) => OPEN_LAYER.test(ownName(name)) && !isClutterLayer(name));
 
-export function isDoorLayer(name: string) {
-  return /door/i.test(ownName(name)) && !isClutterLayer(name);
-}
+export const isDoorLayer = perLayer((name) => /door/i.test(ownName(name)) && !isClutterLayer(name));
 
 export function isSanitaryLayer(name: string) {
   return /sanit|plumb|toilet|urinal|basin|(?:^|[-_ ])wc(?:$|[-_ ])/i.test(name) && !/text|dim|anno/i.test(name);
@@ -237,17 +239,19 @@ function bulgePoints(start: Vertex, end: Vertex): Point[] {
   ]);
 }
 
+/** A white sheet. Large drawings are read in a worker, which has no page to make a canvas from. */
 function blank(width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
+  const [w, h] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))];
+  const canvas = typeof document === "undefined" ? (new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement) : document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
   const context = canvas.getContext("2d")!;
   context.fillStyle = "#fff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillRect(0, 0, w, h);
   return canvas;
 }
 
-function percentile(sorted: number[], share: number) {
+function percentile(sorted: ArrayLike<number>, share: number) {
   if (!sorted.length) return 0;
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * share)))];
 }
@@ -327,13 +331,14 @@ function occupyRun(points: Point[], seed: Box, metre: number): Box | null {
     const key = Math.floor(x / bin);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const peak = Math.max(...counts.values(), 1);
+  let peak = 1;
+  for (const count of counts.values()) peak = Math.max(peak, count);
   const dense = [...counts.entries()]
     .filter(([, count]) => count >= Math.max(4, peak * 0.02))
     .map(([key]) => key)
     .sort((left, right) => left - right);
-  const xs = points.map(([x]) => x);
-  const spanBins = Math.max(1, Math.ceil((Math.max(...xs) - Math.min(...xs)) / bin));
+  const reach = spanOf(points)!;
+  const spanBins = Math.max(1, Math.ceil((reach.x1 - reach.x0) / bin));
   if (!dense.length || dense.length <= 6 || dense.length < spanBins * 0.28) return spanOf(points);
   const runs: Array<{ x0: number; x1: number; n: number }> = [];
   let start = dense[0];
@@ -492,9 +497,10 @@ function strokeKind(path: CadPath): "wall" | "open" | "fine" {
 
 /** The size of the drawing without the few stray items that often sit far away from it. */
 function coreSpan(paths: CadPath[]) {
-  const ends = paths.flatMap((path) => [path[0], path[path.length - 1]]);
   const along = (axis: 0 | 1) => {
-    const sorted = ends.map((point) => point[axis]).sort((left, right) => left - right);
+    const sorted = new Float64Array(paths.length * 2);
+    paths.forEach((path, index) => sorted.set([path[0][axis], path[path.length - 1][axis]], index * 2));
+    sorted.sort();
     return percentile(sorted, 0.95) - percentile(sorted, 0.05);
   };
   return Math.max(along(0), along(1), 0.001);
@@ -508,7 +514,12 @@ function readingScore({ cad: { shell } }: Assembled) {
 }
 
 /** Reads a drawing by its layer names first, then by the shape of its lines when the names do not lead to a building. */
-export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = [], fittings: CadFitting[] = []): Assembled {
+export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[] = [], fittings: CadFitting[] = []) {
+  const { paint, ...drawing } = bestReading(paths, labels, symbols, unit, hatches, fittings);
+  return { ...drawing, canvas: paint() };
+}
+
+function bestReading(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unit: number, hatches: CadHatchRing[], fittings: CadFitting[]): Assembled {
   if (!paths.length) {
     throw new Error("No lines were found in this drawing. Export the plan view from model space and import it again.");
   }
@@ -530,7 +541,6 @@ export function assembleCadDrawing(paths: CadPath[], labels: CadLabel[], symbols
 function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[], unitScale: number, hatches: CadHatchRing[], fittings: CadFitting[]) {
   const wallPaths = paths.filter((path) => path.wl);
   const occupyPaths = paths.filter((path) => isOccupyLayer(path.layer || ""));
-  const raw = spanOf(paths.flatMap((path) => path))!;
   const metre = 1 / Math.max(unitScale, 1e-9);
   const seeds = labels
     .filter(([, , label]) => {
@@ -544,7 +554,7 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
     plan?.box ??
     floorPlate(source.length ? source : wallPaths, occupyPaths.length >= 4 ? occupyPaths : source, seeds, metre) ??
     plateBox(paths.flatMap((path) => [path[0], path[path.length - 1]])) ??
-    raw;
+    spanOf(paths.flatMap((path) => path))!;
   const x0 = plate.x0;
   const y0 = plate.y0;
   const x1 = plate.x1;
@@ -555,14 +565,7 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
   const drawn = paths.filter((path) => overlaps(path, plate, pad));
   const visible = drawn.length ? drawn : paths;
   const scale = 3000 / Math.max(width, height, 0.001);
-  const canvas = blank(width * scale + 72, height * scale + 72);
-  const context = canvas.getContext("2d")!;
   const project = ([x, y]: Point): Point => [36 + (x - x0) * scale, 36 + (y1 - y) * scale];
-  const wallWidth = Math.max(5.2, (0.14 * scale) / unitScale);
-  const openWidth = Math.max(2.4, wallWidth * 0.42);
-  context.lineCap = "square";
-  context.lineJoin = "miter";
-  context.fillStyle = "#101722";
   // Walls can run the whole length of a building, so a floor finish is told apart by its thickness and not its reach.
   const solids = hatches.filter((hatch) => {
     if (!isWallHatchLayer(hatch.layer) || hatch.ring.length < 3 || !overlaps(hatch.ring as CadPath, plate, pad)) return false;
@@ -572,44 +575,60 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
     const area = polygonArea(hatch.ring) - rings.slice(1).reduce((sum, hole) => sum + polygonArea(hole), 0);
     return (2 * area) / Math.max(rings.reduce((sum, ring) => sum + polygonPerimeter(ring), 0), 1e-9) < 0.8 * metre;
   });
-  for (const hatch of solids) {
-    context.beginPath();
-    for (const ring of [hatch.ring, ...(hatch.holes ?? [])]) {
-      ring.forEach((point, index) => {
-        const [px, py] = project(point);
-        if (index) context.lineTo(px, py);
-        else context.moveTo(px, py);
-      });
-      context.closePath();
-    }
-    context.fill("evenodd");
-  }
-  for (const kind of ["fine", "open", "wall"] as const) {
-    context.strokeStyle = kind === "fine" ? "#5b6570" : "#101722";
-    context.lineWidth = kind === "wall" ? wallWidth : kind === "open" ? openWidth : 1.15;
-    context.beginPath();
-    for (const path of visible) {
-      if (strokeKind(path) !== kind) continue;
-      path.forEach((point, index) => {
-        const [px, py] = project(point);
-        if (index) context.lineTo(px, py);
-        else context.moveTo(px, py);
-      });
-    }
-    context.stroke();
-  }
-  context.fillStyle = "#101722";
   const plateLabels = labels.filter(([point]) => inside(point, plate, pad));
   const plateSymbols = symbols.filter(([point]) => inside(point, plate, pad));
-  for (const [point, size, label, kind] of plateLabels) {
-    const found = classifyLabel(label);
-    if (!found || (found.kind === "other" && !found.wall)) continue;
-    const pixels = size * scale;
-    if (pixels <= 4 || pixels >= 220) continue;
-    context.font = `${Math.max(11, pixels * 1.15)}px sans-serif`;
-    const [x, y] = project(point);
-    context.fillText(label, x, y + (kind === "MTEXT" ? pixels : 0));
-  }
+  /** The sheet as drawn. It takes seconds on a large file, so it is only painted when no structure was recognised. */
+  const paintSheet = () => {
+    const canvas = blank(width * scale + 72, height * scale + 72);
+    const context = canvas.getContext("2d")!;
+    const wallWidth = Math.max(5.2, (0.14 * scale) / unitScale);
+    const openWidth = Math.max(2.4, wallWidth * 0.42);
+    context.lineCap = "square";
+    context.lineJoin = "miter";
+    context.fillStyle = "#101722";
+    for (const hatch of solids) {
+      context.beginPath();
+      for (const ring of [hatch.ring, ...(hatch.holes ?? [])]) {
+        ring.forEach((point, index) => {
+          const [px, py] = project(point);
+          if (index) context.lineTo(px, py);
+          else context.moveTo(px, py);
+        });
+        context.closePath();
+      }
+      context.fill("evenodd");
+    }
+    for (const kind of ["fine", "open", "wall"] as const) {
+      context.strokeStyle = kind === "fine" ? "#5b6570" : "#101722";
+      context.lineWidth = kind === "wall" ? wallWidth : kind === "open" ? openWidth : 1.15;
+      context.beginPath();
+      let pending = 0;
+      for (const path of visible) {
+        if (strokeKind(path) !== kind) continue;
+        path.forEach((point, index) => {
+          const [px, py] = project(point);
+          if (index) context.lineTo(px, py);
+          else context.moveTo(px, py);
+        });
+        // One stroke through a very long path is far slower than the same lines in several strokes.
+        if ((pending += 1) % 5000) continue;
+        context.stroke();
+        context.beginPath();
+      }
+      context.stroke();
+    }
+    context.fillStyle = "#101722";
+    for (const [point, size, label, kind] of plateLabels) {
+      const found = classifyLabel(label);
+      if (!found || (found.kind === "other" && !found.wall)) continue;
+      const pixels = size * scale;
+      if (pixels <= 4 || pixels >= 220) continue;
+      context.font = `${Math.max(11, pixels * 1.15)}px sans-serif`;
+      const [x, y] = project(point);
+      context.fillText(label, x, y + (kind === "MTEXT" ? pixels : 0));
+    }
+    return canvas;
+  };
 
   const at = (point: Point, text: string) => {
     const [x, y] = project(point);
@@ -635,16 +654,20 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
   ];
 
   const toStudio = ([x, y]: Point): Point => [(x - x0) * unitScale, (y1 - y) * unitScale];
+  const doorBlocks = new Set<number | undefined>();
+  for (const path of visible) if (path.group && strokeKind(path) !== "fine") doorBlocks.add(path.group);
+  const toModel = (path: CadPath) => ({
+    kind: strokeKind(path),
+    layer: path.layer || "0",
+    points: path.map(toStudio),
+    ...(path.arc ? { arc: { x: toStudio([path.arc.x, path.arc.y])[0], y: toStudio([path.arc.x, path.arc.y])[1], r: path.arc.r * unitScale } } : {}),
+    ...(path.group ? { group: path.group } : {}),
+  });
   const cad: CadModel = {
     W: width * unitScale,
     D: height * unitScale,
-    paths: visible.map((path) => ({
-      kind: strokeKind(path),
-      layer: path.layer || "0",
-      points: path.map(toStudio),
-      ...(path.arc ? { arc: { x: toStudio([path.arc.x, path.arc.y])[0], y: toStudio([path.arc.x, path.arc.y])[1], r: path.arc.r * unitScale } } : {}),
-      ...(path.group ? { group: path.group } : {}),
-    })),
+    // The structure is read from walls, openings, and stairs, and a door leaf may be any line in the block of its swing.
+    paths: visible.filter((path) => strokeKind(path) !== "fine" || isStairLayer(path.layer || "0") || doorBlocks.has(path.group)).map(toModel),
     labels: plateLabels
       .filter(([, , label]) => label.trim())
       .map((entry) => {
@@ -657,14 +680,17 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
 
   const built = buildShell(cad);
   if (built && plan?.others) built.shell.issues.unshift(`This file holds ${plan.others + 1} separate plans. The largest one was imported.`);
-  if (!built) return { canvas, widthMetres: width * unitScale, labels: read, cad, plate: [36, 36, width * scale, height * scale] as Plate };
-  const moved: CadModel = { ...moveCadModel(cad, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
-  // The import preview shows the structure that will be converted, at the same crop.
+  if (!built) return { paint: paintSheet, widthMetres: width * unitScale, labels: read, cad, plate: [36, 36, width * scale, height * scale] as Plate };
+  // Once the structure is known its lines are only a record, so the furniture around them is not saved with the project.
+  const moved: CadModel = { ...moveCadModel({ ...cad, paths: cad.paths.filter((path) => path.kind !== "fine") }, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
   const size = 3000 / Math.max(moved.W, moved.D);
-  const preview = blank(moved.W * size + 72, moved.D * size + 72);
-  paintShell(preview.getContext("2d")!, built.shell, size, 36, 36);
   return {
-    canvas: preview,
+    // The import preview shows the structure that will be converted, at the same crop.
+    paint: () => {
+      const preview = blank(moved.W * size + 72, moved.D * size + 72);
+      paintShell(preview.getContext("2d")!, built.shell, size, 36, 36);
+      return preview;
+    },
     widthMetres: moved.W,
     labels: read.map((label) => ({
       ...label,

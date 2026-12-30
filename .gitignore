@@ -50,3 +50,6 @@ web/next-env.d.ts
 coverage/
 test-results/
 playwright-report/
+
+# copied from node_modules before every build
+web/public/vendor/libredwg/

@@ -118,9 +118,9 @@ function ringHas(ring: Ring, x: number, y: number) {
   if (x < index.x0 || y < index.y0 || x > index.x1 || y > index.y1) return false;
   let inside = false;
   for (const at of index.rows[Math.max(0, Math.min(index.rows.length - 1, Math.floor((y - index.y0) / index.band)))]) {
-    const [x1, y1] = ring[at];
-    const [x2, y2] = ring[at ? at - 1 : ring.length - 1];
-    if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1 + 1e-12) + x1) inside = !inside;
+    const a = ring[at];
+    const b = ring[at ? at - 1 : ring.length - 1];
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1] + 1e-12) + a[0]) inside = !inside;
   }
   return inside;
 }
@@ -191,14 +191,17 @@ export function edgeDistance(shape: Shape, x: number, y: number) {
   let best = Infinity;
   for (const ring of [shape.ring, ...shape.holes]) {
     for (let index = 0; index < ring.length; index += 1) {
-      const [ax, ay] = ring[index];
-      const [bx, by] = ring[(index + 1) % ring.length];
-      const [dx, dy] = [bx - ax, by - ay];
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+      const a = ring[index];
+      const b = ring[index + 1 < ring.length ? index + 1 : 0];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      const ox = x - a[0] - t * dx;
+      const oy = y - a[1] - t * dy;
+      best = Math.min(best, ox * ox + oy * oy);
     }
   }
-  return best;
+  return Math.sqrt(best);
 }
 
 /** The point with the most clear space around it, so a label never sits on a wall. */

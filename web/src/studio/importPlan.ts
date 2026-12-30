@@ -1,5 +1,4 @@
-import { readDwg } from "./importDwg";
-import { readDxf } from "./importDxf";
+import { readCadFile, type CadDrawing, type CadFormat, type CadStage } from "./cadFile";
 import { rotateCadModel, type CadModel } from "./cadModel";
 import { cadLabels, readImageLabels, readImageReading, readPdfLabels, readPdfSize, type PlanLabel } from "./planLabels";
 import { guessFloorCrop } from "./tracePlan";
@@ -126,35 +125,46 @@ export async function rotateImported(plan: ImportedPlan): Promise<ImportedPlan> 
   };
 }
 
-function fromCad(name: string, drawing: Awaited<ReturnType<typeof readDwg>>) {
-  const raster = rasterize(drawing.canvas, drawing.canvas.width, drawing.canvas.height);
-  const scale = raster.width / drawing.canvas.width;
-  return withCrop(
-    {
-      name,
-      src: raster.src,
-      width: raster.width,
-      height: raster.height,
-      suggestedWidth: drawing.widthMetres,
-      suggestedDepth: drawing.cad.D,
-      page: 1,
-      pages: 1,
-      labels: cadLabels(drawing.labels),
-      // The floor itself, without the blank margin around it, so one drawn metre stays one metre.
-      crop: drawing.plate.map((value) => value * scale) as CropBox,
-      cropLocked: true,
-      cad: drawing.cad,
-    },
-    raster.canvas,
-  );
+function fromCad(name: string, drawing: CadDrawing) {
+  return withCrop({
+    name,
+    src: drawing.src,
+    width: drawing.width,
+    height: drawing.height,
+    suggestedWidth: drawing.widthMetres,
+    suggestedDepth: drawing.cad.D,
+    page: 1,
+    pages: 1,
+    labels: cadLabels(drawing.labels),
+    // The floor itself, without the blank margin around it, so one drawn metre stays one metre.
+    crop: drawing.plate,
+    cropLocked: true,
+    cad: drawing.cad,
+  });
 }
 
-export async function readFloorPlan(file: File): Promise<ImportedPlan> {
+/** CAD drawings are read piece by piece in a worker. Pictures and PDFs are opened whole by the page. */
+const MOST_CAD = 100 * 1024 * 1024;
+const MOST_PICTURE = 40_000_000;
+
+/** Says why a file is too large to open, or nothing when it is fine. */
+export function tooLarge(size: number, cad: boolean) {
+  if (cad) return size > MOST_CAD ? "This drawing is over 100 MB. Purge it or save only the floor you need, then import that." : null;
+  return size > MOST_PICTURE ? "This file is over 40 MB. Export a smaller PDF or image, or import the DWG or DXF." : null;
+}
+
+export function cadFormat(name: string, type: string): CadFormat | null {
+  if (/\.dwg$/i.test(name) || type === "image/vnd.dwg" || type === "application/acad") return "dwg";
+  return /\.dxf$/i.test(name) ? "dxf" : null;
+}
+
+export async function readFloorPlan(file: File, options: { onStage?: (stage: CadStage) => void; signal?: AbortSignal } = {}): Promise<ImportedPlan> {
   const name = file.name.toLowerCase();
-  if (file.size > 40_000_000) throw new Error("This file is over 40 MB. Export a smaller PDF, DWG, DXF, or image.");
   if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
-  if (/\.dwg$/.test(name) || file.type === "image/vnd.dwg" || file.type === "application/acad") return fromCad(file.name, await readDwg(await file.arrayBuffer()));
-  if (/\.dxf$/.test(name)) return fromCad(file.name, readDxf(await file.text()));
+  const format = cadFormat(file.name, file.type);
+  const refused = tooLarge(file.size, Boolean(format));
+  if (refused) throw new Error(refused);
+  if (format) return fromCad(file.name, await readCadFile(file, format, RASTER_QUALITY, options));
   if (/\.pdf$/.test(name) || file.type === "application/pdf") {
     const pdf = await file.arrayBuffer();
     try {

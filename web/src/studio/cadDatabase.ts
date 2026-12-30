@@ -12,6 +12,7 @@ import {
   markPath,
   nestRings,
   pathFrom,
+  spanOf,
   type CadArc,
   type CadFitting,
   type CadHatchRing,
@@ -46,7 +47,8 @@ type EntitySpline = CadEntity & { controlPoints?: EntityPoint[]; fitPoints?: Ent
 type EntityText = CadEntity & { text: string; startPoint?: EntityPoint; insertionPoint?: EntityPoint; endPoint?: EntityPoint; textHeight?: number; rotation?: number; halign?: number; valign?: number; attachmentPoint?: number; extentsWidth?: number };
 type EntityHatch = CadEntity & { solidFill?: number; boundaryPaths?: Parameters<typeof hatchRings>[0] };
 export type CadLayer = { name: string; off?: boolean; frozen?: boolean };
-export type CadBlock = { name: string; basePoint: EntityPoint; entities: CadEntity[] };
+/** `skipped` counts entities the DWG reader left out because their layers are never drawn. */
+export type CadBlock = { name: string; basePoint: EntityPoint; entities: CadEntity[]; skipped?: number };
 /** What either file format is read into. Angles are in radians. */
 export type CadDatabase = {
   header: { INSUNITS?: number };
@@ -63,8 +65,30 @@ function textPoint(entity: EntityText): Point {
   return [point.x, point.y];
 }
 
+/** Lines that are neither walls nor openings beyond this many add minutes of reading and nothing to the building. */
+const MOST_DETAIL = 400_000;
+/** A few nested blocks can repeat each other into billions of lines, so reading has to end somewhere. */
+const MOST_LINES = 4_000_000;
+
+/** Keeps every wall and opening and the largest of the other lines. */
+function withoutSpecks(paths: CadPath[], most: number) {
+  const fine = paths.reduce((sum, path) => sum + Number(path.kind === "fine"), 0);
+  if (fine <= most) return paths;
+  const sizeOf = (path: CadPath) => {
+    const box = spanOf(path)!;
+    return Math.max(box.x1 - box.x0, box.y1 - box.y0);
+  };
+  const sizes = new Float64Array(fine);
+  let at = 0;
+  for (const path of paths) if (path.kind === "fine") sizes[(at += 1) - 1] = sizeOf(path);
+  sizes.sort();
+  const least = sizes[fine - most];
+  let room = most;
+  return paths.filter((path) => path.kind !== "fine" || (sizeOf(path) >= least && (room -= 1) >= 0));
+}
+
 /** Explodes blocks and sorts model space into walls, doors, fixtures, hatches, and names. */
-export function drawingFromDatabase(db: CadDatabase) {
+export function drawingFromDatabase(db: CadDatabase, limits = { detail: MOST_DETAIL, lines: MOST_LINES }) {
   const blocks = new Map(db.tables.BLOCK_RECORD.entries.map((entry) => [entry.name, entry]));
   const paths: CadPath[] = [];
   const labels: CadLabel[] = [];
@@ -73,6 +97,7 @@ export function drawingFromDatabase(db: CadDatabase) {
   const fittings: CadFitting[] = [];
   let count = 0;
   let groups = 0;
+  let cut = false;
   const off = new Set<string>();
   const frozen = new Set<string>();
   for (const layer of db.tables.LAYER?.entries ?? []) {
@@ -92,7 +117,11 @@ export function drawingFromDatabase(db: CadDatabase) {
   };
 
   const walk = (items: CadEntity[], transform: (point: Point) => Point, depth: number, layer = "0", inFixture = false, group = 0) => {
-    for (let index = 0; index < items.length && count < 180000; index += 1) {
+    for (let index = 0; index < items.length; index += 1) {
+      if (count >= limits.lines) {
+        cut = true;
+        return;
+      }
       const entity = items[index];
       if (entity.isInPaperSpace || entity.isVisible === false) continue;
       const name = layerOf(entity, layer);
@@ -167,7 +196,7 @@ export function drawingFromDatabase(db: CadDatabase) {
         const cosine = Math.cos(rotation);
         const sine = Math.sin(rotation);
         const fixture = inFixture ? null : fixtureForBlock(insert.name);
-        const sanitary = !inFixture && (Boolean(fixture) || (isSanitaryLayer(name) && block.entities.length < 900));
+        const sanitary = !inFixture && (Boolean(fixture) || (isSanitaryLayer(name) && block.entities.length + (block.skipped ?? 0) < 900));
         const glass = !inFixture && isOpenLayer(name) && block.entities.some((item) => item.type === "INSERT" && /handle|pivot|patch/i.test((item as EntityInsert).name));
         const firstPath = paths.length;
         const firstLabel = labels.length;
@@ -206,5 +235,10 @@ export function drawingFromDatabase(db: CadDatabase) {
   };
 
   walk(db.entities, (point) => point, 0);
-  return assembleCadDrawing(paths, labels, symbols, db.header.INSUNITS ?? 0, hatches, fittings);
+  const kept = withoutSpecks(paths, limits.detail);
+  const drawing = assembleCadDrawing(kept, labels, symbols, db.header.INSUNITS ?? 0, hatches, fittings);
+  const issues = drawing.cad.shell?.issues;
+  if (kept.length < paths.length) issues?.unshift(`This file holds ${paths.length.toLocaleString("en-US")} lines. The smallest ${(paths.length - kept.length).toLocaleString("en-US")} on layers that are not named as walls, doors, or glass were left out.`);
+  if (cut) issues?.unshift(`This file holds more than ${limits.lines.toLocaleString("en-US")} lines once its blocks are opened. The rest were not read, so check the plan for missing parts.`);
+  return drawing;
 }

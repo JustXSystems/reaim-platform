@@ -858,7 +858,7 @@ export async function floorPicture(underlay: Underlay) {
 }
 
 export async function convertUnderlay(underlay: Underlay): Promise<{ entities: Entity[]; rooms: number; walls: number; shell?: Shell | null }> {
-  if (underlay.cad?.paths.length) {
+  if (underlay.cad?.shell || underlay.cad?.paths.length) {
     const { roomsFromCad } = await import("./cadRooms");
     const vector = roomsFromCad(underlay.cad, underlay.W, underlay.D);
     if (vector.rooms) return vector;

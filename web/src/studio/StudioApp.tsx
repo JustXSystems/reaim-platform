@@ -37,6 +37,7 @@ import { DEFAULT_LAYERS, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
+import { CAD_STAGES, warmCadReader, type CadStage } from "./cadFile";
 import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
@@ -146,6 +147,8 @@ export function StudioApp({
   const [future, setFuture] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState<ImportedPlan | null>(null);
+  const [reading, setReading] = useState<{ name: string; stage: CadStage | null } | null>(null);
+  const readingFile = useRef<AbortController | null>(null);
   const [verifying, setVerifying] = useState<VerifyReport | null>(null);
   const [before, setBefore] = useState<LayoutDoc | null>(null);
   const [importWidth, setImportWidth] = useState(state.brief.W);
@@ -288,6 +291,15 @@ export function StudioApp({
     const timer = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    // The CAD reader is a few megabytes, so it is fetched once the page has settled and is ready when a drawing arrives.
+    const timer = window.setTimeout(warmCadReader, 1500);
+    return () => {
+      window.clearTimeout(timer);
+      readingFile.current?.abort();
+    };
+  }, []);
 
   const replaceDoc = (nextDoc: LayoutDoc, shouldCommit: boolean) => {
     const next = { ...state, opt: { ...state.opt, [state.cur]: nextDoc } };
@@ -847,8 +859,18 @@ export function StudioApp({
       }
       return;
     }
+    readingFile.current?.abort();
+    const control = new AbortController();
+    readingFile.current = control;
+    setReading({ name: file.name, stage: null });
     try {
-      const drawing = await readFloorPlan(file);
+      const drawing = await readFloorPlan(file, {
+        signal: control.signal,
+        onStage: (stage) => {
+          if (readingFile.current === control) setReading({ name: file.name, stage });
+        },
+      });
+      if (control.signal.aborted) return;
       const catalogWidth = sample?.widthM && sample.widthM >= 2 ? sample.widthM : undefined;
       setImporting({
         ...drawing,
@@ -862,7 +884,12 @@ export function StudioApp({
       });
       setImportWidth(catalogWidth ?? (drawing.suggestedWidth && drawing.suggestedWidth >= 2 ? drawing.suggestedWidth : doc.W));
     } catch (error) {
-      setToast(error instanceof Error ? error.message : "This file could not be opened.");
+      if (!control.signal.aborted) setToast(error instanceof Error ? error.message : "This file could not be opened.");
+    } finally {
+      if (readingFile.current === control) {
+        readingFile.current = null;
+        setReading(null);
+      }
     }
   };
 
@@ -1468,7 +1495,20 @@ export function StudioApp({
             onCancel={() => setImporting(null)}
           />
         ) : null}
-        {toast ? <div className="studio-toast">{toast}</div> : null}
+        {reading ? (
+          <div className="studio-toast studio-reading" role="status">
+            <span className="studio-reading-bar" aria-hidden="true" />
+            <span>
+              <strong>{reading.name}</strong>
+              {reading.stage ? CAD_STAGES[reading.stage] : "Opening the file"}
+            </span>
+            <button type="button" onClick={() => readingFile.current?.abort()}>
+              Cancel
+            </button>
+          </div>
+        ) : toast ? (
+          <div className="studio-toast">{toast}</div>
+        ) : null}
       </main>
 
       <aside className="studio-panel right">
