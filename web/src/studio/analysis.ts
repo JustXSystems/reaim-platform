@@ -1,27 +1,52 @@
 import { kbNum } from "@/knowledge/runtime";
 import { clamp, COVER_LABEL, FINISHES, FLOOR_RATES, FLOORS, FURNITURE, furnitureSpec, isRoom, onFloor, type FurnitureSpec, type LibraryGroup } from "./catalog";
-import { doorAt, entityName, hit, inside, rect, solidBox } from "./geometry";
-import { polygonPerimeter, roomArea } from "./roomShape";
+import { crossesRing, overlapDepth, shellBlock, type ShellBlock } from "./collide";
+import { doorAt, entityName, footprint, hit, inside, rect, solidBox, solidRing, turn } from "./geometry";
+import { fromRings, intersect, regionArea } from "./planGeometry";
+import { pointInPolygon, polygonPerimeter, roomArea } from "./roomShape";
 import { floorArea, floorPerimeter, outsideDoors, shellBlocked, shellRoomOf } from "./shell";
-import type { BoqResult, Clash, LayoutDoc, Look, Metrics, WalkResult } from "./types";
+import type { BoqResult, Clash, Entity, LayoutDoc, Look, Metrics, WalkResult } from "./types";
+
+const BLOCKED: Record<ShellBlock, string> = {
+  outside: "is outside the building",
+  wall: "cuts through a wall",
+  column: "stands in a column",
+  glazing: "cuts through the glazing",
+  fixture: "stands on a washroom fixture",
+  stairs: "stands on the stairs",
+  lift: "stands in a lift or shaft",
+  door: "blocks a door",
+};
+
+/** True when the outlines of two items or rooms overlap, at any angle and in any shape. */
+function shapesClash(a: Entity, b: Entity) {
+  if (a.poly || b.poly) return regionArea(intersect(fromRings([footprint(a)]), fromRings([footprint(b)]))) > 0.05;
+  return (Number.isInteger(a.r) && Number.isInteger(b.r)) || overlapDepth(footprint(a), footprint(b)) > 0.03;
+}
 
 export function clashes(doc: LayoutDoc): Clash[] {
   const out: Clash[] = [];
+  const { shell } = doc;
   const floor = { x: 0, y: 0, w: doc.W, d: doc.D };
   const items = [];
-  // Rooms read from a drawing share walls, never floor. Only their boxes overlap.
-  const drawn = new Set(doc.shell ? doc.ents.filter((entity) => isRoom(entity) && shellRoomOf(doc.shell, entity)).map((entity) => entity.id) : []);
+  // Rooms read from a drawing share walls, never floor, and the walls themselves are checked below.
+  const drawn = new Set(shell ? doc.ents.filter((entity) => isRoom(entity) && shellRoomOf(shell, entity)).map((entity) => entity.id) : []);
   for (const entity of doc.ents) {
     const box = rect(entity);
     if (!isRoom(entity) && !onFloor(entity)) {
-      if (!inside(box, floor, 0.2)) out.push([entity.id, entity.id, `${entityName(entity)} is outside the floor`]);
+      const off = shell ? !shell.outline.some((ring) => pointInPolygon([entity.x, entity.y], ring, 0.2)) : !inside(box, floor, 0.2);
+      if (off) out.push([entity.id, entity.id, `${entityName(entity)} is outside the ${shell ? "building" : "floor"}`]);
       continue;
     }
     items.push({ entity, box });
   }
   for (let i = 0; i < items.length; i += 1) {
     const a = items[i];
-    if (!inside(a.box, floor, 0.05)) out.push([a.entity.id, a.entity.id, `${entityName(a.entity)} is outside the floor`]);
+    if (shell && !isRoom(a.entity)) {
+      // Partitions are meant to meet walls and columns.
+      const block = shellBlock(shell, footprint(a.entity, -0.03), furnitureSpec(a.entity).part ? ["wall", "column", "glazing"] : []);
+      if (block) out.push([a.entity.id, a.entity.id, `${entityName(a.entity)} ${BLOCKED[block]}`]);
+    } else if (!drawn.has(a.entity.id) && !inside(a.box, floor, 0.05)) out.push([a.entity.id, a.entity.id, `${entityName(a.entity)} is outside the floor`]);
     for (let j = i + 1; j < items.length; j += 1) {
       const b = items[j];
       if (!hit(a.box, b.box, 0.03)) continue;
@@ -31,14 +56,14 @@ export function clashes(doc: LayoutDoc): Clash[] {
       const partB = !roomB && furnitureSpec(b.entity)?.part;
       if ((partA && partB) || ((partA || partB) && !hit(a.box, b.box, 0.25))) continue;
       if (drawn.has(a.entity.id) && drawn.has(b.entity.id)) continue;
-      if (roomA && roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity)}`]);
-      else if (!roomA && !roomB) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${entityName(b.entity).toLowerCase()}`]);
-      else {
+      if (roomA === roomB) {
+        if (shapesClash(a.entity, b.entity)) out.push([a.entity.id, b.entity.id, `${entityName(a.entity)} overlaps ${roomA ? entityName(b.entity) : entityName(b.entity).toLowerCase()}`]);
+      } else {
         const room = roomA ? a : b;
         const item = roomA ? b : a;
-        if (room.entity.wall !== "open" && !inside(item.box, room.box, 0.05)) {
-          out.push([item.entity.id, room.entity.id, `${entityName(item.entity)} cuts through ${entityName(room.entity)} wall`]);
-        }
+        if (room.entity.wall === "open" || drawn.has(room.entity.id)) continue;
+        const cuts = room.entity.poly || !Number.isInteger(item.entity.r) ? crossesRing(footprint(item.entity, -0.05), footprint(room.entity)) : !inside(item.box, room.box, 0.05);
+        if (cuts) out.push([item.entity.id, room.entity.id, `${entityName(item.entity)} cuts through ${entityName(room.entity)} wall`]);
       }
     }
   }
@@ -75,7 +100,8 @@ export function walk(doc: LayoutDoc): WalkResult {
         fill(side, open);
       }
     } else if (onFloor(entity)) {
-      fill(solidBox(entity));
+      const ring = Number.isInteger(entity.r) ? null : solidRing(entity);
+      fill(solidBox(entity), ring ? (x, y) => pointInPolygon([x, y], ring) : undefined);
     }
   }
   const buckets: number[][] = [[]];
@@ -111,12 +137,7 @@ export function walk(doc: LayoutDoc): WalkResult {
   let far: string | null = null;
   const routes: WalkResult["routes"] = [];
   const seatCell = (entity: LayoutDoc["ents"][number]) => {
-    const [ox, oy] = [
-      [0, 0.45],
-      [-0.45, 0],
-      [0, -0.45],
-      [0.45, 0],
-    ][entity.r & 3];
+    const [ox, oy] = turn(0, 0.45, entity.r);
     const i = Math.floor((entity.x + ox) / g);
     const j = Math.floor((entity.y + oy) / g);
     let value = Infinity;

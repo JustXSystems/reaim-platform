@@ -1,6 +1,8 @@
 import { furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
 import { ACCESSIBLE_NAME, countFixtures, hasFixtures } from "@/studio/fixtures";
-import { doorAt, inside, rect, solidBox } from "@/studio/geometry";
+import { doorAt, footprint, inside, rect, solidBox } from "@/studio/geometry";
+import { edgeDistance, orientedBox } from "@/studio/planGeometry";
+import { roomArea, roomContainsPoint } from "@/studio/roomShape";
 import type { LayoutDoc } from "@/studio/types";
 import type { BuildingContext, Highlight } from "../types";
 import { cellAt, centre, INF, label, metres, polyline, trace, type Facts, type Room } from "../facts";
@@ -82,8 +84,14 @@ function sanitaryMessage(kind: string, found: number, required: number, people: 
   return `${kind} comply with NBC for ${people} people: ${found} provided, ${required} required.`;
 }
 
-const area = (room: Room) => room.w * room.d;
-const shortSide = (room: Room) => Math.min(room.w, room.d);
+const area = (room: Room) => roomArea(room);
+/** Length and width of a room along its own direction. */
+const sides = (room: Room): [number, number] => {
+  if (!room.poly || room.poly.length < 3) return [Math.max(room.w, room.d), Math.min(room.w, room.d)];
+  const box = orientedBox(room.poly);
+  return [box.long, box.short];
+};
+const shortSide = (room: Room) => sides(room)[1];
 const marks = (rooms: Room[]): Highlight[] => rooms.map((room) => ({ kind: "rect", rect: rect(room) }));
 const names = (rooms: Room[]) => [...new Set(rooms.map(label))].slice(0, 4).join(", ");
 const none = (message: string) => ({ status: "not_applicable" as const, message });
@@ -172,10 +180,15 @@ const turning: Measure = (facts, _rule, required) => {
   };
 };
 
+/** Fittings that belong against a wall, so the passage along the facade does not apply. */
+const WALL_BACKED = new Set<string>(["counter", "fridge", "water", "vending", "store", "tallcab", "racking", "bookshelf", "lockbank", "printer", "plant", "tallplant", "trough", "credenza", "sofa", "sofa2", "banquette", "benchseat", "recep", "recepsmall"]);
+
 const facadeClearance: Measure = (facts, _rule, required) => {
+  const { shell } = facts.doc;
   const enclosed = facts.rooms.filter((room) => room.wall !== "open").map(rect);
   const items = facts.doc.ents.filter((entity) => {
     if (!onFloor(entity) || furnitureSpec(entity)?.part) return false;
+    if (shell) return !WALL_BACKED.has(entity.k) && !facts.rooms.some((room) => room.wall !== "open" && roomContainsPoint(room, entity.x, entity.y));
     const box = solidBox(entity);
     const x = box.x + box.w / 2;
     const y = box.y + box.d / 2;
@@ -183,6 +196,7 @@ const facadeClearance: Measure = (facts, _rule, required) => {
   });
   if (!items.length) return none("This layout has no open-floor furniture along the facade.");
   const gapOf = (entity: (typeof items)[number]) => {
+    if (shell) return Math.min(...footprint(entity).flatMap(([x, y]) => shell.outline.map((ring) => edgeDistance({ ring, holes: [] }, x, y))));
     const box = rect(entity);
     return Math.min(box.x, box.y, facts.doc.W - box.x - box.w, facts.doc.D - box.y - box.d);
   };
@@ -220,7 +234,7 @@ const aisleWidth: Measure = (facts, _rule, required) => {
 
 function fits(room: Room, w: number, d: number) {
   const [a, b] = [Math.min(w, d), Math.max(w, d)];
-  return shortSide(room) >= a - 0.01 && Math.max(room.w, room.d) >= b - 0.01;
+  return shortSide(room) >= a - 0.01 && sides(room)[0] >= b - 0.01;
 }
 
 const toiletSize: Measure = (facts, rule) => {
@@ -245,7 +259,7 @@ const toiletSize: Measure = (facts, rule) => {
       value: good ? 1 : 0,
       entityIds: [shown.id],
       geometry: marks([shown]),
-      message: good ? `${label(shown)} is ${good.w.toFixed(2)} × ${good.d.toFixed(2)} m, meeting ${w} × ${d} m.` : `${label(shown)} is smaller than ${w} × ${d} m.`,
+      message: good ? `${label(shown)} is ${sides(good)[0].toFixed(2)} × ${sides(good)[1].toFixed(2)} m, meeting ${w} × ${d} m.` : `${label(shown)} is smaller than ${w} × ${d} m.`,
     };
   }
   if (counts.accessible) return { value: counts.accessible, message: `The drawing labels an accessible toilet. Check that it is at least ${w} × ${d} m.` };

@@ -3,7 +3,7 @@ import { summaryText } from "@/compliance/present";
 import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { gstRate } from "./analysis";
 import { furnitureSpec, isRoom } from "./catalog";
-import { rect, stretchOf, turn } from "./geometry";
+import { boxRing, footprint, rect, stretchOf } from "./geometry";
 import { shellRoomOf } from "./shell";
 import { doorMarks } from "./shellLabels";
 import { crossOf } from "./shellSvg";
@@ -130,16 +130,12 @@ export function planDxf(doc: LayoutDoc, compliance?: { report: ComplianceReport;
     const spec = furnitureSpec(entity);
     if (spec.mount) {
       const layer = spec.layer === "service" ? `SERVICES_${spec.g.toUpperCase()}` : spec.layer === "kit" ? `FITTINGS_${spec.g.toUpperCase()}` : "FITTINGS";
-      box(layer, rect(entity));
+      ring(layer, footprint(entity));
       continue;
     }
     const [sx] = stretchOf(entity);
     for (const part of spec.p) {
-      const [x, y] = turn(spec.stretch ? part[2] * sx : part[2], part[3], entity.r);
-      const width = part[5] * sx;
-      const W = entity.r & 1 ? part[6] : width;
-      const D = entity.r & 1 ? width : part[6];
-      box(spec.part ? "PARTITIONS" : "FURNITURE", { x: entity.x + x - W / 2, y: entity.y + y - D / 2, w: W, d: D });
+      ring(spec.part ? "PARTITIONS" : "FURNITURE", boxRing(entity.x, entity.y, part[5] * sx, part[6], entity.r, spec.stretch ? part[2] * sx : part[2], part[3]));
     }
   }
   if (compliance) {

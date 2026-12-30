@@ -1,5 +1,6 @@
-import { clamp, FINISHES, LIMITS, SQFT_PER_M2 } from "@/studio/catalog";
-import type { Brief, FinishId, FurnitureKind, Look, OptionId, Rect, RoomKind, WallKind } from "@/studio/types";
+import { clamp, FINISHES, furnitureSpec, LIMITS, SQFT_PER_M2 } from "@/studio/catalog";
+import { boxRing } from "@/studio/geometry";
+import type { Brief, Entity, FinishId, FurnitureKind, Look, OptionId, Rect, RoomKind, WallKind } from "@/studio/types";
 import { kbBool, kbEntries, kbHas, kbList, kbNum, kbStr } from "./runtime";
 
 export type StrategyKey = "optimized" | "balanced" | "premium";
@@ -98,6 +99,13 @@ export function frontZone(box: Rect, kind: string, rotation: number, depth: numb
   return fx !== 0
     ? { x: fx > 0 ? box.x + box.w : box.x - depth, y: box.y + box.d * 0.2, w: depth, d: box.d * 0.6 }
     : { x: box.x + box.w * 0.2, y: fy > 0 ? box.y + box.d : box.y - depth, w: box.w * 0.6, d: depth };
+}
+
+/** The same strip for an item at any angle, as an outline on the plan. */
+export function frontRing(entity: Entity, depth: number) {
+  const spec = furnitureSpec(entity);
+  const sign = FRONT_NEGATIVE.has(entity.k) ? -1 : 1;
+  return boxRing(entity.x, entity.y, (entity.len || spec.w) * 0.6, depth, entity.r, 0, (sign * ((entity.dep || spec.d) + depth)) / 2);
 }
 
 export type AdjacencyRule = { key: string; from: string; to: string; affinity: number; distance: number };

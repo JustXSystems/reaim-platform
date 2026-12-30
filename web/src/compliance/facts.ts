@@ -1,6 +1,8 @@
 import { furnitureSpec, isRoom, onFloor } from "@/studio/catalog";
-import { doorAt, entityName, rect, solidBox } from "@/studio/geometry";
-import { floorArea } from "@/studio/shell";
+import { doorAt, entityName, rect, solidBox, solidRing } from "@/studio/geometry";
+import { edgeDistance } from "@/studio/planGeometry";
+import { pointInPolygon } from "@/studio/roomShape";
+import { doorsOf, floorArea, shellBlocked, shellRoomOf } from "@/studio/shell";
 import type { DoorSwing, Entity, LayoutDoc, Rect, RoomKind } from "@/studio/types";
 import { doorSwing, doorWidth, effectiveExits, inward } from "./context";
 import type { BuildingContext, ExitPoint } from "./types";
@@ -59,6 +61,16 @@ export function seatCount(doc: LayoutDoc) {
 
 export function occupantLoad(area: number, seats: number, areaPerPerson = 10) {
   return Math.max(seats, Math.ceil(area / areaPerPerson - 1e-9));
+}
+
+/** The widest drawn door of a room. A room drawn without a door has none. */
+function drawnDoor(doc: LayoutDoc, room: Room): DoorFact[] {
+  const drawn = shellRoomOf(doc.shell, room)!;
+  const best = doorsOf(doc.shell!, drawn).sort((a, b) => b.door.width - a.door.width)[0];
+  if (!best) return [];
+  const { at, width, leaves } = best.door;
+  const swing = !leaves.length ? "slide" : pointInPolygon(leaves[0].tip, drawn.ring) ? "in" : "out";
+  return [{ room, x: at[0], y: at[1], nx: best.out[0], ny: best.out[1], width, swing }];
 }
 
 export function doorFact(room: Room): DoorFact {
@@ -148,17 +160,26 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
   const nx = Math.max(1, Math.ceil(doc.W / g));
   const ny = Math.max(1, Math.ceil(doc.D / g));
   const size = nx * ny;
-  const grid: Grid = { g, nx, ny, blocked: new Uint8Array(size), owner: new Int16Array(size).fill(-1), clear: new Float32Array(size) };
+  const grid: Grid = { g, nx, ny, blocked: doc.shell ? shellBlocked(doc.shell, g, nx, ny) : new Uint8Array(size), owner: new Int16Array(size).fill(-1), clear: new Float32Array(size) };
   // Walls sit inside each room so the corridor outside keeps its drawn width.
   const wall = Math.max(0.1, g);
   rooms.forEach((room, index) => {
     if (room.wall === "open") return;
     const box = rect(room);
+    const ring = room.poly && room.poly.length >= 3 ? room.poly : null;
+    if (ring && shellRoomOf(doc.shell, room)) {
+      // The drawn walls are already in the grid.
+      fill(grid, box, (c, x, y) => {
+        if (pointInPolygon([x, y], ring)) grid.owner[c] = index;
+      });
+      return;
+    }
     const door = doors.find((item) => item.room.id === room.id)!;
     const half = Math.max(door.width / 2, g * 1.1);
     fill(grid, box, (c, x, y) => {
+      if (ring && !pointInPolygon([x, y], ring)) return;
       grid.owner[c] = index;
-      const inset = Math.min(x - box.x, box.x + box.w - x, y - box.y, box.y + box.d - y);
+      const inset = ring ? edgeDistance({ ring, holes: [] }, x, y) : Math.min(x - box.x, box.x + box.w - x, y - box.y, box.y + box.d - y);
       if (inset >= wall) return;
       const along = door.ny ? Math.abs(x - door.x) : Math.abs(y - door.y);
       const across = door.ny ? Math.abs(y - door.y) : Math.abs(x - door.x);
@@ -170,7 +191,10 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
     if (!onFloor(entity)) continue;
     const box = solidBox(entity);
     const grown = { x: box.x, y: box.y, w: Math.max(box.w, g), d: Math.max(box.d, g) };
-    fill(grid, grown, (c) => (grid.blocked[c] = 1));
+    const ring = Number.isInteger(entity.r) ? null : solidRing(entity);
+    fill(grid, grown, (c, x, y) => {
+      if (!ring || pointInPolygon([x, y], ring, g * 0.3)) grid.blocked[c] = 1;
+    });
   }
   for (const core of context.core) fill(grid, core, (c) => (grid.blocked[c] = 1));
   clearance(grid);
@@ -331,7 +355,7 @@ export function widestField(grid: Grid, sources: number[], seedRadius: number): 
 
 export function buildFacts(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10, exitWidth?: number): Facts {
   const rooms = doc.ents.filter(isRoom);
-  const doors = rooms.filter((room) => room.wall !== "open").map(doorFact);
+  const doors = rooms.filter((room) => room.wall !== "open").flatMap((room) => (shellRoomOf(doc.shell, room) ? drawnDoor(doc, room) : [doorFact(room)]));
   const exits = effectiveExits(context, doc, exitWidth);
   const grid = buildGrid(doc, context, rooms, doors);
   const sources = exits.map((exit) => exitCell(grid, exit, doc));

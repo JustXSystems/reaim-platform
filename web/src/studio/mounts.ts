@@ -1,5 +1,5 @@
 import { clamp, furnitureSpec, isRoom, onFloor } from "./catalog";
-import { doorAt, inside, rect, turn } from "./geometry";
+import { doorAt, inside, rect, spin, turn } from "./geometry";
 import type { DoorSide, Entity, LayoutDoc } from "./types";
 
 const r2 = (value: number) => Math.round(value * 100) / 100;
@@ -7,7 +7,7 @@ const r2 = (value: number) => Math.round(value * 100) / 100;
 /** Top of the surface under a point, in metres above the floor. */
 export function surfaceAt(host: Entity, x: number, y: number) {
   const spec = furnitureSpec(host);
-  const [lx, ly] = turn(x - host.x, y - host.y, (4 - (host.r & 3)) & 3);
+  const [lx, ly] = turn(x - host.x, y - host.y, -host.r);
   let top = 0;
   for (const part of spec.p) {
     if (part[8]) continue;
@@ -131,12 +131,12 @@ export function carried(doc: LayoutDoc, entity: Entity): Entity[] {
 export function followHost(doc: LayoutDoc, before: Entity) {
   const after = doc.ents.find((item) => item.id === before.id);
   if (!after) return;
-  const q = (after.r - before.r + 4) & 3;
+  const q = after.r - before.r;
   for (const item of carried(doc, before)) {
     const [x, y] = turn(item.x - before.x, item.y - before.y, q);
     item.x = Math.round((after.x + x) * 1000) / 1000;
     item.y = Math.round((after.y + y) * 1000) / 1000;
-    item.r = (item.r + q) & 3;
+    item.r = spin(item.r + q);
   }
 }
 

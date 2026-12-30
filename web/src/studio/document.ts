@@ -5,6 +5,7 @@ import { jurisdictionForCity } from "@/compliance/resolve";
 import { defaultLook, densitySqftOf, deriveBrief, topo } from "@/knowledge/rules";
 import { studioFloorFromArea } from "@/lib/api";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
+import { spin } from "./geometry";
 import { rememberIds } from "./ids";
 import { ensureFitted, fitAll, fitFor, fitOut } from "./outfit";
 import { fitRoomToPoly } from "./roomShape";
@@ -185,7 +186,7 @@ function cleanEntity(value: unknown, index: number): Entity | null {
     k: kind,
     x: Number.isFinite(Number(item.x)) ? Number(item.x) : 0,
     y: Number.isFinite(Number(item.y)) ? Number(item.y) : 0,
-    r: ((Math.round(Number(item.r) || 0) % 4) + 4) % 4,
+    r: spin(Number.isFinite(Number(item.r)) ? Number(item.r) : 0),
   };
   if (kind in ROOMS) {
     const room = ROOMS[kind as keyof typeof ROOMS];

@@ -2,7 +2,7 @@ import { complianceNotes } from "@/compliance/export";
 import type { ComplianceReport, ExitPoint } from "@/compliance/types";
 import { FURNITURE, furnitureSpec, isRoom, onFloor, OPTIONS } from "./catalog";
 import { drawPlan } from "./draw";
-import { doorAt, rect, stretchOf } from "./geometry";
+import { boxRing, doorAt, footprint, rect, ringText, stretchOf } from "./geometry";
 import { roomArea } from "./roomShape";
 import { floorArea, shellRoomOf, type Shell, type ShellRoom } from "./shell";
 import { coreMarkup, dimensionMarkup, floorMarkup, labelMarkup, sheetInk, structureMarkup } from "./shellSvg";
@@ -35,9 +35,8 @@ function sheetItems(doc: LayoutDoc, paper: string, ink: string, width: number) {
   let markup = "";
   for (const entity of items) {
     if (onFloor(entity)) continue;
-    const box = rect(entity);
     markup += furnitureSpec(entity).mount === "mat"
-      ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="none" stroke="${ink}" stroke-width="${width * 0.7}" stroke-dasharray=".15 .1"/>`
+      ? `<polygon points="${ringText(footprint(entity))}" fill="none" stroke="${ink}" stroke-width="${width * 0.7}" stroke-dasharray=".15 .1"/>`
       : `<g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90}) scale(${stretchOf(entity).join(" ")})" fill="${paper}" stroke="${ink}" stroke-width="${width}">${lineSymbol(entity.k as FurnitureKind)}</g>`;
   }
   for (const entity of items) {
@@ -48,10 +47,7 @@ function sheetItems(doc: LayoutDoc, paper: string, ink: string, width: number) {
   // Screens show which way each desk faces.
   for (const entity of doc.ents) {
     if (!SHEET_SCREENS.has(entity.k)) continue;
-    const box = rect(entity);
-    const w = entity.r & 1 ? 0.05 : box.w;
-    const d = entity.r & 1 ? box.d : 0.05;
-    markup += `<rect x="${(entity.x - w / 2).toFixed(2)}" y="${(entity.y - d / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${d.toFixed(2)}" fill="${ink}"/>`;
+    markup += `<polygon points="${ringText(boxRing(entity.x, entity.y, furnitureSpec(entity).w, 0.05, entity.r))}" fill="${ink}"/>`;
   }
   return markup;
 }

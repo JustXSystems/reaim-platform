@@ -1,5 +1,5 @@
 import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1 } from "./catalog";
-import { doorAt, rect, solidBox, stretchOf } from "./geometry";
+import { boxRing, doorAt, footprint, rect, ringText, solidBox, solidRing, stretchOf } from "./geometry";
 import { roomArea } from "./roomShape";
 import { iconMarkup, roomIcon } from "./icons";
 import { shellRoomOf, type ShellRoom } from "./shell";
@@ -88,9 +88,7 @@ function simpleMarkup(entity: Entity, palette: Record<string, string>) {
   const main = parts.reduce((a, b) => (b[5] * b[6] > a[5] * a[6] ? b : a), parts[0]);
   const fill = palette[main[1]];
   if (main[0] !== "b") return `<circle cx="${entity.x}" cy="${entity.y}" r="${n3(main[5] / 2)}" fill="${fill}"/>`;
-  const w = entity.r & 1 ? main[6] : main[5];
-  const d = entity.r & 1 ? main[5] : main[6];
-  return `<rect x="${n3(entity.x - w / 2)}" y="${n3(entity.y - d / 2)}" width="${w}" height="${d}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
+  return `<polygon points="${ringText(boxRing(entity.x, entity.y, main[5], main[6], entity.r))}" fill="${fill}" stroke="#1c2836" stroke-width=".012"/>`;
 }
 
 function mountedMarkup(entity: Entity, look: Look, marked: string | null, through: boolean, simple?: Record<string, string>) {
@@ -304,22 +302,23 @@ export function drawPlan(
     markup += mounted(true);
     for (const entity of doc.ents) {
       if (!isRoom(entity) && !furnitureSpec(entity).part && !furnitureSpec(entity).mount) {
-        const box = solidBox(entity);
-        markup += `<rect x="${box.x + 0.09}" y="${box.y + 0.11}" width="${box.w}" height="${box.d}" rx="${entity.k === "plant" ? 0.3 : 0.1}" fill="#101722" opacity=".14" pointer-events="none"/>`;
+        if (Number.isInteger(entity.r)) {
+          const box = solidBox(entity);
+          markup += `<rect x="${box.x + 0.09}" y="${box.y + 0.11}" width="${box.w}" height="${box.d}" rx="${entity.k === "plant" ? 0.3 : 0.1}" fill="#101722" opacity=".14" pointer-events="none"/>`;
+        } else markup += `<polygon transform="translate(.09 .11)" points="${ringText(solidRing(entity))}" fill="#101722" opacity=".14" pointer-events="none"/>`;
       }
     }
   }
   for (const entity of doc.ents) {
     if (isRoom(entity) || furnitureSpec(entity).mount) continue;
-    const box = rect(entity);
     markup += `<g data-id="${entity.id}">`;
     if (options.thumbnail) {
-      markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" fill="${entity.k === "desk" ? OPTION_COLORS[options.option || "B"] : entity.k === "plant" ? "#7fb39b" : "#c4a47a"}" stroke="#fff" stroke-width=".12"/>`;
+      markup += `<polygon points="${ringText(footprint(entity))}" fill="${entity.k === "desk" ? OPTION_COLORS[options.option || "B"] : entity.k === "plant" ? "#7fb39b" : "#c4a47a"}" stroke="#fff" stroke-width=".12"/>`;
     } else {
-      markup += `<rect x="${box.x - 0.05}" y="${box.y - 0.05}" width="${box.w + 0.1}" height="${box.d + 0.1}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look)}</g>`;
+      markup += `<polygon points="${ringText(footprint(entity, 0.05))}" fill="transparent"/><g transform="translate(${entity.x} ${entity.y}) rotate(${entity.r * 90})">${symbolMarkup(entity.k as keyof typeof FURNITURE, look, entity.len)}${detailMarkup(entity.k, look)}</g>`;
     }
     if (clashIds.has(entity.id) || options.selected === entity.id || options.extra === entity.id) {
-      markup += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.d}" rx=".06" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
+      markup += `<polygon points="${ringText(footprint(entity))}" stroke-linejoin="round" fill="${clashIds.has(entity.id) ? "#c4362b" : "#e8a44e"}" fill-opacity=".18" stroke="${clashIds.has(entity.id) ? "#c4362b" : "#d08a35"}" stroke-width=".08"/>`;
     }
     markup += "</g>";
   }

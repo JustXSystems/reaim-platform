@@ -5,7 +5,7 @@ import { billOfQuantities } from "./analysis";
 import { clamp, FURNITURE, furnitureSpec, isRoom, onFloor, type Part } from "./catalog";
 import type { FitoutKind } from "./fitout";
 import { hasFixtures } from "./fixtures";
-import { doorAt, hit, inside, rect, solidBox, turn } from "./geometry";
+import { doorAt, hit, inside, rect, solidBox, spin, turn } from "./geometry";
 import { settleMount, sideTurn, surfaceAt } from "./mounts";
 import { doorFront, doorLane, exitApproach } from "./reserve";
 import type { DoorSide, Entity, FinishId, LayoutDoc, Look, OptionId, Rect, StudioState } from "./types";
@@ -165,7 +165,7 @@ class Outfitter {
   }
 
   add(k: Kind, x: number, y: number, r = 0, extra: Partial<Entity> = {}) {
-    const item: Entity = { id: `f${this.next++}`, k, x: r2(x), y: r2(y), r: (r + 4) & 3, ...extra };
+    const item: Entity = { id: `f${this.next++}`, k, x: r2(x), y: r2(y), r: spin(r), ...extra };
     if (item.z !== undefined) item.z = Math.round(item.z * 1000) / 1000;
     const box = rect(item);
     // Keep everything inside the floor plate.
@@ -469,7 +469,7 @@ class Outfitter {
     this.taken = this.held
       .filter((e) => furnitureSpec(e).mount === "surface")
       .map((e) => {
-        const [x, y] = turn(e.x - h.e.x, e.y - h.e.y, (4 - h.e.r) & 3);
+        const [x, y] = turn(e.x - h.e.x, e.y - h.e.y, -h.e.r);
         const size = Math.max(furnitureSpec(e).w, furnitureSpec(e).d);
         return { x: x - size / 2, y: y - size / 2, w: size, d: size };
       });
@@ -1277,9 +1277,9 @@ export function refitAfter(before: LayoutDoc, after: LayoutDoc, o: FitOptions, r
     const next = prev ? now.get(prev.id) : undefined;
     if (copy.on) {
       if (prev && next && prev.k === next.k) {
-        const q = (next.r - prev.r + 4) & 3;
+        const q = next.r - prev.r;
         const [x, y] = turn(item.x - prev.x, item.y - prev.y, q);
-        Object.assign(copy, { x: r2(next.x + x), y: r2(next.y + y), r: (item.r + q) & 3 });
+        Object.assign(copy, { x: r2(next.x + x), y: r2(next.y + y), r: spin(item.r + q) });
       } else {
         delete copy.on;
         delete copy.z;

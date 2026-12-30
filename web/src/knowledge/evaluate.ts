@@ -1,8 +1,10 @@
 import { clamp, FURNITURE, isRoom, onFloor, ROOMS } from "@/studio/catalog";
-import { rect } from "@/studio/geometry";
+import { overlapDepth, shellBlock } from "@/studio/collide";
+import { footprint, rect } from "@/studio/geometry";
+import { roomArea as areaOf, roomContainsPoint } from "@/studio/roomShape";
 import { floorArea } from "@/studio/shell";
 import type { Entity, FurnitureKind, LayoutDoc, Rect } from "@/studio/types";
-import { adjacencyRules, alloc, clearanceOf, facilityZone, frontZone } from "./rules";
+import { adjacencyRules, alloc, clearanceOf, facilityZone, frontRing, frontZone } from "./rules";
 import { kbEntries, kbNum, kbStr } from "./runtime";
 
 export type ZoneShare = { key: string; name: string; color: string; share: number; target: number; depth: number | null; targetDepth: number };
@@ -84,14 +86,14 @@ export function evaluateLayout(doc: LayoutDoc): IntelligenceReport {
   let roomArea = 0;
   for (const room of rooms) {
     const key = zoneOf(room);
-    const a = room.w * room.d;
+    const a = areaOf(room);
     roomArea += a;
     const slot = used.get(key) ?? { area: 0, depth: 0 };
     slot.area += a;
     slot.depth += (1 - room.y / doc.D) * a;
     used.set(key, slot);
   }
-  const openSeats = seats.filter((s) => !rooms.some((r) => gapBetween(rect(s), rect(r)) === 0));
+  const openSeats = seats.filter((s) => !rooms.some((r) => (r.poly ? roomContainsPoint(r, s.x, s.y) : gapBetween(rect(s), rect(r)) === 0)));
   const seatArea = openSeats.reduce((sum, s) => {
     const box = rect(s);
     return sum + box.w * box.d;
@@ -137,8 +139,17 @@ export function evaluateLayout(doc: LayoutDoc): IntelligenceReport {
     if (spec.part || kind === "plant") continue;
     const front = clearanceOf(kind).front;
     if (front <= 0.1) continue;
-    const probe = frontZone(box, kind, e.r, front);
     cTotal += 1;
+    if (doc.shell || !Number.isInteger(e.r)) {
+      // Drawn buildings and turned items are checked against true outlines.
+      const strip = frontRing(e, front - 0.05);
+      const other = itemBoxes.find((o) => o.e.id !== e.id && o.e.k !== "plant" && !paired(kind, o.e.k) && overlapDepth(strip, footprint(o.e)) > 0.05);
+      const wall = doc.shell && shellBlock(doc.shell, strip, ["door"]);
+      if (wall || other) cIssues.push({ id: e.id, text: `${spec.n} needs ${front} m in front; ${wall ? "a wall" : FURNITURE[other!.e.k as FurnitureKind].n.toLowerCase()} is in the way.` });
+      else cMet += 1;
+      continue;
+    }
+    const probe = frontZone(box, kind, e.r, front);
     const host = roomBoxes.find(({ box: rb }) => e.x > rb.x && e.x < rb.x + rb.w && e.y > rb.y && e.y < rb.y + rb.d);
     const bounds = host ? host.box : { x: 0, y: 0, w: doc.W, d: doc.D };
     const outside = probe.x < bounds.x - 0.1 || probe.y < bounds.y - 0.1 || probe.x + probe.w > bounds.x + bounds.w + 0.1 || probe.y + probe.d > bounds.y + bounds.d + 0.1;
@@ -162,7 +173,7 @@ export function evaluateLayout(doc: LayoutDoc): IntelligenceReport {
     const occupants = kbNum("facilities", room.k, "occupants");
     const perPerson = alloc(room.k, "area_per_person");
     const needed = occupants * perPerson;
-    if (needed > 0 && room.w * room.d < needed * 0.75) facilityIssues.add(`${room.name ?? name} is ${(room.w * room.d).toFixed(1)} m²; ${occupants} occupants need about ${needed.toFixed(0)} m².`);
+    if (needed > 0 && areaOf(room) < needed * 0.75) facilityIssues.add(`${room.name ?? name} is ${areaOf(room).toFixed(1)} m²; ${occupants} occupants need about ${needed.toFixed(0)} m².`);
     if (kbStr("facilities", room.k, "acoustic") === "high" && room.wall === "open") facilityIssues.add(`${name} needs high acoustic separation but is open.`);
     const zone = facilityZone(room.k);
     if (LEVEL[kbStr("facilities", room.k, "privacy")] - LEVEL[kbStr("zoning", zone, "privacy")] >= 2) facilityIssues.add(`${name} needs more privacy than the ${ZONE_NAMES[zone] ?? zone} zone offers.`);

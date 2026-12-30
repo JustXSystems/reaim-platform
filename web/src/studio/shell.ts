@@ -131,6 +131,17 @@ export function shellRoomOf(shell: Shell | undefined, room: Entity): ShellRoom |
   return shell.rooms.find((item) => item.ring.length === poly.length && item.ring.every(([x, y], index) => Math.abs(x - poly[index][0]) < 0.002 && Math.abs(y - poly[index][1]) < 0.002));
 }
 
+/** The doors of a drawn room, each with the direction that leads out of it. */
+export function doorsOf(shell: Shell, room: ShellRoom): Array<{ door: ShellDoor; out: Pt }> {
+  return shell.doors.flatMap((door) => {
+    if (door.kind === "shaft") return [];
+    const [nx, ny] = [-Math.sin(door.angle), Math.cos(door.angle)];
+    const holds = (side: number) => [0.3, 0.5].some((reach) => pointInPolygon([door.at[0] + nx * reach * side, door.at[1] + ny * reach * side], room.ring));
+    const [front, back] = [holds(1), holds(-1)];
+    return front === back ? [] : [{ door, out: front ? ([-nx, -ny] as Pt) : ([nx, ny] as Pt) }];
+  });
+}
+
 /** Marks the cells nobody can stand on: outside the building, and in its walls, columns, and glazing. */
 export function shellBlocked(shell: Shell, g: number, nx: number, ny: number) {
   const blocked = new Uint8Array(nx * ny).fill(1);

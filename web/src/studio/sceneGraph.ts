@@ -284,8 +284,8 @@ export function populateStudioScene(
     const lift = spec.mount ? (entity.z ?? 0) : 0;
     if (spec.mount === "wall" && fitted.has(entity.id)) {
       // Items would float where the cutaway view lowers their wall.
-      const behind = [entity.y, doc.W - entity.x, doc.D - entity.y, entity.x][entity.r & 3];
-      const facade = behind < 0.3;
+      const behind = [entity.y, doc.W - entity.x, doc.D - entity.y, entity.x][Math.round(entity.r) % 4];
+      const facade = !doc.shell && behind < 0.3;
       const low = facade && !(interior || topRender) && (entity.r === 1 || entity.r === 2);
       const cutaway = !detailed && !facade && entity.on !== undefined && roomWall.get(entity.on) === "solid";
       if ((low || cutaway) && Math.max(...spec.p.map((p) => p[4] + p[7])) > (low ? 0.4 : 1.35)) {
@@ -519,12 +519,12 @@ function addRenderDetail(
 
   for (const entity of doc.ents) {
     if (!onFloor(entity)) continue;
-    const box = rect(entity);
+    const spec = furnitureSpec(entity);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial.clone());
-    shadow.rotation.x = -Math.PI / 2;
+    shadow.rotation.set(-Math.PI / 2, 0, (-entity.r * Math.PI) / 2);
     shadow.position.set(entity.x - doc.W / 2, 0.018, entity.y - doc.D / 2);
-    shadow.scale.set(box.w * 1.15, box.d * 1.15, 1);
-    if (!furnitureSpec(entity).part) scene.add(shadow);
+    shadow.scale.set((entity.len || spec.w) * 1.15, spec.d * 1.15, 1);
+    if (!spec.part) scene.add(shadow);
 
     const at = (shape: Shape, materialName: string, x: number, y: number, base: number, width: number, depth: number, height: number) => {
       const [u, v] = turn(x, y, entity.r);
