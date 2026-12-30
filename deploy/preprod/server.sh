@@ -98,6 +98,16 @@ location ^~ $BASE/vendor/libredwg/ {
 }
 
 # Files that keep their name between releases are checked again before they are reused.
+# The PDF reader is a module, which browsers only run when it is sent as JavaScript. nginx does not know .mjs.
+location ^~ $BASE/vendor/pdfjs/ {
+    alias $ROOT/live/public/vendor/pdfjs/;
+    types { application/javascript js mjs; }
+    gzip_static on;
+    gzip_vary on;
+    access_log off;
+    add_header Cache-Control "public, no-cache";
+    $headers
+}
 location ^~ $BASE/vendor/ {
     alias $ROOT/live/public/vendor/;
     gzip_static on;
@@ -219,6 +229,8 @@ check_public() {
   wasm=$(cd "$ROOT/releases/$release/public" && ls vendor/libredwg/*/libredwg-web.wasm | head -1)
   answer=$(ask "$BASE/$wasm" -o /dev/null -w '%{http_code} %{content_type}' -H 'Accept-Encoding: gzip')
   [ "$answer" = "200 application/wasm" ] || { echo "$wasm: $answer" >&2; return 1; }
+  answer=$(ask "$BASE/vendor/pdfjs/pdf.worker.min.mjs" -o /dev/null -w '%{http_code} %{content_type}' -H 'Accept-Encoding: gzip')
+  [[ $answer == 200*javascript* ]] || { echo "PDF reader: $answer" >&2; return 1; }
 }
 
 # --- commands --------------------------------------------------------------------------------------------

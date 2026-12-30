@@ -54,7 +54,7 @@ nginx (shared, https)
 1. Builds the commit and uploads the result. Samples and readers are uploaded only when they changed.
 2. Backs up the database. The last fourteen backups are kept.
 3. Starts the release in the free slot and waits until the web app, API, and database are healthy.
-4. Switches nginx, then asks for the API, the studio page, a script, and the DWG reader at the public address.
+4. Switches nginx, then asks for the API, the studio page, a script, and the DWG and PDF readers at the public address.
 5. Stops the earlier release, or puts it back if any check failed.
 
 Rolling back switches the code, not the database. To restore a backup, on the server:

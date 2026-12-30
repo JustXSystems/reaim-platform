@@ -164,6 +164,7 @@ describe("historic scans", () => {
 describe("title block size", () => {
   test("parses printed WIDTH and DEPTH from a title block", () => {
     assert.deepEqual(parsePlanSize("WIDTH 12.00 m DEPTH 8.00 m"), { width: 12, depth: 8 });
+    for (const name of ["ViDiT", "Vidiit", "VlDlT", "ReAIM"]) assert.equal(classifyLabel(name), null);
     for (const name of ["ViDiT", "ReAIM"]) assert.deepEqual(parsePlanSize(`${name} CAD sample · wide · 42.00 × 18.00 m`), { width: 42, depth: 18 });
     assert.equal(parsePlanSize("WIDTH 1200 m DEPTH 800 m").width, 12);
   });
