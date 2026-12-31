@@ -4,6 +4,10 @@ export function resetIds(value = 1) {
   nextId = value;
 }
 
+export function peekNextId() {
+  return nextId;
+}
+
 export function nextEntityId() {
   return `e${nextId++}`;
 }

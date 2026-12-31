@@ -39,6 +39,7 @@ import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
 import { CopilotPanel } from "./CopilotPanel";
 import { CAD_STAGES, warmCadReader, type CadStage } from "./cadFile";
+import { planDrawnFloor } from "./planFile";
 import { ImportDialog } from "./ImportDialog";
 import { SampleGallery } from "./SampleGallery";
 import { InsightsPanel } from "./InsightsPanel";
@@ -138,6 +139,7 @@ export function StudioApp({
   const [placingExit, setPlacingExit] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [planReady, setPlanReady] = useState<OptionId[]>([]);
   const [fixed, setFixed] = useState<{ opt: StudioState["opt"]; outcomes: FixOutcome[] } | null>(null);
   const [focusVersionName, setFocusVersionName] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -157,6 +159,8 @@ export function StudioApp({
   const [dropOver, setDropOver] = useState(false);
   const dropDepth = useRef(0);
   const generateSerial = useRef(0);
+  const stateRef = useRef(state);
+  const planningRun = useRef<AbortController | null>(null);
   const saveTimer = useRef<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
@@ -224,15 +228,17 @@ export function StudioApp({
   const persistRef = useRef(persist);
   useEffect(() => {
     persistRef.current = persist;
+    stateRef.current = state;
   });
 
   const commit = (next: StudioState, snapshot = true) => {
     if (snapshot) {
-      const current = JSON.stringify({ ...slimState(state), under: state.under ?? null });
-      setHistory((items) => [...items.slice(-59), current]);
+      const current = stateRef.current;
+      setHistory((items) => [...items.slice(-59), JSON.stringify({ ...slimState(current), under: current.under ?? null })]);
       setFuture([]);
-      setBefore(clone(doc));
+      setBefore(clone(current.opt[current.cur]));
     }
+    stateRef.current = next;
     setState(next);
     persist(next);
   };
@@ -299,6 +305,7 @@ export function StudioApp({
     return () => {
       window.clearTimeout(timer);
       readingFile.current?.abort();
+      planningRun.current?.abort();
     };
   }, []);
 
@@ -386,6 +393,37 @@ export function StudioApp({
   };
 
   const generate = () => generateFor(state.brief.ws);
+  const drawnIds = (current: StudioState) => [...Object.values(current.opt), ...current.vers.map((version) => version.doc)].flatMap((item) => item.ents.map((entity) => entity.id));
+  const planOptions = async (brief: Brief, source: LayoutDoc, variation: number, building: BuildingContext | undefined, options: OptionId[]) => {
+    const control = new AbortController();
+    planningRun.current?.abort();
+    planningRun.current = control;
+    setPlanning(true);
+    setPlanReady([]);
+    setToast(options.length === 1 ? `Planning option ${options[0]}` : "Planning options A, B, and C");
+    const current = stateRef.current;
+    rememberStudioIds(Object.values(current.opt), current.vers);
+    try {
+      await planDrawnFloor(brief, source, variation, building, drawnIds(current), fitFor({ ...current, brief, building }), knowledge, compliancePacks, options, ({ option, doc: planned, ready }) => {
+        const latest = stateRef.current;
+        const next = { ...latest, brief, ...(building ? { building } : {}), opt: { ...latest.opt, [option]: planned } };
+        rememberStudioIds(Object.values(next.opt), next.vers);
+        commit(next, ready.length === 1);
+        setSelected(null);
+        setPlanReady(ready);
+        setToast(ready.length < options.length ? `Option ${option} is ready. Still planning the rest.` : options.length === 1 ? `Option ${option} is ready.` : "Options A, B, and C are ready.");
+      }, control.signal);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) setToast(error instanceof Error ? error.message : "The floor could not be planned.");
+      else setToast("Planning cancelled.");
+    } finally {
+      if (planningRun.current === control) {
+        planningRun.current = null;
+        setPlanning(false);
+        setPlanReady([]);
+      }
+    }
+  };
   const generateFor = (ws: number) => {
     const underlaySize = Boolean(state.under && underlayVisible(state.under, state.cur, doc));
     const width = underlaySize && state.under ? state.under.W : state.brief.W;
@@ -395,20 +433,12 @@ export function StudioApp({
       setToast(blocked);
       return;
     }
-    if (!doc.shell) return build(ws, width, depth);
+    if (!doc.shell && !hasPlanGeometry(doc)) return build(ws, width, depth);
     if (planning) return;
-    // A drawn floor takes a while to plan, so the message shows first.
-    setPlanning(true);
-    setToast("Calculating the space and planning three options");
-    window.setTimeout(() => {
-      try {
-        build(ws, width, depth);
-      } catch (error) {
-        setToast(error instanceof Error ? error.message : "The floor could not be planned.");
-      } finally {
-        setPlanning(false);
-      }
-    }, 60);
+    const brief = planBrief(width, depth, { ...state.brief, ws, ...(ws !== state.brief.ws ? { typed: true } : {}) }, doc.shell);
+    generateSerial.current += 1;
+    const building = state.building && ws !== state.brief.ws ? withPlanningHeadcount(state.building, brief.ws) : state.building;
+    void planOptions(brief, { ...doc, W: width, D: depth }, generateSerial.current, building, ["A", "B", "C"]);
   };
   const build = (ws: number, width: number, depth: number) => {
     const brief = planBrief(width, depth, { ...state.brief, ws, ...(ws !== state.brief.ws ? { typed: true } : {}) }, doc.shell);
@@ -477,14 +507,7 @@ export function StudioApp({
           ...(traced.shell ? { shell: traced.shell } : {}),
         };
         next.brief = brief;
-        next.opt = planDoc.shell
-          ? structureOptions(planDoc)
-          : traced.entities.some(isRoom)
-          ? fitAll(compliantOptionsFromPlan({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building), fitFor(next))
-          : {
-              ...next.opt,
-              [next.cur]: planDoc,
-            };
+        next.opt = planDoc.shell || !traced.entities.some(isRoom) ? (planDoc.shell ? structureOptions(planDoc) : { ...next.opt, [next.cur]: planDoc }) : next.opt;
         rememberStudioIds(Object.values(next.opt), next.vers);
         commit(next);
         setImporting(null);
@@ -492,6 +515,7 @@ export function StudioApp({
         setView("plan");
         setVerifying(planVerifyReport(planDoc, traced.walls));
         setToast(convertToast(traced));
+        if (!planDoc.shell && traced.entities.some(isRoom)) void planOptions({ ...brief, W: underlay.W, D: underlay.D }, planDoc, generateSerial.current, next.building, ["A", "B", "C"]);
       } catch (error) {
         commit({ ...state, under: underlay });
         setImporting(null);
@@ -517,11 +541,7 @@ export function StudioApp({
         notes: [`Converted from ${state.under.name}. Rooms keep drawing labels where they were read.`, ...(traced.shell?.issues ?? [])],
         ...(traced.shell ? { shell: traced.shell } : {}),
       };
-      next.opt = planDoc.shell
-        ? structureOptions(planDoc)
-        : traced.entities.some(isRoom)
-        ? fitAll(compliantOptionsFromPlan({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building), fitFor(next))
-        : { ...next.opt, [next.cur]: planDoc };
+      next.opt = planDoc.shell || !traced.entities.some(isRoom) ? (planDoc.shell ? structureOptions(planDoc) : { ...next.opt, [next.cur]: planDoc }) : next.opt;
       next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
       rememberStudioIds(Object.values(next.opt), next.vers);
       commit(next);
@@ -529,6 +549,7 @@ export function StudioApp({
       setView("plan");
       setVerifying(planVerifyReport(planDoc, traced.walls));
       setToast(convertToast(traced));
+      if (!planDoc.shell && traced.entities.some(isRoom)) void planOptions({ ...next.brief, W: state.under.W, D: state.under.D }, planDoc, generateSerial.current, next.building, ["A", "B", "C"]);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "The drawing could not be converted.");
     }
@@ -541,6 +562,12 @@ export function StudioApp({
       return;
     }
     const brief = planBrief(doc.W, doc.D, state.brief, doc.shell);
+    if (doc.shell || hasPlanGeometry(doc)) {
+      if (planning) return;
+      setView("plan");
+      void planOptions(brief, doc, generateSerial.current, state.building, [state.cur]);
+      return;
+    }
     const furnished = compliantPlan(brief, state.cur, doc, generateSerial.current, state.building);
     const next = clone(state);
     next.brief = brief;
@@ -624,10 +651,9 @@ export function StudioApp({
     if (change.light) next.look.light = change.light;
     if (change.floor) next.look.floor = change.floor;
     if (change.accent) next.look.acc = change.accent;
-    if (geometry) {
-      const plan = hasPlanGeometry(state.opt[state.cur]) ? state.opt[state.cur] : null;
-      if (plan) next.opt = compliantOptionsFromPlan(next.brief, plan, 0, next.building);
-      else if (change.W || change.D) next.opt = compliantOptions(next.brief, 0, next.building);
+    const plan = geometry && hasPlanGeometry(state.opt[state.cur]) ? state.opt[state.cur] : null;
+    if (geometry && !plan) {
+      if (change.W || change.D) next.opt = compliantOptions(next.brief, 0, next.building);
       else next.opt[next.cur] = compliantLayout(next.brief, next.cur, 0, next.building);
     }
     const refinish = Boolean(change.finish && change.finish !== state.opt[state.cur].fin);
@@ -653,6 +679,7 @@ export function StudioApp({
       },
     ].slice(-40);
     commit(next);
+    if (plan) void planOptions(next.brief, plan, 0, next.building, ["A", "B", "C"]);
   };
 
   const addFromLibrary = (kind: (typeof LIBRARY)[number], at?: [number, number]) => {
@@ -1092,8 +1119,8 @@ export function StudioApp({
             else void exportPng();
           }}
         />
-        <button type="button" className="studio-go" onClick={generate}>
-          Generate layouts
+        <button type="button" className="studio-go" disabled={planning} onClick={generate}>
+          {planning ? "Planning…" : "Generate layouts"}
         </button>
         <input
           ref={projectRef}
@@ -1301,8 +1328,8 @@ export function StudioApp({
               {fitted && doc.fit !== undefined && doc.fit < ({ essential: 1, signature: 2, premium: 3 } as const)[doc.fin] ? (
                 <p className="studio-muted">Option {state.cur} uses a leaner set of accessories to stay within budget.</p>
               ) : null}
-              <button type="button" className="studio-go" onClick={generate}>
-                Generate layouts
+              <button type="button" className="studio-go" disabled={planning} onClick={generate}>
+                {planning ? "Planning…" : "Generate layouts"}
               </button>
               <p className="studio-muted">
                 Each Generate click draws three new architect schemes. Current floor: {schemeFromNotes(doc.notes) || "awaiting the first scheme"}.
@@ -1504,6 +1531,17 @@ export function StudioApp({
               {reading.stage ? CAD_STAGES[reading.stage] : "Opening the file"}
             </span>
             <button type="button" onClick={() => readingFile.current?.abort()}>
+              Cancel
+            </button>
+          </div>
+        ) : planning ? (
+          <div className="studio-toast studio-reading" role="status">
+            <span className="studio-reading-bar" aria-hidden="true" />
+            <span>
+              <strong>Planning the floor</strong>
+              {planReady.length ? `Option ${planReady.join(", ")} ready` : "The page stays usable while each option is drawn"}
+            </span>
+            <button type="button" onClick={() => planningRun.current?.abort()}>
               Cancel
             </button>
           </div>

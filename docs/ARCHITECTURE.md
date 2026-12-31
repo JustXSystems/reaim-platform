@@ -163,7 +163,7 @@ It is not changed after import. At this point the studio shows the **bare buildi
 
 ## 6. Step 4: planning the layout
 
-**Generate layouts** produces three options together:
+**Generate layouts** produces three options together. On a drawn floor each option is planned in its own worker, so the page stays usable, and each option appears as soon as it is ready. Cancel stops the rest.
 
 | Option | Character |
 | --- | --- |
@@ -319,7 +319,7 @@ Another real floor gave 186 of 186 desks in all three options. A third gave 92 o
 | 4 | Review the check dialog and confirm | Unclear items are listed, not hidden |
 | 5 | Open **Blueprint** | This is the bare building with true shape, areas, and columns |
 | 6 | In the Project tab, choose **Plan for N people** | Headcount comes from the measured area and the density |
-| 7 | Choose **Generate layouts** | Three options are planned together |
+| 7 | Choose **Generate layouts** | Three options are planned together, and the page stays usable |
 | 8 | Switch between A, B, and C, then open **Compare** | Same building and people, different priorities |
 | 9 | Open the notes and the compliance panel | Every shortfall and guideline is explained |
 | 10 | Open **3D** and **BOQ** | They use the same model as the blueprint |
@@ -329,7 +329,7 @@ Step 6 matters: without it, the headcount from the project form is used, even on
 
 ## 12. Current limits
 
-- **Planning time.** A large CAD floor can take more than a minute, and the page does not respond while it is planned.
+- **Planning time.** A large CAD floor can take more than a minute. The page stays usable, shows which options are ready, and can be cancelled.
 - **Guidelines on CAD floors.** The ones that still need attention come from the building or from missing information. A guideline the layout itself causes is treated as a planning fault and is cleared before the layout is shown.
 - **Layouts without a drawing.** Escape corridors, washrooms, and rooms are placed first, so fewer desks than requested may fit. The notes give the number.
 - **Very dense briefs.** Desks come first, so some cabins and meeting rooms may be left out. Premium keeps its 1.4 m desks and wide aisles, so it may place fewer desks than requested. The notes say so and point to A and B.
@@ -378,7 +378,7 @@ Paths are under `web/src/studio` unless shown.
 | CAD reading | `importDwg.ts`, `dwgLean.ts`, `importDxf.ts`, `cadDatabase.ts` |
 | Structural model | `cadDraw.ts`, `cadInfer.ts`, `cadShell.ts`, `planGeometry.ts`, `shell.ts`, `cadRooms.ts` |
 | PDF and images | `tracePlan.ts`, `scanPlan.ts`, `planLabels.ts`, `furnishPlan.ts` |
-| Planning on a CAD building | `spaceProgram.ts`, `furnishShell.ts`, `deskBlocks.ts`, `collide.ts`, `web/src/compliance/pinch.ts`, `web/src/compliance/ways.ts` |
+| Planning on a CAD building | `spaceProgram.ts`, `furnishShell.ts`, `deskBlocks.ts`, `collide.ts`, `planFile.ts`, `planWorker.ts`, `web/src/compliance/pinch.ts`, `web/src/compliance/ways.ts` |
 | Planning without a drawing | `program.ts`, `layout.ts`, `architects.ts`, `review.ts`, `serviceRooms.ts` |
 | Guidelines | `web/src/compliance`: `resolve.ts`, `constraints.ts`, `facts.ts`, `evaluate.ts`, `cause.ts`, `generate.ts`, `repair.ts` |
 | Fittings and cost | `outfit.ts`, `analysis.ts` |

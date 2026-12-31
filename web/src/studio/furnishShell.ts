@@ -91,6 +91,10 @@ class Furnisher {
   private held: Uint8Array | null = null;
   /** The passages the building guidelines ask for. */
   private readonly needs: ReturnType<typeof passageNeeds>;
+  /** Free-floor maps already sampled for a space, reused while the obstacles stay the same. */
+  private readonly floors = new Map<string, FreeFloor>();
+  /** Bumped whenever the obstacles of the floor change, so a reused map is never out of date. */
+  private floorStamp = 0;
 
   constructor(
     readonly shell: Shell,
@@ -124,15 +128,18 @@ class Furnisher {
   private keepTurns() {
     const facts = buildFacts({ ...this.source, ents: [...this.rooms, ...this.added, ...this.parts] }, this.context, 10, undefined, true);
     for (const keep of turningKeeps(facts, this.needs.turning)) if (!this.keep.some((other) => other.box.x === keep.box.x && other.box.y === keep.box.y)) this.keep.push(keep);
+    this.markFloor();
   }
 
   private block(ring: Ring) {
     this.placed.push({ ring, box: polygonBox(ring) });
+    this.markFloor();
   }
 
   private partition(room: Room) {
     const ring = footprint(room);
     this.inner.push({ room, ring, box: polygonBox(ring) });
+    this.markFloor();
   }
 
   private spaceOf(room: Room): Space {
@@ -146,6 +153,7 @@ class Furnisher {
       const [a, b] = door.h ? [half, 1.1] : [1.1, half];
       const ring = ([[-a, -b], [a, -b], [a, b], [-a, b]] as Ring).map(([x, y]): Pt => [door.x + x * cos - y * sin, door.y + x * sin + y * cos]);
       this.keep.push({ ring, box: polygonBox(ring) });
+      this.markFloor();
     }
     return {
       room,
@@ -357,6 +365,7 @@ class Furnisher {
     this.out.splice(this.out.indexOf(item), 1);
     this.placed.splice(this.placed.findIndex((other) => other.id === item.id), 1);
     this.seats -= furnitureSpec(item).seats ?? 0;
+    this.markFloor();
   }
 
   private get laneWidth() {
@@ -522,6 +531,7 @@ class Furnisher {
     this.placed.push(placed);
     this.out.push({ ...item, id });
     this.seats += furnitureSpec(item).seats ?? 0;
+    this.markFloor();
     return placed;
   }
 
@@ -995,6 +1005,21 @@ class Furnisher {
     return main ? this.spacings().length - 1 - this.spacings().findIndex((item) => item.gap === main.gap && item.width === main.width) : 0;
   }
 
+  private floorOf(space: Space, obstacles: Obstacle[], q: number) {
+    const key = `${space.room.id}|${q}|${this.floorStamp}`;
+    const known = this.floors.get(key);
+    if (known) return known;
+    const floor = new FreeFloor(space, obstacles, q);
+    this.floors.set(key, floor);
+    return floor;
+  }
+
+  /** Drops reused free-floor maps after furniture, rooms, or kept passages change. */
+  private markFloor() {
+    this.floorStamp += 1;
+    this.floors.clear();
+  }
+
   private blockers(space: Space): Obstacle[] {
     const { shell } = this;
     const around = polygonBox(space.ring);
@@ -1041,7 +1066,7 @@ class Furnisher {
       const [ux, uy] = turn(1, 0, q);
       return glass ? windows.reduce((sum, edge) => sum + edge.length * Math.abs(edge.n[0] * ux + edge.n[1] * uy), 0) / glass : 0.5;
     };
-    const floors = this.directions(space).flatMap((q) => [q, q + 1]).map((q) => ({ floor: new FreeFloor(space, obstacles, q), bonus: (Number.isFinite(want) ? want : 0) * 0.08 * across(q) }));
+    const floors = this.directions(space).flatMap((q) => [q, q + 1]).map((q) => ({ floor: this.floorOf(space, obstacles, q), bonus: (Number.isFinite(want) ? want : 0) * 0.08 * across(q) }));
     const base = Math.max(3, Math.min(6, Math.round(this.scheme.cluster)));
     const runs = space.area < 60 ? [2, 3, 4, 6] : [...new Set([base, base + 1, base + 2])];
     let winner = null as { plan: DeskPlan; desks: DeskSpot[]; lane: Uint8Array; value: number } | null;
@@ -1232,6 +1257,7 @@ class Furnisher {
     this.partition(spare.room);
     this.keep.push({ ring: spare.front, box: polygonBox(spare.front) });
     this.harm += spare.harm;
+    this.markFloor();
     return spare.room;
   }
   /** Cabins with no wall close enough to an exit. */

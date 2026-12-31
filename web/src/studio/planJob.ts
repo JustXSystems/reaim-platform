@@ -1,0 +1,36 @@
+import { compliantPlan } from "@/compliance/generate";
+import { activatePacks } from "@/compliance/resolve";
+import type { BuildingContext, RulePack } from "@/compliance/types";
+import { activateKnowledge } from "@/knowledge/catalogSync";
+import type { KnowledgeSnapshot } from "@/knowledge/runtime";
+import { rememberIds, resetIds } from "./ids";
+import { fitOut, type FitOptions } from "./outfit";
+import type { Brief, LayoutDoc, OptionId } from "./types";
+
+/** One option, planned away from the page. The worker and the page fallback both run this. */
+export type PlanRequest = {
+  brief: Brief;
+  doc: LayoutDoc;
+  option: OptionId;
+  variation: number;
+  context?: BuildingContext;
+  ids: string[];
+  startId: number;
+  knowledge?: KnowledgeSnapshot | null;
+  packs?: RulePack[] | null;
+  fit: FitOptions;
+};
+
+export type PlanReply = { type: "done"; option: OptionId; doc: LayoutDoc } | { type: "failed"; option: OptionId; message: string };
+
+/** Ids of three options planned at once must not meet. Each worker starts this far after the last. */
+export const ID_STRIDE = 8000;
+
+export function runPlanJob(request: PlanRequest): LayoutDoc {
+  activateKnowledge(request.knowledge);
+  activatePacks(request.packs);
+  rememberIds(request.ids);
+  resetIds(Math.max(request.startId, 1));
+  const planned = compliantPlan(request.brief, request.option, request.doc, request.variation, request.context);
+  return fitOut(planned, request.fit);
+}
