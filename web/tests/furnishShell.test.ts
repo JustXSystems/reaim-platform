@@ -47,6 +47,20 @@ describe("furnishing a drawn building", () => {
     }
   });
 
+  it("seats everyone named on a board room, or says how many it seats", () => {
+    const named = (name: string) => {
+      const shell = buildingShell();
+      shell.rooms = shell.rooms.map((room) => (/meeting/i.test(room.name) ? { ...room, name } : room));
+      const doc = structure(shell);
+      return OPTIONS.map((option) => compliantPlan(brief(doc, 10), option, doc));
+    };
+    for (const out of named("Meeting - 6 Pax")) assert.ok(!out.notes.some((note) => /Meeting - 6 Pax seats/.test(note)), out.notes.join(" | "));
+    for (const out of named("Board Room - 40 Pax")) {
+      sound(out);
+      assert.ok(out.notes.some((note) => /Board Room - 40 Pax seats \d+ of 40 people named on the drawing/.test(note)), out.notes.join(" | "));
+    }
+  });
+
   it("plans polygon rooms and desks on an open floor with slanted walls", () => {
     const doc = structure(openFloor());
     const plans = OPTIONS.map((option) => compliantPlan(brief(doc, 60), option, doc));

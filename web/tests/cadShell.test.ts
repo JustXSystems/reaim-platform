@@ -209,6 +209,35 @@ describe("structure from CAD vectors", () => {
     assert.deepEqual(shell.doors.map((item) => item.kind), ["door"]);
   });
 
+  describe("a table drawn on a wall layer", () => {
+    const table: Pt[] = [[3, 3], [9, 3], [9, 4.2], [3, 4.2]];
+    const seat = (x: number, y: number) => ({ kind: "seat" as const, name: null, points: [[x, y]] as Pt[] });
+    const chairs = [3.6, 4.8, 6, 7.2, 8.4].flatMap((x) => [seat(x, 2.6), seat(x, 4.6)]);
+    const labels = [{ text: "BOARD ROOM", x: 6, y: 6.5 }];
+    const solid = (cad: Partial<CadModel>) => {
+      const shell = read({ labels, fittings: chairs, ...cad });
+      const said = shell.issues.some((issue) => /read as a table/.test(issue));
+      return { shell, said, wall: shell.walls.some((wall) => shapeHas(wall, 3.02, 3.6) || shapeHas(wall, 6, 3.01) || shapeHas(wall, 6, 3.6)) };
+    };
+
+    test("is taken out of the walls and reported", () => {
+      for (const outline of [[...table, table[0]], [[3, 3.8], [3, 3], [9, 3], [9, 4.2], [3, 4.2]] as Pt[]]) {
+        const { shell, said, wall } = solid({ paths: [line("N-PRTN-GYP", ...outline)] });
+        assert.equal(wall, false, "the table stands as a wall");
+        assert.equal(said, true, shell.issues.join(" | "));
+        close(named(shell, "Board Room").area, 11.6 * 7.6, 0.3, "board room");
+      }
+    });
+
+    test("stays a wall without chairs, or when a wall meets it", () => {
+      const outline = line("N-PRTN-GYP", ...table, table[0]);
+      assert.equal(solid({ paths: [outline], fittings: [] }).said, false);
+      assert.equal(solid({ paths: [outline, ...faces(9, 3.5, 11.8, 3.6)] }).said, false);
+      // Chairs inside the outline mean it is a room.
+      assert.equal(solid({ paths: [outline], fittings: [3.6, 4.8, 6, 7.2].map((x) => seat(x, 3.6)) }).said, false);
+    });
+  });
+
   test("names on the drawing map to the right kind of space", () => {
     assert.equal(spaceKind("P. Lift"), "lift");
     assert.equal(spaceKind("Ser.lift Lobby"), "lobby");

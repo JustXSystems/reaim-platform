@@ -11,6 +11,7 @@ import {
   isWallHatchLayer,
   markPath,
   nestRings,
+  ownName,
   pathFrom,
   spanOf,
   type CadArc,
@@ -69,6 +70,9 @@ function textPoint(entity: EntityText): Point {
 const MOST_DETAIL = 400_000;
 /** A few nested blocks can repeat each other into billions of lines, so reading has to end somewhere. */
 const MOST_LINES = 4_000_000;
+
+/** Layers and blocks that hold chairs. */
+const SEAT = /chair|stool/i;
 
 /** Keeps every wall and opening and the largest of the other lines. */
 function withoutSpecks(paths: CadPath[], most: number) {
@@ -186,8 +190,18 @@ export function drawingFromDatabase(db: CadDatabase, limits = { detail: MOST_DET
         }
       } else if (entity.type === "INSERT" && depth < 8) {
         const insert = entity as EntityInsert;
+        const seat = !inFixture && SEAT.test(`${ownName(name)} ${ownName(insert.name)}`);
+        const firstDrawn = paths.length;
+        /** Notes where a chair stands: the middle of what was drawn, or its insertion point when its lines are left out. */
+        const sit = () => {
+          const box = spanOf(paths.slice(firstDrawn).flat());
+          fittings.push({ kind: "seat", name: null, points: [box ? [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2] : transform([insert.insertionPoint.x, insert.insertionPoint.y])] });
+        };
         // A whole building is often placed as one block on whatever layer was current, and its own layers still show.
-        if (clutter && !fixtureForBlock(insert.name) && wallsIn(insert.name) < 40) continue;
+        if (clutter && !fixtureForBlock(insert.name) && wallsIn(insert.name) < 40) {
+          if (seat) sit();
+          continue;
+        }
         const block = blocks.get(insert.name);
         if (!block) continue;
         const sx = insert.xScale || 1;
@@ -212,6 +226,7 @@ export function drawingFromDatabase(db: CadDatabase, limits = { detail: MOST_DET
           inFixture || sanitary || glass,
           (groups += 1),
         );
+        if (seat) sit();
         if (sanitary || glass) {
           const outline = paths.slice(firstPath).flatMap((path) => [...path]);
           if (outline.length > 2) fittings.push({ kind: glass ? "glassdoor" : "fixture", name: fixture, points: outline });

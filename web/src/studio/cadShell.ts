@@ -502,9 +502,51 @@ function readFixtures(fittings: CadFitting[], labels: CadLabelModel[]): ShellFix
   return out;
 }
 
+/** The end of a table left undrawn, as in an outline that was never closed. */
+const MOST_OPEN = 0.9;
+type Table = { path: CadModel["paths"][number]; at: Pt; long: number; seats: number };
+
+/**
+ * Tables drawn on a wall layer. The outline closes on itself, is deeper than any wall, stands clear of every other wall,
+ * and has chairs around it. All four must hold, so a real wall is never taken away.
+ */
+function readTables(cad: CadModel): Table[] {
+  const seats = (cad.fittings ?? []).filter((fitting) => fitting.kind === "seat").map((fitting) => fitting.points[0]);
+  if (seats.length < 4) return [];
+  return cad.paths.flatMap((path) => {
+    const { points } = path;
+    if (!isWallLayer(path.layer) || points.length < 5) return [];
+    const open = dist(points[0], points[points.length - 1]);
+    if (open > MOST_OPEN) return [];
+    const ring = open > 0.02 ? points : points.slice(0, -1);
+    const area = polygonArea(ring);
+    if (area < 1 || area > 40) return [];
+    const top = fromRings([ring]);
+    if (isEmpty(grow(top, -MAX_WALL / 2)) || !isEmpty(grow(top, -0.95))) return [];
+    const shape = { ring, holes: [] };
+    const has = (point: Pt) => shapeHas(shape, ...point);
+    const around = seats.filter((point) => has(point) || edgeDistance(shape, ...point) < 0.9);
+    if (around.length < 4 || around.filter(has).length > around.length / 2) return [];
+    const box = polygonBox(ring);
+    const near = ([x, y]: Pt) => x > box.x - 0.5 && y > box.y - 0.5 && x < box.x + box.w + 0.5 && y < box.y + box.d + 0.5 && (has([x, y]) || edgeDistance(shape, x, y) < 0.5);
+    const touched = cad.paths.some((other) => other !== path && (isWallLayer(other.layer) || isOpenLayer(other.layer)) && other.points.some((point, index) => {
+      const next = other.points[index + 1];
+      if (near(point)) return true;
+      if (!next) return false;
+      const steps = Math.ceil(dist(point, next) / 0.4);
+      return Array.from({ length: Math.max(0, steps - 1) }, (_, step) => (step + 1) / steps).some((part) => near([point[0] + (next[0] - point[0]) * part, point[1] + (next[1] - point[1]) * part]));
+    }));
+    if (touched || (cad.hatches ?? []).some((hatch) => hatch.ring.some(near))) return [];
+    const spot = labelPoint(shape);
+    return [{ path, at: [spot.x, spot.y] as Pt, long: orientedBox(ring).long, seats: around.length }];
+  });
+}
+
 /** Reads the building from CAD vectors. Furniture, equipment, planting, and sheet notes never reach it. */
-export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number } | null {
+export function buildShell(source: CadModel): { shell: Shell; x: number; y: number } | null {
   const issues: string[] = [];
+  const tables = readTables(source);
+  const cad = tables.length ? { ...source, paths: source.paths.filter((path) => !tables.some((table) => table.path === path)) } : source;
   const hatches = (cad.hatches ?? []).filter((hatch) => polygonArea(hatch.ring) > 0.004);
   const corners = roundedCorners(cad);
   const swings = new Set(cad.paths.filter((path) => !corners.has(path) && swingOf(path.points, path.arc)));
@@ -888,6 +930,11 @@ export function buildShell(cad: CadModel): { shell: Shell; x: number; y: number 
     if (tag.rank === 3 && !tag.added && !SHOWER.test(tag.name) && !lifts.some((lift) => lift.tag === tag) && !kept.some((shape) => contains(shape, tag.at))) issues.push(`${tag.name} is printed on the drawing but its walls do not close.`);
   }
   for (const room of named) if (!room.printed && room.kind === "other") issues.push(`A ${room.area.toFixed(1)} m² space has no name on the drawing.`);
+
+  for (const table of tables) {
+    const room = named.find((item) => contains({ ring: item.ring, holes: item.holes }, table.at));
+    if (room) issues.push(`A ${table.long.toFixed(1)} m outline in ${room.name} is drawn as a wall with ${table.seats} chairs around it, so it was read as a table.`);
+  }
 
   const solids = (item: Region, kind: "base" | "partition") => shapesOf(intersect(item, site)).filter((shape) => shapeArea(shape) > 0.002).map((shape) => ({ ring: tidyRing(shape.ring), holes: shape.holes.filter((hole) => polygonArea(hole) > 0.001).map((hole) => tidyRing(hole)), kind }));
   const box = polygonBox(outline.flat());

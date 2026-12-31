@@ -614,6 +614,8 @@ class Furnisher {
     const long = people > 14 && this.middle(space, LONG_TABLE, { pad: 0.25 });
     const table = long ? "meet12" : order.slice(start).find(([k]) => this.middle(space, single(k), { pad: 0.25, front: 0 }))?.[0];
     if (!table) return false;
+    const [named, seats] = [peopleNamed(space.room.name ?? ""), order.find(([k]) => k === table)![1] * (long ? 2 : 1)];
+    if (seats < named) this.tight.push(`${space.room.name} seats ${seats} of ${named}`);
     const at = this.out.at(-1)!;
     // The screen goes on the wall at the head of the table.
     const [hx, hy] = turn(1, 0, at.r);
@@ -673,6 +675,8 @@ class Furnisher {
     return seats > 0;
   }
   readonly shortfalls: string[] = [];
+  /** Meeting rooms whose table seats fewer people than the drawing names. */
+  readonly tight: string[] = [];
   /** True once a room was planned as an open workspace. */
   open = false;
 
@@ -1161,6 +1165,7 @@ function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variatio
     ...(seats < brief.ws ? [`This floor takes ${seats} workstations, against ${brief.ws} in the brief. ${work.open ? "The rest do not fit with clear aisles." : "The drawing has no open work area."}`] : []),
     ...(unknown.length ? [`Left empty because the drawing does not say what they are for: ${list([...new Set(unknown)].slice(0, 8))}. Rename a room and generate again to furnish it.`] : []),
     ...(sealed.length ? [`The drawing shows no way in to ${list([...new Set(sealed)].slice(0, 6))}. Check the entrance.`] : []),
+    ...(work.tight.length ? [`With the largest table that leaves room to walk around it, ${list([...new Set(work.tight)])} people named on the drawing.`] : []),
     ...work.shortfalls.slice(0, 6),
   ];
   return { seats, doc: { ...source, shell, ents: [...rooms, ...work.added, ...parts, ...items], fin: strategyFinish(option), notes, made: work.added.length ? work.added.map((room) => room.id) : undefined, fit: undefined } };

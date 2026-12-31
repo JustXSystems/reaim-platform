@@ -139,6 +139,7 @@ flowchart LR
 | **Wall layers** | Recognised by layer name, in English, German, French, Spanish, and Portuguese. If names do not lead to a building, walls are found by shape: parallel lines 0.06 to 0.42 m apart. |
 | **Columns** | Compact solid shapes and circles. |
 | **Walls** | The two faces of each wall are paired, at any angle or curve. |
+| **Tables on wall layers** | An outline that stands clear of every wall, is too deep to be one, and has chairs around it is read as a table and reported. |
 | **Stairs and shafts** | At least 5 evenly spaced treads make a stair. Crossed diagonals make a shaft. |
 | **Doors** | Read from swing arcs, leaves, and sliding sets, with hinge, width, and direction. |
 | **Outline** | Door openings are sealed for the calculation. Other gaps are closed only where a printed room depends on it. |
@@ -187,7 +188,7 @@ flowchart TD
 ```
 
 1. **Space program.** Works out the desks, meeting rooms, cabins, reception, pantry, IT, and storage needed, then subtracts rooms already on the drawing.
-2. **Named rooms.** A room called "Meeting Room 6 Pax" gets a meeting table. A team room gets desks for the seats in its name. Rooms without a clear name are left empty and listed.
+2. **Named rooms.** A room called "Meeting Room 6 Pax" gets a meeting table. A team room gets desks for the seats in its name. If the largest table that fits seats fewer people than the name says, the notes give both numbers. Rooms without a clear name are left empty and listed.
 3. **Walking lanes.** A shortest-path search (Dijkstra) links the outside doors to every room. Lanes are 1.5 m wide in A and B, and 1.8 m in C.
 4. **Missing rooms.** Added as polygons along real walls, using inner walls first so desks keep the windows.
 5. **Desk blocks.** The free floor is sampled every 0.1 m. The planner compares row directions, block lengths, and aisle widths, and uses dynamic programming to choose the row positions. Rows at right angles to the windows are preferred, to limit screen glare.

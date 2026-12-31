@@ -73,6 +73,19 @@ describe("large CAD files", () => {
     assert.match(shell!.issues[0], /^This file holds more than 2,000 lines/);
   });
 
+  it("knows a table drawn as a wall by the chair blocks around it", () => {
+    const plan = office(0);
+    const chair = (x: number, y: number) => ({ type: "INSERT", layer: "N-CHAIR-1", name: "CHAIR - A", insertionPoint: { x, y }, xScale: 1, yScale: 1, rotation: 0 }) as CadEntity;
+    plan.tables.BLOCK_RECORD.entries.push({ name: "CHAIR - A", basePoint: { x: 0, y: 0 }, entities: box("0", -0.2, -0.2, 0.2, 0.2) } as never);
+    plan.entities.push({ type: "LWPOLYLINE", layer: "A-WALL", flag: 1, vertices: [[2, 2], [3.4, 2], [3.4, 6], [2, 6]].map(([x, y]) => ({ x, y })) } as never);
+    const walls = drawingFromDatabase(plan).cad;
+    assert.ok(!walls.shell?.issues.some((issue) => /read as a table/.test(issue)));
+    plan.entities.push(...[2.5, 3.5, 4.5, 5.5].flatMap((y) => [chair(1.6, y), chair(3.8, y)]));
+    const { cad } = drawingFromDatabase(plan);
+    assert.ok(cad.shell?.issues.some((issue) => /in Meeting Room is drawn as a wall with 8 chairs/.test(issue)), cad.shell?.issues.join(" | "));
+    assert.ok(!cad.fittings?.some((fitting) => fitting.kind === "seat"), "seats were saved with the project");
+  });
+
   it("saves the structure with a project and not the furniture around it", async () => {
     const { cad } = drawingFromDatabase(office(20_000));
     assert.equal(cad.paths.length, 12);

@@ -11,8 +11,11 @@ export type CadArc = { x: number; y: number; r: number };
 export type CadPath = Point[] & { wl?: boolean; layer?: string; kind?: "wall" | "open" | "fine"; arc?: CadArc; group?: number };
 export type CadLabel = [Point, number, string, string] & { rotation?: number; width?: number; attachment?: number; layer?: string };
 export type CadSymbol = [Point, string];
-/** Outline of one block that matters to the building: a sanitary fixture or a glass door set. */
-export type CadFitting = { kind: "fixture" | "glassdoor"; name: string | null; points: Point[] };
+/**
+ * Outline of one block that matters to the building: a sanitary fixture or a glass door set.
+ * A seat is one point. It shows that whatever it stands around is a table and not a wall.
+ */
+export type CadFitting = { kind: "fixture" | "glassdoor" | "seat"; name: string | null; points: Point[] };
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type Vertex = [number, number, number];
 
@@ -28,7 +31,7 @@ const CLUTTER_LAYER =
   /light|lite|sprinkl|hvac|vrf|elect|cable|legend|ceil|grid|detector|speaker|furn|busbar|power.?point|switch.?board|patt|hatch|detail|finish|schedule|coding|door type|title|railing|ovhd|anno|note|^symbol$|^dim$|^ll$|plant|human|char|signage|plnt|wks|elev/i;
 
 /** Drawings bound into another file carry its name in front, such as `FURNITURE PLAN$0$WALL`. Only the last part is the layer. */
-const ownName = (name: string) => name.split(/\$\d+\$|\|/).pop()!;
+export const ownName = (name: string) => name.split(/\$\d+\$|\|/).pop()!;
 
 /** Remembers the answer for each layer, because a large drawing asks about the same few names millions of times. */
 function perLayer(test: (name: string) => boolean) {
@@ -682,7 +685,7 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
   if (built && plan?.others) built.shell.issues.unshift(`This file holds ${plan.others + 1} separate plans. The largest one was imported.`);
   if (!built) return { paint: paintSheet, widthMetres: width * unitScale, labels: read, cad, plate: [36, 36, width * scale, height * scale] as Plate };
   // Once the structure is known its lines are only a record, so the furniture around them is not saved with the project.
-  const moved: CadModel = { ...moveCadModel({ ...cad, paths: cad.paths.filter((path) => path.kind !== "fine") }, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
+  const moved: CadModel = { ...moveCadModel({ ...cad, paths: cad.paths.filter((path) => path.kind !== "fine"), fittings: cad.fittings?.filter((fitting) => fitting.kind !== "seat") }, -built.x, -built.y), W: built.shell.W, D: built.shell.D, shell: built.shell };
   const size = 3000 / Math.max(moved.W, moved.D);
   return {
     // The import preview shows the structure that will be converted, at the same crop.
