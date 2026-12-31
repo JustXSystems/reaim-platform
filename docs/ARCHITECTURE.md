@@ -330,7 +330,7 @@ Step 6 matters: without it, the headcount from the project form is used, even on
 - **Planning time.** A large CAD floor takes from several seconds to under a minute, and the page does not respond while it is planned.
 - **Guidelines on CAD floors.** Some need attention after planning. They have not yet been sorted into those caused by the building, the layout, or missing information.
 - **Layouts without a drawing.** Escape corridors, washrooms, and rooms are placed first, so fewer desks than requested may fit. The notes give the number.
-- **Very dense briefs.** Desks come first, so some cabins and meeting rooms may be left out. Premium may place fewer desks than requested.
+- **Very dense briefs.** Desks come first, so some cabins and meeting rooms may be left out. Premium keeps its 1.4 m desks and wide aisles, so it may place fewer desks than requested. The notes say so and point to A and B.
 - **PDF and images.** Rooms are approximate and rectangular.
 - **Drawings without doors.** The engine cannot confirm a way into those rooms and says so.
 

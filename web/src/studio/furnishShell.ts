@@ -844,7 +844,11 @@ class Furnisher {
     return [...teams, ...open.sort((left, right) => this.capacity(left) - this.capacity(right))];
   }
 
-  /** Aisle and desk sizes from generous to compact. The first that seats everyone is used, so a floor is filled evenly. */
+  /**
+   * Aisle and desk sizes from generous to compact. The first that seats everyone is used, so a floor is filled evenly.
+   * Premium never goes below its own standard: 1.4 m desks, 0.45 m between chair zones, and 1.9 m cross aisles. On a dense
+   * brief it places fewer desks and says so, because closer spacing would only repeat the other two options.
+   */
   private spacings(): Array<Omit<Spacing, "run">> {
     const cross = this.laneWidth + 0.1;
     const gaps = this.option === "A" ? [0.9, 0.6, 0.45, 0.3] : this.option === "B" ? [1.2, 0.9, 0.6, 0.45, 0.3] : [1.5, 1.2, 0.9, 0.6, 0.45];
@@ -1162,7 +1166,7 @@ function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variatio
     ...(seats ? [`Planned ${seats} workstations on ${Math.round(shell.net * SQFT_PER_M2).toLocaleString("en-IN")} sq ft of carpet area, which is ${Math.round((shell.net * SQFT_PER_M2) / seats)} sq ft each${brief.density ? `, against ${brief.density} in the brief` : ""}.`] : []),
     ...(main ? [`Desks in ${main.space.room.name || "the open floor"} stand in ${main.blocks} team ${main.blocks > 1 ? "blocks" : "block"} of ${main.spacing.width} m desks, with ${(main.spacing.gap + CHAIRS).toFixed(1)} m between worktops and ${main.spacing.cross.toFixed(1)} m cross aisles.${main.across ? " The rows run at right angles to the windows, so screens stay free of glare." : ""}`] : []),
     ...(work.added.length ? [`Added ${work.added.length} rooms inside the open floor: ${list(work.added.map((room) => room.name!))}.`] : []),
-    ...(seats < brief.ws ? [`This floor takes ${seats} workstations, against ${brief.ws} in the brief. ${work.open ? "The rest do not fit with clear aisles." : "The drawing has no open work area."}`] : []),
+    ...(seats < brief.ws ? [`This floor takes ${seats} workstations, against ${brief.ws} in the brief. ${!work.open ? "The drawing has no open work area." : option === "C" ? "Premium keeps its 1.4 m desks and wide aisles instead of squeezing in the rest. Optimized and Balanced use closer spacing and may seat more." : "The rest do not fit with clear aisles."}`] : []),
     ...(unknown.length ? [`Left empty because the drawing does not say what they are for: ${list([...new Set(unknown)].slice(0, 8))}. Rename a room and generate again to furnish it.`] : []),
     ...(sealed.length ? [`The drawing shows no way in to ${list([...new Set(sealed)].slice(0, 6))}. Check the entrance.`] : []),
     ...(work.tight.length ? [`With the largest table that leaves room to walk around it, ${list([...new Set(work.tight)])} people named on the drawing.`] : []),

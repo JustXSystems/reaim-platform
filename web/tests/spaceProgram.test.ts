@@ -69,6 +69,22 @@ describe("space planning on a drawn building", () => {
     }
   });
 
+  it("keeps the wide spacing of Premium on a dense brief and says why desks are missing", () => {
+    const doc = structure(openFloor());
+    const brief = shellBrief(doc.shell!, { ...defaultBrief(), density: 32 });
+    const [compact, premium] = (["A", "C"] as const).map((option) => compliantPlan(brief, option, doc));
+    const count = desks(premium).length;
+    assert.ok(count < brief.ws && desks(compact).length > count, `${count} and ${desks(compact).length} of ${brief.ws}`);
+    assert.deepEqual(clashes(premium), []);
+    // A desk without a length of its own is the standard 1.4 m.
+    assert.ok(desks(premium).every((desk) => !desk.len || desk.len >= 1.4));
+    const spacing = premium.notes.join(" ").match(/of ([\d.]+) m desks, with ([\d.]+) m between worktops and ([\d.]+) m cross aisles/);
+    assert.ok(spacing, premium.notes.join(" | "));
+    assert.ok(+spacing[1] >= 1.4 && +spacing[2] >= 2 && +spacing[3] >= 1.9, spacing[0]);
+    assert.ok(premium.notes.some((note) => note.startsWith(`This floor takes ${count} workstations, against ${brief.ws}`) && /Premium keeps .* Optimized and Balanced/.test(note)), premium.notes.join(" | "));
+    assert.ok(!compact.notes.some((note) => /Premium keeps/.test(note)));
+  });
+
   it("accounts for the whole carpet area", () => {
     const doc = structure(openFloor());
     const brief = shellBrief(doc.shell!, { ...defaultBrief(), density: 120 });
