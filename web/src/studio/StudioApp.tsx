@@ -1400,7 +1400,7 @@ export function StudioApp({
                 setSketching((current) => !current);
               }}
             />
-            {sketching ? <p className="studio-note">Click each corner. Click the first corner or press Enter to finish, Backspace to undo a corner, Esc to cancel. Hold Shift for straight lines.</p> : null}
+            {sketching ? <p className="studio-note studio-note-sketch">Click each corner. Live lengths follow the zoom: metres on the fitted floor, millimetres and a ruler when you zoom in. Click the first corner or press Enter to finish, Backspace to undo a corner, Esc to cancel. Hold Shift for straight lines.</p> : null}
           </>
         ) : null}
         {view === "3d" || view === "render" ? (

@@ -7,6 +7,7 @@ import { drawPlan } from "./draw";
 import { addCorner, isFixedRoom, keepRoom, moveCorner, removeCorner, shiftEntity, snapPoint, snapTurn, turnEntity } from "./editPlan";
 import { boxRing, footprint, rect, ringText, turn } from "./geometry";
 import { resizeRoomPoly, type Ring } from "./roomShape";
+import { SketchMeasureHud, SketchMeasureOverlay } from "./SketchOverlay";
 import { carried, settleMount } from "./mounts";
 import type { Entity, LayoutDoc, Look, PlanLayers, WalkResult } from "./types";
 
@@ -216,6 +217,7 @@ export const PlanCanvas = forwardRef<
   };
 
   return (
+    <>
     <svg
       ref={svgRef}
       viewBox={view ? `${view.x} ${view.y} ${view.w} ${view.h}` : `-${2.4} -${2.4} ${doc.W + 4.8} ${doc.D + 6.2}`}
@@ -420,21 +422,11 @@ export const PlanCanvas = forwardRef<
       ) : null}
       <g dangerouslySetInnerHTML={{ __html: markup }} />
       {editable && !sketching ? <EditHandles entity={editable} px={px} /> : null}
-      {sketching && sketch.length ? (
-        <g pointerEvents="none">
-          <polyline points={ringText(cursor ? [...sketch, cursor] : sketch)} fill="#e8a44e" fillOpacity={0.15} stroke="#d08a35" strokeWidth={px(2)} />
-          {sketch.map(([x, y], index) => (
-            <circle key={index} cx={x} cy={y} r={px(index ? 4 : 7)} fill={index ? "#d08a35" : "#fff"} stroke="#d08a35" strokeWidth={px(2)} />
-          ))}
-          {cursor ? (
-            <text x={cursor[0] + px(12)} y={cursor[1] - px(10)} fontSize={px(13)} fontWeight={600} fill="#24323e" stroke="#fff" strokeWidth={px(3)} paintOrder="stroke">
-              {Math.hypot(cursor[0] - sketch.at(-1)![0], cursor[1] - sketch.at(-1)![1]).toFixed(2)} m
-            </text>
-          ) : null}
-        </g>
-      ) : null}
+      {sketching && sketch.length ? <SketchMeasureOverlay sketch={sketch} cursor={cursor} k={view?.k ?? 0.05} px={px} /> : null}
       {compliance ? <ComplianceOverlay doc={shown} layer={compliance} /> : null}
     </svg>
+    {sketching ? <SketchMeasureHud sketch={sketch} cursor={cursor} k={view?.k ?? 0.05} /> : null}
+    </>
   );
 });
 

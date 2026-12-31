@@ -243,6 +243,11 @@
 @media (prefers-reduced-motion: reduce) { .studio-reading-bar::after { width: 100%; animation: none; } }
 
 .studio-note { position: absolute; left: 10px; bottom: 10px; z-index: 3; margin: 0; padding: 6px 10px; border-radius: 6px; background: #101722d9; color: #fff; font-size: 13px; width: fit-content; max-width: calc(100% - 20px); }
+.studio-note-sketch { max-width: min(calc(100% - 220px), 640px); }
+.studio-measure-hud { position: absolute; right: 10px; bottom: 10px; z-index: 3; min-width: 168px; padding: 10px 12px; border-radius: 8px; background: #101722e8; color: #fff; display: grid; gap: 2px; pointer-events: none; font-variant-numeric: tabular-nums; box-shadow: 0 8px 24px #10172233; }
+.studio-measure-hud strong { font-size: 22px; letter-spacing: 0.01em; line-height: 1.15; }
+.studio-measure-hud span { font-size: 13px; color: #e8a44e; }
+.studio-measure-hud small { font-size: 11px; color: #a9b7c5; }
 .studio-muted { color: var(--mut); font-size: 13px; }
 .studio-metric { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .studio-stack { display: flex; flex-shrink: 0; gap: 2px; height: 10px; margin-top: 4px; background: var(--in); border-radius: 5px; overflow: hidden; }

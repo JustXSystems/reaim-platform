@@ -383,7 +383,7 @@ Paths are under `web/src/studio` unless shown.
 | Guidelines | `web/src/compliance`: `resolve.ts`, `constraints.ts`, `facts.ts`, `evaluate.ts`, `cause.ts`, `generate.ts`, `repair.ts` |
 | Fittings and cost | `outfit.ts`, `analysis.ts` |
 | Blueprint and views | `sheet.ts`, `shellSvg.ts`, `shellLabels.ts`, `draw.ts`, `sceneGraph.ts` |
-| Editing | `editPlan.ts`, `PlanCanvas.tsx` |
+| Editing | `editPlan.ts`, `PlanCanvas.tsx`, `sketchMeasure.ts`, `SketchOverlay.tsx` |
 | Exports | `exportPlan.ts` |
 | API | `api/app` |
 
