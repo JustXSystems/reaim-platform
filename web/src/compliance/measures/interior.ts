@@ -5,8 +5,8 @@ import { edgeDistance, orientedBox } from "@/studio/planGeometry";
 import { roomArea, roomContainsPoint } from "@/studio/roomShape";
 import type { LayoutDoc } from "@/studio/types";
 import type { BuildingContext, Highlight } from "../types";
-import { cellAt, centre, INF, label, metres, polyline, trace, type Facts, type Room } from "../facts";
-import { doorTargets, routeWidths } from "./egress";
+import { cellAt, centre, enclosedCell, INF, label, metres, polyline, trace, type Facts, type Room } from "../facts";
+import { doorFloor, doorTargets, routeWidths } from "./egress";
 import { param, round2, type Measure } from "./types";
 
 /** Splits a headcount between women and men. With an even split both halves round up. */
@@ -154,13 +154,17 @@ const turning: Measure = (facts, _rule, required) => {
     const sj = (start - si) / grid.nx;
     let best = 0;
     let at = start;
+    if (grid.drawn) {
+      for (const c of doorFloor(facts, target.id, required / 2 + 1.5)) if (grid.clear[c] > best) [best, at] = [grid.clear[c], c];
+      return { ...target, size: best * 2, at };
+    }
     for (let dj = -reach; dj <= reach; dj += 1) {
       for (let di = -reach; di <= reach; di += 1) {
         const i = si + di;
         const j = sj + dj;
         if (i < 0 || j < 0 || i >= grid.nx || j >= grid.ny || di * di + dj * dj > reach * reach) continue;
         const c = j * grid.nx + i;
-        if (grid.blocked[c] || grid.owner[c] >= 0 || grid.clear[c] <= best) continue;
+        if (grid.blocked[c] || enclosedCell(grid, c) || grid.clear[c] <= best) continue;
         best = grid.clear[c];
         at = c;
       }
@@ -181,7 +185,7 @@ const turning: Measure = (facts, _rule, required) => {
 };
 
 /** Fittings that belong against a wall, so the passage along the facade does not apply. */
-const WALL_BACKED = new Set<string>(["counter", "fridge", "water", "vending", "store", "tallcab", "racking", "bookshelf", "lockbank", "printer", "plant", "tallplant", "trough", "credenza", "sofa", "sofa2", "banquette", "benchseat", "recep", "recepsmall"]);
+export const WALL_BACKED = new Set<string>(["counter", "fridge", "water", "vending", "store", "tallcab", "racking", "bookshelf", "lockbank", "printer", "plant", "tallplant", "trough", "credenza", "sofa", "sofa2", "banquette", "benchseat", "recep", "recepsmall"]);
 
 const facadeClearance: Measure = (facts, _rule, required) => {
   const { shell } = facts.doc;
@@ -364,15 +368,19 @@ export function innerReach(room: Room) {
   return Math.hypot(Math.max(door.x - box.x, box.x + box.w - door.x), Math.max(door.y - box.y, box.y + box.d - door.y));
 }
 
-const cabinExit: Measure = (facts, rule, required) => {
-  const { grid, toExit } = facts;
-  const doors = facts.doors.filter((door) => door.room.k === "cabin");
-  if (!doors.length) return none("This layout has no cabins.");
-  const routes = doors.map((door) => {
+/** The walk from every cabin to the nearest exit. */
+export function cabinRoutes({ grid, toExit, doors }: Facts, fromFarthest: boolean) {
+  return doors.filter((door) => door.room.k === "cabin").map((door) => {
     const cell = cellAt(grid, door.x + door.nx * 0.4, door.y + door.ny * 0.4);
-    const inner = rule.params?.fromFarthest ? innerReach(door.room) + 0.4 : 0;
+    const inner = fromFarthest ? innerReach(door.room) + 0.4 : 0;
     return { door, cell, length: toExit[cell] < INF ? metres(grid, toExit[cell]) + inner : Infinity };
   });
+}
+
+const cabinExit: Measure = (facts, rule, required) => {
+  const { grid, toExit } = facts;
+  const routes = cabinRoutes(facts, Boolean(rule.params?.fromFarthest));
+  if (!routes.length) return none("This layout has no cabins.");
   const worst = routes.reduce((a, b) => (b.length > a.length ? b : a));
   if (!Number.isFinite(worst.length)) return { status: "fail", entityIds: [worst.door.room.id], message: `${label(worst.door.room)} has no route to an exit.` };
   const far = routes.filter((route) => route.length > required);

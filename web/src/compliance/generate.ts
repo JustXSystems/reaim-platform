@@ -7,12 +7,12 @@ import { hasPlanGeometry, layoutCandidatesFromBrief, layoutFromPlan, pullFarCabi
 import { designReview } from "@/studio/review";
 import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
+import { causeSummary } from "./cause";
 import { constraintsFor } from "./constraints";
-import { assumedExits, defaultContext, withPlanningHeadcount } from "./context";
-import { outsideDoors } from "@/studio/shell";
+import { assumedExits, defaultContext, drawnExits, withPlanningHeadcount } from "./context";
 import { evaluateCompliance } from "./evaluate";
 import { repairLayout } from "./repair";
-import type { BuildingContext, ComplianceReport } from "./types";
+import type { BuildingContext, Cause, ComplianceReport } from "./types";
 
 const OPTIONS: OptionId[] = ["A", "B", "C"];
 
@@ -85,7 +85,7 @@ function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, 
 function annotate(doc: LayoutDoc, report: ComplianceReport): LayoutDoc {
   const packs = report.packs.map((pack) => `${pack.name} ${pack.version}`).join(", ");
   const failed = report.counts.fail;
-  const summary = failed ? `${failed} building ${failed === 1 ? "guideline needs" : "guidelines need"} attention.` : "All checked building guidelines are met.";
+  const summary = failed ? `${failed} building ${failed === 1 ? "guideline needs" : "guidelines need"} attention${causeSummary(report) ? `: ${causeSummary(report)}` : ""}.` : "All checked building guidelines are met.";
   const notes = doc.notes.filter((note) => !note.startsWith("Checked against"));
   return { ...doc, notes: [...notes.slice(0, 38), `Checked against ${packs}. ${summary}`] };
 }
@@ -183,7 +183,7 @@ export function compliantLayout(brief: Brief, option: OptionId, variation = 0, c
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
-  if (context.exits.length || outsideDoors(doc.shell).length) return { ...doc, exits: undefined };
+  if (context.exits.length || drawnExits(doc, context).length) return { ...doc, exits: undefined };
   const shell = { ...doc, ents: doc.ents.filter((entity) => isRoom(entity) || furnitureSpec(entity)?.part) };
   const exits = assumedExits(shell, limits.exitCount, limits.exitWidth).map(({ x, y, width }) => ({ x, y, width }));
   return { ...doc, exits };
@@ -249,7 +249,7 @@ export type FixOutcome = {
   /** Guidelines this run settled. */
   solved: string[];
   /** Guidelines left for the developer or architect. */
-  remaining: Array<{ topic: string; title: string; detail: string; building: boolean }>;
+  remaining: Array<{ topic: string; title: string; detail: string; building: boolean; cause?: Cause }>;
 };
 
 function outcome(option: OptionId, start: ComplianceReport, end: ComplianceReport, changes: string[]): FixOutcome {
@@ -264,8 +264,9 @@ function outcome(option: OptionId, start: ComplianceReport, end: ComplianceRepor
     remaining: open(end).map((result) => ({
       topic: result.topic,
       title: result.title,
-      detail: isBuildingLimit(result) ? result.message : (result.suggestion ?? result.message),
+      detail: result.reason ?? (isBuildingLimit(result) ? result.message : (result.suggestion ?? result.message)),
       building: isBuildingLimit(result),
+      ...(result.cause ? { cause: result.cause } : {}),
     })),
   };
 }

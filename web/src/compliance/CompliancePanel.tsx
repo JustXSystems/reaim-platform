@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { canApply, feasibleHeadcount, isBuildingLimit } from "./apply";
+import { CAUSE_LABELS, causeSummary } from "./cause";
 import { nextExitId, OCCUPANCIES, sanitizeContext } from "./context";
 import { FixSummary } from "./FixSummary";
 import type { FixOutcome } from "./generate";
@@ -89,14 +90,23 @@ function RuleCard({
         <i className="studio-dot" style={{ background: STATUS_COLORS[result.status] }} />
         <span>
           <strong>{result.title}</strong>
-          <small>{values || STATUS_LABELS[result.status]}</small>
+          <small>
+            {values || STATUS_LABELS[result.status]}
+            {result.cause && result.status !== "needs_input" ? ` · ${CAUSE_LABELS[result.cause]}` : ""}
+          </small>
         </span>
         <em style={{ color: STATUS_COLORS[result.status] }}>{STATUS_LABELS[result.status]}</em>
       </button>
       {open ? (
         <div className="compliance-rule-body">
           <p>{result.message}</p>
-          {result.suggestion ? <p className="compliance-suggestion">{result.suggestion}</p> : null}
+          {result.reason ? (
+            <p className="compliance-suggestion" data-cause={result.cause}>
+              {result.reason}
+            </p>
+          ) : result.suggestion ? (
+            <p className="compliance-suggestion">{result.suggestion}</p>
+          ) : null}
           {result.assumed ? <p className="studio-muted">Checked with assumed exit positions.</p> : null}
           <p className="compliance-source">
             <SourceLink source={result.source} />
@@ -182,6 +192,7 @@ export function CompliancePanel({
 }) {
   const open = report.results.filter(canApply).length;
   const limits = report.results.filter((result) => result.status === "fail" && isBuildingLimit(result)).length;
+  const drawn = causeSummary(report);
   const headcount = feasibleHeadcount(report, floor);
   const lower = headcount ? (
     <button type="button" onClick={() => onHeadcount(headcount)}>
@@ -266,8 +277,8 @@ export function CompliancePanel({
         ) : null}
         <div className="compliance-auto">
           <p className="studio-muted">
-            {open ? `${open} ${open === 1 ? "issue" : "issues"} can be fixed automatically.` : "Nothing here needs an automatic fix."}
-            {limits ? ` ${limits} ${limits === 1 ? "limit depends" : "limits depend"} on the building.` : ""}
+            {drawn ? `Needs attention: ${drawn}. The drawn walls and doors are never changed.` : open ? `${open} ${open === 1 ? "issue" : "issues"} can be fixed automatically.` : "Nothing here needs an automatic fix."}
+            {!drawn && limits ? ` ${limits} ${limits === 1 ? "limit depends" : "limits depend"} on the building.` : ""}
           </p>
           <button type="button" className="studio-go" disabled={fixing || (!open && !limits)} onClick={() => onAutoFix(false)}>
             {fixing ? "Fixing…" : "Auto-fix this layout"}
@@ -280,9 +291,11 @@ export function CompliancePanel({
             </button>
             {report.counts.fail ? (
               <>
-                <button type="button" onClick={onRepair}>
-                  Repair in place
-                </button>
+                {drawn ? null : (
+                  <button type="button" onClick={onRepair}>
+                    Repair in place
+                  </button>
+                )}
                 <button type="button" onClick={onGenerate}>
                   Regenerate
                 </button>

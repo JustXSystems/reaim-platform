@@ -132,6 +132,25 @@ export class FreeFloor {
     return map;
   }
 
+  private readonly nexts = new Map<number, Int32Array>();
+
+  /** For every sample, the next one in its row where a desk of this width fits. */
+  next(width: number) {
+    const known = this.nexts.get(width);
+    if (known) return known;
+    const map = this.desks(width);
+    const next = new Int32Array(map.length);
+    for (let j = 0; j < this.ny; j += 1) {
+      let at = this.nx;
+      for (let i = this.nx - 1; i >= 0; i -= 1) {
+        if (map[j * this.nx + i]) at = i;
+        next[j * this.nx + i] = at;
+      }
+    }
+    this.nexts.set(width, next);
+    return next;
+  }
+
   get columns() {
     return this.nx;
   }
@@ -158,6 +177,7 @@ function rowAt(floor: FreeFloor, line: number, kind: Kind, phase: number, spacin
   const bay = spacing.run * width;
   const pitch = bay + Math.round(spacing.cross / STEP);
   const fits = floor.desks(spacing.width);
+  const next = floor.next(spacing.width);
   const nx = floor.columns;
   const low = line * nx;
   const deep = Math.round(DESK_DEPTH / STEP);
@@ -170,7 +190,7 @@ function rowAt(floor: FreeFloor, line: number, kind: Kind, phase: number, spacin
       const first = fits[low + i];
       const second = high >= 0 ? fits[high + i] : 0;
       if (!first && !second) {
-        i += 1;
+        i = high >= 0 ? Math.min(next[low + i], next[high + i]) : next[low + i];
         continue;
       }
       count += first + second;

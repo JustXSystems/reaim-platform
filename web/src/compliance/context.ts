@@ -1,6 +1,7 @@
 import { clamp, isRoom } from "@/studio/catalog";
 import { rect } from "@/studio/geometry";
-import { outsideDoors } from "@/studio/shell";
+import { pointInPolygon } from "@/studio/roomShape";
+import { doorsOf, outsideDoors, type Shell } from "@/studio/shell";
 import type { DoorSide, DoorSwing, Entity, LayoutDoc } from "@/studio/types";
 import { DEFAULT_JURISDICTION, jurisdictionForCity, publishedPacks } from "./resolve";
 import type { BuildingContext, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy } from "./types";
@@ -244,13 +245,47 @@ export function assumedExitCount(W: number, D: number) {
   return clamp(Math.ceil((W + D) / 36), 2, 8);
 }
 
+/**
+ * Staircases with a drawn door, one exit each. They lead out of an upper floor.
+ * On the floor with the street entrance they only lead up, so they are not counted there.
+ */
+function stairExits(shell: Shell | undefined, context: BuildingContext): ExitPoint[] {
+  if (!shell || (context.floorLevel ?? (outsideDoors(shell).some((door) => door.kind === "entry") ? 0 : 1)) === 0) return [];
+  return shell.rooms.filter((room) => room.kind === "staircase").flatMap((room) => {
+    const best = doorsOf(shell, room).filter(({ door }) => door.kind !== "entry" && door.kind !== "exit").sort((a, b) => b.door.width - a.door.width)[0];
+    return best ? [{ door: best.door, ring: room.ring }] : [];
+  }).map(({ door, ring }, index) => ({
+    id: `s${index + 1}`,
+    x: door.at[0],
+    y: door.at[1],
+    width: door.width,
+    kind: "stair" as const,
+    swing: !door.leaves.length ? ("slide" as const) : pointInPolygon(door.leaves[0].tip, ring) ? ("out" as const) : ("in" as const),
+    assumed: false,
+  }));
+}
+
+/** The ways out that a drawing shows: outside doors, then staircases. */
+export function drawnExits(doc: LayoutDoc, context: BuildingContext): ExitPoint[] {
+  return [
+    ...outsideDoors(doc.shell).map((door, index): ExitPoint => ({ id: `d${index + 1}`, x: door.at[0], y: door.at[1], width: door.width, kind: "door", swing: "out", side: sideOf(door.at[0], door.at[1], doc.W, doc.D), assumed: false })),
+    ...stairExits(doc.shell, context),
+  ];
+}
+
+/** Where people arrive. On a drawn building these are the outside doors, when it has any. */
+export function entrances(context: BuildingContext, doc: LayoutDoc): ExitPoint[] {
+  const exits = effectiveExits(context, doc);
+  if (context.exits.length) return exits;
+  const doors = exits.filter((exit) => exit.kind !== "stair");
+  return doors.length ? doors : exits;
+}
+
 export function effectiveExits(context: BuildingContext, doc: LayoutDoc, width = DEFAULT_EXIT_WIDTH): ExitPoint[] {
   if (!context.exits.length) {
     // The drawing shows the real doors, so none are assumed.
-    const drawn = outsideDoors(doc.shell);
-    if (drawn.length) {
-      return drawn.map((door, index) => ({ id: `d${index + 1}`, x: door.at[0], y: door.at[1], width: door.width, kind: "door", swing: "out", side: sideOf(door.at[0], door.at[1], doc.W, doc.D), assumed: false }));
-    }
+    const drawn = drawnExits(doc, context);
+    if (drawn.length) return drawn;
     if (doc.exits?.length) {
       return doc.exits.map((exit, index) => ({ id: `a${index + 1}`, x: exit.x, y: exit.y, width: Math.max(exit.width, width), kind: "door", swing: "out", side: sideOf(exit.x, exit.y, doc.W, doc.D), assumed: true }));
     }

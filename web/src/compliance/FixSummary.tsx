@@ -52,7 +52,7 @@ export function FixSummary({ outcomes, onClose, onFocus }: { outcomes: FixOutcom
                 ) : (
                   <b>{rest.title}</b>
                 )}
-                : needs an architect. {rest.detail}
+                : {rest.cause === "missing" ? "needs information." : "needs an architect."} {rest.detail}
               </p>
             ))}
           </div>

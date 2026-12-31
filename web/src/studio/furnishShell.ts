@@ -1,5 +1,8 @@
-import { defaultContext, effectiveExits } from "@/compliance/context";
-import { buildFacts, cellAt, centre, distanceField, exitCell, INF, nearestFree, type Grid } from "@/compliance/facts";
+import { defaultContext, entrances } from "@/compliance/context";
+import { buildFacts, cellAt, centre, distanceField, exitCell, INF, metres, nearestFree, type Grid } from "@/compliance/facts";
+import { WALL_BACKED } from "@/compliance/measures/interior";
+import { blockedTurns, closedWays, harmOf, passageNeeds, secondWay, turningKeeps } from "@/compliance/pinch";
+import { deskTargets, wayWidths } from "@/compliance/ways";
 import type { BuildingContext } from "@/compliance/types";
 import { clearanceOf, FRONT_NEGATIVE, frontRing } from "@/knowledge/rules";
 import { architectFor, schemeLabel, type ArchitectScheme } from "./architects";
@@ -34,6 +37,8 @@ type Rules = { pad?: number; front?: number; lanes?: boolean };
 const QUARTER = Math.PI / 2;
 /** How far a lane may stray from the middle of an aisle before it counts against a desk. */
 const LANE_SLACK = 0.15;
+/** The narrowest gap a person walks through at all. */
+const SQUEEZE = 0.6;
 /** Floor the chairs of two facing rows take between their worktops. */
 const CHAIRS = 1.6;
 /** Open floor one person needs: the desk, a share of the aisles, and the walk to it. */
@@ -82,6 +87,10 @@ class Furnisher {
   /** What was decided about the desk blocks, for the notes. */
   readonly planned: Array<{ space: Space; desks: number; blocks: number; spacing: Spacing; across: boolean }> = [];
   private group: Placed[] | null = null;
+  /** Floor that must stay free, because it is the only full-width way to some desk or door. */
+  private held: Uint8Array | null = null;
+  /** The passages the building guidelines ask for. */
+  private readonly needs: ReturnType<typeof passageNeeds>;
 
   constructor(
     readonly shell: Shell,
@@ -94,7 +103,10 @@ class Furnisher {
     readonly context: BuildingContext,
     /** The most floor the added rooms may take, in square metres. */
     readonly roomLimit = Infinity,
+    /** How many of the most generous desk spacings to pass over. */
+    readonly closer = 0,
   ) {
+    this.needs = passageNeeds(source, context);
     this.scheme = architectFor(option, variation);
     this.program = shellProgram(brief, shell, option, source.ents.filter((entity) => isRoom(entity) && !source.made?.includes(entity.id)));
     for (const part of parts) this.block(footprint(part));
@@ -102,9 +114,16 @@ class Furnisher {
       this.spaces.push(this.spaceOf(room));
       if (!shellRoomOf(shell, room)) this.partition(room);
     }
-    this.entries = effectiveExits(context, source).map((exit): Pt => [exit.x, exit.y]);
+    this.entries = entrances(context, source).map((exit): Pt => [exit.x, exit.y]);
     if (!this.entries.length) this.entries.push([source.W / 2, source.D / 2]);
     this.layLanes();
+    this.keepTurns();
+  }
+
+  /** Keeps a turning circle free outside every door the empty building can serve. */
+  private keepTurns() {
+    const facts = buildFacts({ ...this.source, ents: [...this.rooms, ...this.added, ...this.parts] }, this.context, 10, undefined, true);
+    for (const keep of turningKeeps(facts, this.needs.turning)) if (!this.keep.some((other) => other.box.x === keep.box.x && other.box.y === keep.box.y)) this.keep.push(keep);
   }
 
   private block(ring: Ring) {
@@ -247,8 +266,8 @@ class Furnisher {
   /** Where people start walking: the outside doors, and one point in every part of the floor those doors do not lead to. */
   private starts(facts: ReturnType<typeof buildFacts>, doc: LayoutDoc) {
     const { grid } = facts;
-    const cells = facts.exits.map((exit) => exitCell(grid, exit, doc)).filter((cell) => cell >= 0);
-    let reach = facts.toExit;
+    const cells = entrances(this.context, this.source).map((exit) => exitCell(grid, exit, doc)).filter((cell) => cell >= 0);
+    let reach = distanceField(grid, cells);
     this.sealed.clear();
     for (const space of [...this.spaces].sort((left, right) => right.area - left.area)) {
       const label = labelPoint(space);
@@ -344,11 +363,125 @@ class Furnisher {
     return this.option === "C" ? 1.8 : 1.5;
   }
 
+  /** True when loose furniture on the open floor would close the passage along the facade. */
+  private onFacade(space: Space, k: FurnitureKind, ring: Ring) {
+    if (space.room.wall !== "open" || WALL_BACKED.has(k)) return false;
+    return ring.some(([x, y]) => this.shell.outline.some((outline) => edgeDistance({ ring: outline, holes: [] }, x, y) < this.needs.facade));
+  }
+
+  // ---------------- clear passages ----------------
+
+  /**
+   * Widens the ways that the furniture made too narrow. A block of desks slides towards one wall first, so the aisle
+   * at its other end opens. Only when nothing can slide does the item in the way go.
+   */
+  ease() {
+    const doc = () => ({ ...this.source, ents: [...this.rooms, ...this.added, ...this.parts, ...this.out] });
+    const bare = buildFacts({ ...doc(), ents: [...this.rooms, ...this.added, ...this.parts] }, this.context, 10, undefined, true);
+    const moved = new Map<string, number>();
+    const start = this.seats;
+    let branches = 0;
+    // Floor that a person can hardly squeeze into takes no desks.
+    for (const [id, width] of wayWidths(bare, this.needs.aisle, deskTargets(this.out))) if (width < SQUEEZE) this.remove(this.out.find((item) => item.id === id)!);
+    for (let pass = 0; pass < 14; pass += 1) {
+      const facts = buildFacts(doc(), this.context, 10, undefined, true);
+      const found = closedWays(facts, bare, this.needs.aisle, "desks");
+      for (const need of this.needs.doors(facts)) found.push(...closedWays(facts, bare, need, "doors"));
+      found.push(...blockedTurns(facts, bare, this.needs.turning));
+      const out = secondWay(facts, bare, this.needs.deadEnd, branches >= 6);
+      if (out) {
+        // It goes first, before the other ways move the same blocks.
+        found.unshift(out);
+        branches += 1;
+      }
+      const touched = new Set<string>();
+      let changed = false;
+      for (const { items, path, half } of found) {
+        const own = items.filter(({ item }) => this.out.some((other) => other.id === item.id));
+        if (!own.length || own.some(({ item }) => touched.has(item.id))) continue;
+        for (const { item: { id }, at, short } of own) {
+          const item = this.out.find((other) => other.id === id);
+          if (!item || touched.has(id)) continue;
+          const block = this.together(item);
+          for (const other of block) touched.add(other.id);
+          if ((moved.get(id) ?? 0) < 2 && this.slide(item, at, short)) for (const other of block) moved.set(other.id, (moved.get(other.id) ?? 0) + 1);
+          else this.remove(item);
+        }
+        this.hold(path, half);
+        changed = true;
+      }
+      if (!changed) break;
+    }
+    return start - this.seats;
+  }
+
+  /** Stands the desks that are still missing wherever a small block fits, at the closest spacing of the option. */
+  refill(floors: Space[]) {
+    for (const space of [...floors].sort((left, right) => right.area - left.area)) {
+      if (this.seats >= this.brief.ws) return;
+      if (this.full.has(space)) continue;
+      if (!this.blocks(space, this.brief.ws - this.seats, 2, this.spacings().slice(-1))) this.full.add(space);
+    }
+  }
+  private readonly full = new Set<Space>();
+
+  private hold(path: number[], half: number) {
+    const { g, nx, ny } = this.grid;
+    this.held ??= new Uint8Array(nx * ny);
+    const reach = Math.floor(half / g + 1e-6);
+    for (const cell of path) {
+      const [x, y] = [cell % nx, Math.floor(cell / nx)];
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (x + dx >= 0 && y + dy >= 0 && x + dx < nx && y + dy < ny) this.held[(y + dy) * nx + x + dx] = 1;
+      }
+    }
+  }
+
+  /** The desks that stand side by side or back to back with one, or the item alone. */
+  private together(item: Entity) {
+    if (item.k !== "desk") return [item];
+    const block = new Set([item]);
+    for (const desk of block) {
+      const ring = footprint(desk, 0.04);
+      const box = polygonBox(ring);
+      for (const other of this.out) if (other.k === "desk" && !block.has(other) && meets(polygonBox(footprint(other)), box) && overlapDepth(footprint(other), ring) > 0.005) block.add(other);
+    }
+    return [...block];
+  }
+
+  /** Moves an item, with its whole block, just far enough from a narrow spot. */
+  private slide(item: Entity, from: Pt, short: number) {
+    const space = this.spaces.filter((other) => pointInPolygon([item.x, item.y], other.ring)).sort((left, right) => left.area - right.area)[0];
+    if (!space) return false;
+    const block = this.together(item);
+    const ids = new Set(block.map((other) => other.id));
+    const own = this.placed.filter((other) => other.id !== undefined && ids.has(other.id));
+    const away: Pt = [item.x - from[0], item.y - from[1]];
+    const ways = [turn(1, 0, item.r), turn(0, 1, item.r)].flatMap(([x, y]): Pt[] => [[x, y], [-x, -y]]).map((way) => ({ way, gain: way[0] * away[0] + way[1] * away[1] })).filter(({ gain }) => gain > 0.05).sort((left, right) => right.gain - left.gain);
+    for (const { way } of ways) {
+      for (let step = Math.max(0.05, short); step <= short + 0.25; step += 0.1) {
+        const next = block.map((other) => ({ ...other, x: r3(other.x + way[0] * step), y: r3(other.y + way[1] * step) }));
+        this.group = own;
+        const fits = next.every((other) => this.clear(space, other, { pad: 0, front: 0, lanes: false }));
+        this.group = null;
+        if (!fits) continue;
+        next.forEach((other, index) => {
+          Object.assign(block[index], { x: other.x, y: other.y });
+          const ring = footprint(other);
+          const part = own.find((candidate) => candidate.id === other.id)!;
+          Object.assign(part, { ring, box: polygonBox(ring), ...(part.front ? { front: frontRing(other, clearanceOf(other.k as FurnitureKind).front) } : {}) });
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
   private onLane(ring: Ring, box: Rect, lane = this.lane) {
     const { g, nx, ny } = this.grid;
     for (let y = Math.max(0, Math.floor(box.y / g)); y <= Math.min(ny - 1, Math.floor((box.y + box.d) / g)); y += 1) {
       for (let x = Math.max(0, Math.floor(box.x / g)); x <= Math.min(nx - 1, Math.floor((box.x + box.w) / g)); x += 1) {
-        if (lane[y * nx + x] && pointInPolygon([(x + 0.5) * g, (y + 0.5) * g], ring)) return true;
+        if ((lane[y * nx + x] || this.held?.[y * nx + x]) && pointInPolygon([(x + 0.5) * g, (y + 0.5) * g], ring)) return true;
       }
     }
     return false;
@@ -371,7 +504,7 @@ class Furnisher {
     if (space.holes.some((hole) => crossesRing(ring, hole) || pointInPolygon(ring[0], hole) || pointInPolygon(hole[0], ring))) return false;
     if (this.keep.some((other) => meets(other.box, box) && overlapDepth(other.ring, ring) > 0)) return false;
     if (this.inner.some((other) => other.room !== space.room && meets(other.box, box) && covers(ring, other.ring))) return false;
-    if (shellBlock(this.shell, ring)) return false;
+    if (shellBlock(this.shell, ring) || this.onFacade(space, item.k as FurnitureKind, footprint(item))) return false;
     const depth = front ?? clearanceOf(item.k as FurnitureKind).front;
     if (depth > 0.1) {
       const strip = frontRing(item, depth);
@@ -853,7 +986,13 @@ class Furnisher {
     const cross = this.laneWidth + 0.1;
     const gaps = this.option === "A" ? [0.9, 0.6, 0.45, 0.3] : this.option === "B" ? [1.2, 0.9, 0.6, 0.45, 0.3] : [1.5, 1.2, 0.9, 0.6, 0.45];
     const list = gaps.map((gap) => ({ gap, cross, width: FURNITURE.desk.w }));
-    return this.option === "C" ? list : [...list, { gap: 0.3, cross: 1.6, width: 1.2 }];
+    return (this.option === "C" ? list : [...list, { gap: 0.3, cross: 1.6, width: 1.2 }]).slice(this.closer);
+  }
+
+  /** How many closer spacings are left after the one most desks stand at. */
+  get slack() {
+    const main = [...this.planned].sort((left, right) => right.desks - left.desks)[0]?.spacing;
+    return main ? this.spacings().length - 1 - this.spacings().findIndex((item) => item.gap === main.gap && item.width === main.width) : 0;
   }
 
   private blockers(space: Space): Obstacle[] {
@@ -866,7 +1005,19 @@ class Furnisher {
       ...this.keep,
       ...this.inner.filter((other) => other.room !== space.room),
       ...this.placed.flatMap((item) => [{ ring: item.ring }, ...(item.front ? [{ ring: item.front }] : [])]),
+      ...(space.room.wall === "open" ? shell.outline.flatMap((ring) => this.strip(ring)) : []),
     ].filter((item) => meets(polygonBox(item.ring), around));
+  }
+
+  /** The passage along the facade, one piece for every wall. */
+  private strip(ring: Ring): Obstacle[] {
+    const wide = this.needs.facade;
+    return ring.map((a, index) => {
+      const b = ring[(index + 1) % ring.length];
+      const length = gap(a, b) || 1;
+      const [x, y] = [((b[1] - a[1]) / length) * wide, ((a[0] - b[0]) / length) * wide];
+      return { ring: [[a[0] - x, a[1] - y], [b[0] - x, b[1] - y], [b[0] + x, b[1] + y], [a[0] + x, a[1] + y]] as Ring };
+    });
   }
 
   /** The walls of a space that daylight comes through. */
@@ -928,8 +1079,8 @@ class Furnisher {
   }
 
   /** Stands the best arrangement on the floor, and returns how many desks it added. */
-  blocks(space: Space, want: number, least: number) {
-    const winner = want < 1 ? null : this.arrange(space, want, least);
+  blocks(space: Space, want: number, least: number, levels?: ReturnType<Furnisher["spacings"]>) {
+    const winner = want < 1 ? null : this.arrange(space, want, least, levels);
     if (!winner) return 0;
     this.lane = winner.lane;
     const start = this.seats;
@@ -997,39 +1148,61 @@ class Furnisher {
       const vital = item.k === "reception" || item.k === "pantry";
       const made = (vital || item.w * item.d <= budget) && open.some((space) => {
         // Where the full size finds no wall, a room the floor cannot do without is built smaller.
-        const room = this.carve(space, item) ?? (vital ? this.carve(space, { ...item, w: item.w * 0.75, d: item.d * 0.85 }) ?? this.carve(space, { ...item, w: 3.6, d: 3 }) : null);
+        const sizes = vital ? [item, { ...item, w: item.w * 0.75, d: item.d * 0.85 }, { ...item, w: 3.6, d: 3 }] : [item];
+        let room: Room | null = null;
+        for (const size of sizes) room ??= this.carve(space, size);
+        // Only when no size leaves the ways open may it narrow one.
+        if (vital) for (const size of sizes) room ??= this.carve(space, size, true);
         if (room) budget -= polygonArea(room.poly!);
         return Boolean(room);
       });
       if (!made) skipped.push(item.name);
     }
-    if (skipped.length) this.shortfalls.push(`${list(skipped)} ${skipped.length > 1 ? "were" : "was"} left out, because the desks need that floor or no wall is free.`);
+    const remote = skipped.filter((name) => this.remote.has(name));
+    if (remote.length) this.shortfalls.push(`${list(remote)} ${remote.length > 1 ? "were" : "was"} left out, because no free wall is within ${this.needs.cabinExit} m of an exit.`);
+    skipped.splice(0, skipped.length, ...skipped.filter((name) => !this.remote.has(name)));
+    if (skipped.length) this.shortfalls.push(`${list(skipped)} ${skipped.length > 1 ? "were" : "was"} left out, because the desks need that floor or no wall is free without narrowing the way out.`);
     if (!this.added.length) return;
     for (const room of this.added) if (!this.spaces.some((item) => item.room === room)) this.spaces.push(this.spaceOf(room));
     this.layLanes();
+    this.keepTurns();
   }
 
   /** Builds one room against a wall. Its back follows the drawn wall, whatever its shape. */
-  private carve(space: Space, want: { k: RoomKind; name: string; w: number; d: number; near: boolean }) {
+  private carve(space: Space, want: { k: RoomKind; name: string; w: number; d: number; near: boolean }, narrows = false) {
     const wall = ROOMS[want.k].wall as WallKind;
     const entry = this.entries[0];
     const floor = region([space]);
     const options: Array<{ edge: Edge; along: number; value: number }> = [];
     // Enclosed rooms go to the inner walls first, so the desks keep the windows.
     const windows = new Set(this.windows(space));
+    const { grid, toExit } = this.measured!.facts;
+    // A cabin stays within its walking distance of an exit wherever a wall there is free.
+    const far = (edge: Edge, [x, y]: Pt) => {
+      const cell = nearestFree(grid, cellAt(grid, x + edge.n[0] * (want.d + 0.6), y + edge.n[1] * (want.d + 0.6)), 1, (next) => toExit[next] < INF);
+      return cell < 0 || metres(grid, toExit[cell]) + Math.hypot(want.w, want.d) + 0.4 > this.needs.cabinExit;
+    };
+    let near = want.k !== "cabin";
     for (const edge of space.edges) {
       for (let along = want.w / 2; along + want.w / 2 <= edge.length; along += 0.2) {
         const at: Pt = [edge.a[0] + edge.u[0] * along, edge.a[1] + edge.u[1] * along];
+        if (want.k === "cabin" && far(edge, at)) continue;
+        near = true;
         // Rooms line up beside each other, near the entrance or away from it.
         const beside = Math.min(12, ...this.inner.map((other) => Math.max(0, edgeDistance({ ring: other.ring, holes: [] }, ...at) - want.w / 2)));
         options.push({ edge, along, value: (want.near ? -1 : 0.4) * Math.min(30, gap(at, entry)) - (this.inner.length ? beside * 1.6 : 0) - (windows.has(edge) ? 8 : 0) - Math.min(along - want.w / 2, edge.length - along - want.w / 2) * 0.1 });
       }
     }
+    if (!near) this.remote.add(want.name);
+    this.drawn ??= this.ways([]);
+    let spare: { room: Room; front: Ring; harm: number } | null = null;
+    const tried: Pt[] = [];
     for (const { edge, along } of options.sort((left, right) => right.value - left.value)) {
       const at = (t: number, deep: number): Pt => [edge.a[0] + edge.u[0] * (along + t) + edge.n[0] * deep, edge.a[1] + edge.u[1] * (along + t) + edge.n[1] * deep];
       const box = (t: number, from: number, to: number): Ring => clockwise([at(-t, from), at(t, from), at(t, to), at(-t, to)]);
       const body = box(want.w / 2 - 0.05, 0.25, want.d);
       const front = box(want.w / 2, want.d, want.d + 1.3);
+      if (tried.some((other) => gap(other, at(0, 0)) < 1.5)) continue;
       if (shellBlock(this.shell, body) || shellBlock(this.shell, front, ["door"]) || !insideRing(body, space.ring) || !insideRing(front, space.ring)) continue;
       const around = polygonBox([...body, ...front]);
       if (this.onLane(body, polygonBox(body))) continue;
@@ -1048,12 +1221,29 @@ class Furnisher {
       const room = fitRoomToPoly({ id: nextEntityId(), k: want.k, x: 0, y: 0, r: 0, poly, door, wall, name: want.name }) as Room;
       const bounds = polygonBox(poly);
       room.dp = r3(door === "s" || door === "n" ? (dx - bounds.x) / bounds.w : (dy - bounds.y) / bounds.d);
-      this.added.push(room);
-      this.partition(room);
-      this.keep.push({ ring: front, box: polygonBox(front) });
-      return room;
+      const harm = harmOf(this.drawn, this.ways([room]), this.needs) - this.harm;
+      if (!spare || harm < spare.harm) spare = { room, front, harm };
+      tried.push(at(0, 0));
+      if (harm < 0.01 || tried.length > 4) break;
     }
-    return null;
+    // A room that narrows a way or makes a dead end longer is only built where the floor cannot do without it.
+    if (!spare || (spare.harm >= 0.01 && !narrows)) return null;
+    this.added.push(spare.room);
+    this.partition(spare.room);
+    this.keep.push({ ring: spare.front, box: polygonBox(spare.front) });
+    this.harm += spare.harm;
+    return spare.room;
+  }
+  /** Cabins with no wall close enough to an exit. */
+  private readonly remote = new Set<string>();
+  /** The ways before any room was added, and how much the added ones already narrow them. */
+  private drawn: ReturnType<typeof buildFacts> | null = null;
+  private harm = 0;
+
+  /** The ways over the floor with some rooms more. */
+  private ways(more: Room[]) {
+    const facts = buildFacts({ ...this.source, ents: [...this.rooms, ...this.added, ...more, ...this.parts] }, this.context, 10, undefined, true);
+    return { ...facts, occupants: Math.max(facts.occupants, this.brief.ws) };
   }
 
   // ---------------- final check ----------------
@@ -1109,23 +1299,29 @@ export function furnishShell(source: LayoutDoc, brief: Brief, option: OptionId, 
   const areaOf = (list: Entity[]) => list.reduce((sum, room) => sum + polygonArea(room.poly!), 0);
   const spare = (plan: Plan) => rooms(plan).filter((room) => room.k !== "reception" && room.k !== "pantry");
   const worth = (plan: Plan) => Math.min(plan.seats, brief.ws) * ROOM_PER_DESK + areaOf(spare(plan));
-  let best = furnishOnce(source, brief, option, variation, context, Infinity);
+  let best = furnishOnce(source, brief, option, variation, context, Infinity, 0);
   let last = best;
-  // The desks come first. When they fall short, the floor is planned again with just enough fewer rooms.
-  for (let pass = 0; pass < 2 && last.seats < brief.ws && spare(last).length; pass += 1) {
-    const limit = pass ? 0 : Math.max(0, areaOf(rooms(last)) - Math.max(12, (brief.ws - last.seats) * AREA_PER_DESK * 2));
-    last = furnishOnce(source, brief, option, variation, context, limit);
+  // The desks come first. When clearing the passages costs too many of them, they stand closer together first.
+  // When that is not enough, the floor is planned again with just enough fewer rooms.
+  let [limit, closer, cuts] = [Infinity, 0, 0];
+  while (last.seats < brief.ws) {
+    if (last.slack > 0) closer += last.seats < brief.ws * 0.95 ? last.slack : 1;
+    else if (cuts < 2 && spare(last).length) {
+      limit = cuts ? 0 : Math.max(0, areaOf(rooms(last)) - Math.max(12, (brief.ws - last.seats) * AREA_PER_DESK * 2));
+      cuts += 1;
+    } else break;
+    last = furnishOnce(source, brief, option, variation, context, limit, closer);
     if (worth(last) > worth(best)) best = last;
   }
   return best.doc;
 }
 
-function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variation: number, context: BuildingContext, roomLimit: number): { doc: LayoutDoc; seats: number } {
+function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variation: number, context: BuildingContext, roomLimit: number, closer: number): { doc: LayoutDoc; seats: number; slack: number } {
   const shell = source.shell!;
   // Rooms an earlier run added are designed again. Rooms from the drawing or added by hand stay.
   const rooms = source.ents.filter((entity) => isRoom(entity) && !source.made?.includes(entity.id)) as Room[];
   const parts = source.ents.filter((entity) => !isRoom(entity) && furnitureSpec(entity)?.part);
-  const work = new Furnisher(shell, source, rooms, parts, brief, option, variation, context, roomLimit);
+  const work = new Furnisher(shell, source, rooms, parts, brief, option, variation, context, roomLimit, closer);
   const unknown: string[] = [];
   let furnished = 0;
   const run = (space: Space) => {
@@ -1154,6 +1350,11 @@ function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variatio
     const space = work.spaces.find((item) => item.room === room);
     if (space) work.furnish(space);
   }
+  for (let round = 0; round < 4; round += 1) {
+    if (!work.ease() || round === 3) break;
+    // The desks that gave way may still find room elsewhere.
+    work.refill(floors);
+  }
   const items = work.settle();
   const seats = items.reduce((sum, item) => sum + (furnitureSpec(item).seats ?? 0), 0);
   const main = [...work.planned].sort((left, right) => right.desks - left.desks)[0];
@@ -1172,5 +1373,5 @@ function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variatio
     ...(work.tight.length ? [`With the largest table that leaves room to walk around it, ${list([...new Set(work.tight)])} people named on the drawing.`] : []),
     ...work.shortfalls.slice(0, 6),
   ];
-  return { seats, doc: { ...source, shell, ents: [...rooms, ...work.added, ...parts, ...items], fin: strategyFinish(option), notes, made: work.added.length ? work.added.map((room) => room.id) : undefined, fit: undefined } };
+  return { seats, slack: work.slack, doc: { ...source, shell, ents: [...rooms, ...work.added, ...parts, ...items], fin: strategyFinish(option), notes, made: work.added.length ? work.added.map((room) => room.id) : undefined, fit: undefined } };
 }

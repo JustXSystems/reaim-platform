@@ -94,7 +94,7 @@ export function CompareView({
                   </ul>
                   {outcome.remaining.map((rest) => (
                     <p key={rest.topic}>
-                      <b>{rest.title}</b> · {rest.building ? "for the developer" : "for an architect"}. {rest.detail}
+                      <b>{rest.title}</b> · {rest.building ? "for the developer" : rest.cause === "missing" ? "needs information" : "for an architect"}. {rest.detail}
                     </p>
                   ))}
                 </details>

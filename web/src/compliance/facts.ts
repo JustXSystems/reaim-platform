@@ -29,7 +29,19 @@ export type Grid = {
   owner: Int16Array;
   /** Distance in metres from each free cell centre to the nearest obstacle. */
   clear: Float32Array;
+  /** Set for a building read from a drawing. */
+  drawn?: {
+    /** Cells taken by walls, columns, and the rooms built inside, without the furniture. */
+    walls: Uint8Array;
+    /** Cells of the drawn rooms. Their walls are real, so people may walk through them. */
+    rooms: Uint8Array;
+    /** Centre and width of every doorway. */
+    doorways: Array<[number, number, number]>;
+  };
 };
+
+/** True inside a room that a route may not pass through. */
+export const enclosedCell = (grid: Grid, cell: number) => grid.owner[cell] >= 0 && !grid.drawn?.rooms[cell];
 
 export type Field = Int32Array;
 
@@ -156,13 +168,70 @@ function clearance(grid: Grid) {
   }
 }
 
-export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[], doors: DoorFact[]): Grid {
+/** Clearances up to this many metres are measured to the true outlines on a drawn building. */
+const EXACT = 1.6;
+
+/**
+ * Measures the free space around each cell to the real edge of the walls, columns, and furniture.
+ * The grid alone is a cell or two short beside every wall, which is most of a door width.
+ */
+function exactClearance(grid: Grid, doc: LayoutDoc, rooms: Room[], doors: DoorFact[]) {
+  const { g, nx, ny, blocked, clear } = grid;
+  const shell = doc.shell!;
+  const near = new Float32Array(nx * ny).fill(EXACT);
+  const line = ([x1, y1]: [number, number], [x2, y2]: [number, number]) => {
+    const [dx, dy] = [x2 - x1, y2 - y1];
+    const size = dx * dx + dy * dy;
+    const [i0, i1] = [Math.max(0, Math.floor((Math.min(x1, x2) - EXACT) / g)), Math.min(nx - 1, Math.floor((Math.max(x1, x2) + EXACT) / g))];
+    const [j0, j1] = [Math.max(0, Math.floor((Math.min(y1, y2) - EXACT) / g)), Math.min(ny - 1, Math.floor((Math.max(y1, y2) + EXACT) / g))];
+    for (let j = j0; j <= j1; j += 1) {
+      for (let i = i0; i <= i1; i += 1) {
+        const c = j * nx + i;
+        if (blocked[c]) continue;
+        const [x, y] = [(i + 0.5) * g, (j + 0.5) * g];
+        const t = size ? Math.min(1, Math.max(0, ((x - x1) * dx + (y - y1) * dy) / size)) : 0;
+        const away = Math.hypot(x - x1 - dx * t, y - y1 - dy * t);
+        if (away < near[c]) near[c] = away;
+      }
+    }
+  };
+  // Long edges are cut up, so a slanted wall does not sweep the whole floor.
+  const ring = (points: Array<[number, number]>) => points.forEach((a, index) => {
+    const b = points[(index + 1) % points.length];
+    const parts = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
+    const at = (part: number): [number, number] => [a[0] + ((b[0] - a[0]) * part) / parts, a[1] + ((b[1] - a[1]) * part) / parts];
+    for (let part = 0; part < parts; part += 1) line(at(part), at(part + 1));
+  });
+  for (const outline of [...shell.outline, ...shell.walls.flatMap((wall) => [wall.ring, ...wall.holes]), ...shell.columns, ...shell.glass]) ring(outline);
+  for (const entity of doc.ents) if (onFloor(entity)) ring(solidRing(entity));
+  for (const room of rooms) {
+    if (room.wall === "open" || shellRoomOf(doc.shell, room)) continue;
+    // The door of an added room is an opening in its outline.
+    const door = doors.find((item) => item.room === room)!;
+    const points: Array<[number, number]> = room.poly && room.poly.length >= 3 ? room.poly : [[room.x - room.w / 2, room.y - room.d / 2], [room.x + room.w / 2, room.y - room.d / 2], [room.x + room.w / 2, room.y + room.d / 2], [room.x - room.w / 2, room.y + room.d / 2]];
+    points.forEach((a, index) => {
+      const b = points[(index + 1) % points.length];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const along = (door.x - a[0]) * ux + (door.y - a[1]) * uy;
+      const off = Math.abs((door.x - a[0]) * uy - (door.y - a[1]) * ux);
+      const at = (t: number): [number, number] => [a[0] + ux * t, a[1] + uy * t];
+      if (off > 0.05 || along < 0 || along > length) return line(a, b);
+      if (along - door.width / 2 > 0) line(a, at(along - door.width / 2));
+      if (along + door.width / 2 < length) line(at(along + door.width / 2), b);
+    });
+  }
+  for (let c = 0; c < clear.length; c += 1) if (!blocked[c]) clear[c] = near[c] < EXACT ? near[c] : Math.max(EXACT, clear[c]);
+}
+
+export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[], doors: DoorFact[], exact = false): Grid {
   const area = doc.W * doc.D;
   const g = Math.max(0.2, Math.ceil(Math.sqrt(area / 40000) * 20) / 20);
   const nx = Math.max(1, Math.ceil(doc.W / g));
   const ny = Math.max(1, Math.ceil(doc.D / g));
   const size = nx * ny;
   const grid: Grid = { g, nx, ny, blocked: doc.shell ? shellBlocked(doc.shell, g, nx, ny) : new Uint8Array(size), owner: new Int16Array(size).fill(-1), clear: new Float32Array(size) };
+  const inside = new Uint8Array(size);
   // Walls sit inside each room so the corridor outside keeps its drawn width.
   const wall = Math.max(0.1, g);
   rooms.forEach((room, index) => {
@@ -172,7 +241,9 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
     if (ring && shellRoomOf(doc.shell, room)) {
       // The drawn walls are already in the grid.
       fill(grid, box, (c, x, y) => {
-        if (pointInPolygon([x, y], ring)) grid.owner[c] = index;
+        if (!pointInPolygon([x, y], ring)) return;
+        grid.owner[c] = index;
+        inside[c] = 1;
       });
       return;
     }
@@ -189,6 +260,14 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
       grid.blocked[c] = 1;
     });
   });
+  if (doc.shell) {
+    // A room built inside a drawn one belongs to itself.
+    rooms.forEach((room, index) => {
+      if (room.wall !== "open" && !shellRoomOf(doc.shell, room)) for (let c = 0; c < size; c += 1) if (grid.owner[c] === index) inside[c] = 0;
+    });
+    const doorways = [...doc.shell.doors.filter((door) => door.kind !== "shaft").map((door): [number, number, number] => [...door.at, door.width]), ...doors.filter((door) => !shellRoomOf(doc.shell, door.room)).map((door): [number, number, number] => [door.x, door.y, door.width])];
+    grid.drawn = { walls: Uint8Array.from(grid.blocked), rooms: inside, doorways };
+  }
   for (const entity of doc.ents) {
     if (!onFloor(entity)) continue;
     const box = solidBox(entity);
@@ -200,6 +279,7 @@ export function buildGrid(doc: LayoutDoc, context: BuildingContext, rooms: Room[
   }
   for (const core of context.core) fill(grid, core, (c) => (grid.blocked[c] = 1));
   clearance(grid);
+  if (exact && doc.shell) exactClearance(grid, doc, rooms, doors);
   return grid;
 }
 
@@ -302,12 +382,25 @@ export function polyline(grid: Grid, path: number[]): Array<[number, number]> {
   return points.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
 }
 
+/** Cells beside a drawn doorway. A route is as narrow as the door there, and doors have a check of their own. */
+export function doorwayCells(grid: Grid, reach: number) {
+  const near = new Uint8Array(grid.nx * grid.ny);
+  for (const [x, y, width] of grid.drawn?.doorways ?? []) {
+    const r = Math.max(reach, width / 2) + grid.g / 2;
+    fill(grid, { x: x - r, y: y - r, w: r * 2, d: r * 2 }, (c, a, b) => {
+      if (Math.hypot(a - x, b - y) <= r) near[c] = 1;
+    });
+  }
+  return near;
+}
+
 /**
  * For every free cell, the widest clearance that can be kept on a route from the sources.
- * Values are half-widths in metres.
+ * Values are half-widths in metres. Doorways of a drawn building do not count as narrow.
  */
-export function widestField(grid: Grid, sources: number[], seedRadius: number): Float32Array {
-  const { nx, ny, blocked, clear, g } = grid;
+export function widestField(grid: Grid, sources: number[], seedRadius: number, doorways = doorwayCells(grid, seedRadius / 2)): Float32Array {
+  const { nx, ny, blocked, g } = grid;
+  const clear = grid.drawn ? grid.clear.map((value, c) => (doorways[c] && value ? 5 : value)) : grid.clear;
   const best = new Float32Array(nx * ny).fill(-1);
   const scale = 20;
   const buckets: number[][] = [];
@@ -319,6 +412,11 @@ export function widestField(grid: Grid, sources: number[], seedRadius: number): 
   const r = Math.ceil(seedRadius / g);
   for (const source of sources) {
     if (source < 0) continue;
+    if (grid.drawn) {
+      // Nothing is reached through a wall.
+      if (best[source] < 0) push(source, Math.min(clear[source], 5));
+      continue;
+    }
     const si = source % nx;
     const sj = (source - si) / nx;
     for (let dj = -r; dj <= r; dj += 1) {
@@ -346,7 +444,7 @@ export function widestField(grid: Grid, sources: number[], seedRadius: number): 
         const Y = y + STEPS[s][1];
         if (X < 0 || Y < 0 || X >= nx || Y >= ny) continue;
         const next = Y * nx + X;
-        if (blocked[next] || grid.owner[next] >= 0) continue;
+        if (blocked[next] || enclosedCell(grid, next)) continue;
         const candidate = Math.min(value, clear[next]);
         if (candidate > best[next]) push(next, candidate);
       }
@@ -355,11 +453,13 @@ export function widestField(grid: Grid, sources: number[], seedRadius: number): 
   return best;
 }
 
-export function buildFacts(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10, exitWidth?: number): Facts {
+export function buildFacts(doc: LayoutDoc, context: BuildingContext, areaPerPerson = 10, exitWidth?: number, exact = false): Facts {
   const rooms = doc.ents.filter(isRoom);
   const doors = rooms.filter((room) => room.wall !== "open").flatMap((room) => (shellRoomOf(doc.shell, room) ? drawnDoor(doc, room) : [doorFact(room)]));
   const exits = effectiveExits(context, doc, exitWidth);
-  const grid = buildGrid(doc, context, rooms, doors);
+  const grid = buildGrid(doc, context, rooms, doors, exact);
+  // An exit is a doorway as well, wherever it was placed.
+  grid.drawn?.doorways.push(...exits.map((exit): [number, number, number] => [exit.x, exit.y, exit.width]));
   const sources = exits.map((exit) => exitCell(grid, exit, doc));
   const area = floorArea(doc);
   const seats = seatCount(doc);

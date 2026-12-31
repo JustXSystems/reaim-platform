@@ -179,21 +179,23 @@ Each option also follows one of six architect schemes from the knowledge base, s
 flowchart TD
     A["Space program: needed, less what is already drawn"] --> B["Furnish named rooms"]
     B --> C["Reserve walking lanes from the doors"]
-    C --> D["Add missing rooms along the walls"]
-    D --> E["Fill the open floor with desk blocks"]
-    E --> F{"Enough desks?"}
-    F -- "No, up to 2 more passes" --> D
-    F -- Yes --> G["Remove anything that cannot be reached"]
-    G --> H["Layout and notes"]
+    C --> D["Keep turning space outside the doors"]
+    D --> E["Add missing rooms along the walls"]
+    E --> F["Fill the open floor with desk blocks"]
+    F --> G["Open any way the furniture closed"]
+    G --> H{"Enough desks?"}
+    H -- "No: closer spacing, then fewer rooms" --> F
+    H -- Yes --> I["Layout and notes"]
 ```
 
 1. **Space program.** Works out the desks, meeting rooms, cabins, reception, pantry, IT, and storage needed, then subtracts rooms already on the drawing.
 2. **Named rooms.** A room called "Meeting Room 6 Pax" gets a meeting table. A team room gets desks for the seats in its name. If the largest table that fits seats fewer people than the name says, the notes give both numbers. Rooms without a clear name are left empty and listed.
-3. **Walking lanes.** A shortest-path search (Dijkstra) links the outside doors to every room. Lanes are 1.5 m wide in A and B, and 1.8 m in C.
-4. **Missing rooms.** Added as polygons along real walls, using inner walls first so desks keep the windows.
-5. **Desk blocks.** The free floor is sampled every 0.1 m. The planner compares row directions, block lengths, and aisle widths, and uses dynamic programming to choose the row positions. Rows at right angles to the windows are preferred, to limit screen glare.
+3. **Walking lanes.** A shortest-path search (Dijkstra) links the outside doors to every room. Lanes are 1.5 m wide in A and B, and 1.8 m in C. A turning circle is kept free outside every door the empty building can already serve.
+4. **Missing rooms.** Added as polygons along real walls, using inner walls first so desks keep the windows. A cabin is left out when no free wall is close enough to an exit. Any other room is left out when it would narrow a way the building already offers.
+5. **Desk blocks.** The free floor is sampled every 0.1 m. The planner compares row directions, block lengths, and aisle widths, and uses dynamic programming to choose the row positions. Rows at right angles to the windows are preferred, to limit screen glare. A clear strip is kept along the facade.
 6. **Collision check.** Every item is tested by its true outline against walls, columns, door swings, lanes, and other items. Anything that does not fit is not placed.
-7. **Shortfall.** If desks are short, the floor is planned again with fewer added rooms. The notes name every room left out.
+7. **Open ways.** After the desks are in, a block slides towards one wall when that opens a way the furniture made narrower than the empty building. Only then is the item in the way taken out. Desks that gave way are placed again where a small block still fits.
+8. **Shortfall.** If desks are short, the floor is planned again at closer spacing, then with fewer added rooms. Premium keeps its 1.4 m desks and wide aisles. The notes name every room left out.
 
 ### Without a drawing
 
@@ -227,7 +229,7 @@ The checker measures the layout itself:
 
 Each check ends as pass, fail, warning, needs input, manual review, or not applicable. Fails can be highlighted on the plan.
 
-On a layout drawn by the engine, failing items can be repaired automatically. On a CAD building the walls are fixed, so the engine reports the issue and does not move the building.
+On a layout drawn by the engine, failing items can be repaired automatically. On a CAD building the walls are never changed. Each open guideline is compared with the same building standing empty, and is marked as coming from the building, from the layout, or from missing information. The planner is built so the layout does not add a failure of its own. What remains says plainly that the building, or the information the drawing does not give, is the reason. Auto-fix does not edit a drawn building.
 
 These checks support an architect's review. They are not a statutory approval. See [`COMPLIANCE.md`](COMPLIANCE.md).
 
@@ -276,36 +278,36 @@ A real office floor with a curved front, given as a 1.1 MB DWG. The brief was Be
 | --- | --- |
 | Overall size | 60.5 × 41.7 m |
 | Gross area | 1,993.0 m² |
-| Net carpet area | 1,827.6 m² (19,673 sq ft) |
+| Net carpet area | 1,829.8 m² (19,695 sq ft) |
 | Columns | 34 |
 | Doors | 33 |
 | Rooms and spaces | 44, of which 31 have printed names |
 | Washroom fixtures | 12 WCs, 7 basins, 5 urinals |
 | Listed for review | 7 unnamed spaces and 1 estimated line |
 
-**Headcount:** 19,673 ÷ 105 = **187 people**
+**Headcount:** 19,695 ÷ 105 = **187 people**
 
-**Planned in 28.0 s, with fittings added in 1.3 s**
+**Planned in 104.2 s, with fittings added in 1.8 s**
 
 | | A Optimized | B Balanced | C Premium |
 | --- | --- | --- | --- |
-| Desks placed | 187 of 187 | 187 of 187 | 187 of 187 |
+| Desks placed | 187 of 187 | 179 of 187 | 152 of 187 |
 | Clashes | 0 | 0 | 0 |
-| Desk width | 1.2 m | 1.2 m | 1.4 m |
+| Desk width | 1.4 m | 1.2 m | 1.4 m |
 | Between worktops | 1.9 m | 1.9 m | 2.1 m |
 | Cross aisles | 1.6 m | 1.6 m | 1.9 m |
-| Rooms added | 6 | 5 | 0 |
-| Rooms left out | 1 | 2 | 7 |
-| BOQ at sample rates | ₹4.36 crore | ₹5.23 crore | ₹6.00 crore |
+| Rooms added | 0 | 0 | 0 |
+| Rooms left out | 7 | 7 | 7 |
+| BOQ at sample rates | ₹4.14 crore | ₹4.96 crore | ₹5.77 crore |
 | Against a ₹5.42 crore budget | Within | Within | Over |
 
-The table shows the trade-off: Premium keeps wider desks and aisles for the same 187 people, so it gives up the extra meeting room and cabins.
+The table shows the trade-off: keeping the ways as open as the empty building leaves fewer desks on Balanced and Premium, and no extra meeting room or cabin on this floor. Premium also keeps its 1.4 m desks and wide aisles.
 
-**Guidelines:** of 42 checks on each option, 11 pass, 14 need attention, 3 are warnings, 3 need more information, and 11 need manual review.
+**Guidelines:** of 42 checks on each option, 17 pass, 8 need attention, 3 are warnings, 3 need more information, and 11 need manual review. The 8 that need attention all come from the building.
 
 **Blueprint:** A3 at 1:250.
 
-Two other real floors gave 186 of 186 desks and 92 of 92 desks in all three options, also with no clashes.
+Another real floor gave 186 of 186 desks in all three options. A third gave 92 of 92 on Balanced, and 89 and 91 on Optimized and Premium, because the ways stay as open as the empty building. None of the three floors had a clash.
 
 ## 11. Demo walkthrough
 
@@ -327,8 +329,8 @@ Step 6 matters: without it, the headcount from the project form is used, even on
 
 ## 12. Current limits
 
-- **Planning time.** A large CAD floor takes from several seconds to under a minute, and the page does not respond while it is planned.
-- **Guidelines on CAD floors.** Some need attention after planning. They have not yet been sorted into those caused by the building, the layout, or missing information.
+- **Planning time.** A large CAD floor can take more than a minute, and the page does not respond while it is planned.
+- **Guidelines on CAD floors.** The ones that still need attention come from the building or from missing information. A guideline the layout itself causes is treated as a planning fault and is cleared before the layout is shown.
 - **Layouts without a drawing.** Escape corridors, washrooms, and rooms are placed first, so fewer desks than requested may fit. The notes give the number.
 - **Very dense briefs.** Desks come first, so some cabins and meeting rooms may be left out. Premium keeps its 1.4 m desks and wide aisles, so it may place fewer desks than requested. The notes say so and point to A and B.
 - **PDF and images.** Rooms are approximate and rectangular.
@@ -376,9 +378,9 @@ Paths are under `web/src/studio` unless shown.
 | CAD reading | `importDwg.ts`, `dwgLean.ts`, `importDxf.ts`, `cadDatabase.ts` |
 | Structural model | `cadDraw.ts`, `cadInfer.ts`, `cadShell.ts`, `planGeometry.ts`, `shell.ts`, `cadRooms.ts` |
 | PDF and images | `tracePlan.ts`, `scanPlan.ts`, `planLabels.ts`, `furnishPlan.ts` |
-| Planning on a CAD building | `spaceProgram.ts`, `furnishShell.ts`, `deskBlocks.ts`, `collide.ts` |
+| Planning on a CAD building | `spaceProgram.ts`, `furnishShell.ts`, `deskBlocks.ts`, `collide.ts`, `web/src/compliance/pinch.ts`, `web/src/compliance/ways.ts` |
 | Planning without a drawing | `program.ts`, `layout.ts`, `architects.ts`, `review.ts`, `serviceRooms.ts` |
-| Guidelines | `web/src/compliance`: `resolve.ts`, `constraints.ts`, `facts.ts`, `evaluate.ts`, `generate.ts`, `repair.ts` |
+| Guidelines | `web/src/compliance`: `resolve.ts`, `constraints.ts`, `facts.ts`, `evaluate.ts`, `cause.ts`, `generate.ts`, `repair.ts` |
 | Fittings and cost | `outfit.ts`, `analysis.ts` |
 | Blueprint and views | `sheet.ts`, `shellSvg.ts`, `shellLabels.ts`, `draw.ts`, `sceneGraph.ts` |
 | Editing | `editPlan.ts`, `PlanCanvas.tsx` |

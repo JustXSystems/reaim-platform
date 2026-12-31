@@ -128,6 +128,9 @@ export type Highlight =
   | { kind: "path"; points: Array<[number, number]> }
   | { kind: "point"; x: number; y: number; r?: number };
 
+/** Where an open guideline on a drawn building comes from. */
+export type Cause = "building" | "layout" | "missing";
+
 export type RuleResult = {
   topic: string;
   title: string;
@@ -146,6 +149,10 @@ export type RuleResult = {
   message: string;
   suggestion?: string;
   assumed?: boolean;
+  /** Set for open guidelines on a building read from a drawing. */
+  cause?: Cause;
+  /** The cause in plain words. */
+  reason?: string;
 };
 
 export type ComplianceReport = {

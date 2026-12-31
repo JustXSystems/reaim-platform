@@ -47,16 +47,17 @@ const SIDES: DoorSide[] = ["s", "n", "e", "w"];
 export type ApplyResult = { doc: LayoutDoc; context: BuildingContext; changes: string[]; report?: ComplianceReport };
 
 export function canApply(result: RuleResult) {
-  return APPLY.has(result.topic) && (result.status === "fail" || result.status === "warning");
+  // A drawn building is never edited in place.
+  return !result.cause && APPLY.has(result.topic) && (result.status === "fail" || result.status === "warning");
 }
 
 /** Failures no layout change can settle, such as ceiling height, building stairs, and washrooms. */
 export function isBuildingLimit(result: RuleResult) {
-  return !APPLY.has(result.topic);
+  return result.cause ? result.cause === "building" : !APPLY.has(result.topic);
 }
 
 export function fixable(report: ComplianceReport) {
-  return report.results.filter((result) => result.status === "fail" && APPLY.has(result.topic));
+  return report.results.filter((result) => result.status === "fail" && !result.cause && APPLY.has(result.topic));
 }
 
 export function penalty(report: ComplianceReport) {

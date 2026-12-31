@@ -1,8 +1,9 @@
+import { CAUSE_LABELS } from "./cause";
 import { STATUSES } from "./evaluate";
 import { CATEGORY_LABELS, checkedCount, sourceText, STATUS_LABELS, summaryText } from "./present";
 import type { Category, ComplianceReport, RuleResult, Severity, Source, Status } from "./types";
 
-export const COMPLIANCE_COLUMNS = ["Category", "Guideline", "Status", "Measured", "Comparison", "Required", "Unit", "Source", "Notes"];
+export const COMPLIANCE_COLUMNS = ["Category", "Guideline", "Status", "Measured", "Comparison", "Required", "Unit", "Cause", "Source", "Notes"];
 
 export function complianceRows(report: ComplianceReport): string[][] {
   return report.results.map((result) => [
@@ -13,8 +14,9 @@ export function complianceRows(report: ComplianceReport): string[][] {
     result.op ?? "",
     result.required === undefined ? "" : String(result.required),
     result.unit ?? "",
+    result.cause ? CAUSE_LABELS[result.cause] : "",
     [result.source, ...result.alsoCited].map(sourceText).join("; "),
-    [result.message, result.suggestion].filter(Boolean).join(" "),
+    [result.message, result.reason ?? result.suggestion].filter(Boolean).join(" "),
   ]);
 }
 
@@ -88,6 +90,8 @@ export function sanitizeReport(value: unknown): ComplianceReport | undefined {
       message: text(item.message),
       ...(item.suggestion ? { suggestion: text(item.suggestion) } : {}),
       ...(item.assumed ? { assumed: true } : {}),
+      ...(item.cause && Object.hasOwn(CAUSE_LABELS, item.cause) ? { cause: item.cause } : {}),
+      ...(item.reason ? { reason: text(item.reason) } : {}),
     }];
   });
   const counts = Object.fromEntries(STATUSES.map((status) => [status, 0])) as Record<Status, number>;

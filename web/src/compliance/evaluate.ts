@@ -1,5 +1,6 @@
 import { floorArea } from "@/studio/shell";
 import type { LayoutDoc } from "@/studio/types";
+import { emptyBuilding, withCauses } from "./cause";
 import { DEFAULT_EXIT_WIDTH } from "./context";
 import { buildFacts, occupantLoad, seatCount, type Facts } from "./facts";
 import { MEASURES } from "./measures";
@@ -85,13 +86,34 @@ export function ruleLimit(rules: RuleSet, scope: Scope, topic: string, fallback:
   return rule?.limit && matches(rule.appliesWhen, scope) ? limitValue(rule.limit, scope) : fallback;
 }
 
+type Empty = { key: string; facts: Facts; results: RuleResult[] };
+const empties = new WeakMap<object, Empty[]>();
+
+/** The same checks on the drawn building without furniture. They only change with the building and its details. */
+function checkEmpty(doc: LayoutDoc, facts: Facts, rules: RuleSet, scope: Scope, areaPerPerson: number, exitWidth: number): Empty {
+  const bare = emptyBuilding(doc);
+  const key = JSON.stringify([facts.context, facts.occupants, scope.occupants, doc.exits, bare.ents, rules.packs, areaPerPerson, exitWidth]);
+  const known = empties.get(doc.shell!) ?? [];
+  const found = known.find((item) => item.key === key);
+  if (found) return found;
+  // As many people as in the layout, since the widths depend on them.
+  const empty = { ...buildFacts(bare, facts.context, areaPerPerson, exitWidth, true), occupants: facts.occupants };
+  const next = { key, facts: empty, results: rules.rules.map((rule) => evaluateRule(rule, empty, scope)) };
+  empties.set(doc.shell!, [next, ...known].slice(0, 4));
+  return next;
+}
+
 export function evaluateCompliance(doc: LayoutDoc, context: BuildingContext, packs: RulePack[] = activePacks()): ComplianceReport {
   const { scope, rules } = rulesFor(doc, context, packs);
   const capacity = rules.rules.find((rule) => rule.topic === "egress.exit.capacity");
   const areaPerPerson = typeof capacity?.params?.areaPerPerson === "number" ? capacity.params.areaPerPerson : 10;
   const exitWidth = Math.max(DEFAULT_EXIT_WIDTH, ruleLimit(rules, scope, "egress.exit.width", 1));
-  const facts = buildFacts(doc, context, areaPerPerson, exitWidth);
-  const results = rules.rules.map((rule) => evaluateRule(rule, facts, scope));
+  const facts = buildFacts(doc, context, areaPerPerson, exitWidth, true);
+  let results = rules.rules.map((rule) => evaluateRule(rule, facts, scope));
+  if (doc.shell) {
+    const empty = checkEmpty(doc, facts, rules, scope, areaPerPerson, exitWidth);
+    results = withCauses(results, empty.results, facts, empty.facts);
+  }
   const counts = Object.fromEntries(STATUSES.map((status) => [status, 0])) as Record<Status, number>;
   for (const result of results) counts[result.status] += 1;
   return {

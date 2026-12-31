@@ -1,10 +1,11 @@
 import { rect } from "@/studio/geometry";
 import type { Facts, Room } from "../facts";
 import { label, metres, polyline, trace } from "../facts";
-import { farthestCell, routeWidths } from "./egress";
+import { roomArea } from "@/studio/roomShape";
+import { doorTargets, farthestCell, routeWidths } from "./egress";
 import { param, round2, type Measure } from "./types";
 
-const area = (room: Room) => room.w * room.d;
+const area = (room: Room) => roomArea(room);
 const marks = (rooms: Room[]) => rooms.map((room) => ({ kind: "rect" as const, rect: rect(room) }));
 
 function roomsOf(facts: Facts, kinds: string[]) {
@@ -90,7 +91,7 @@ const walking: Measure = (facts, _rule, required) => {
   const far = farthestCell(facts);
   if (far < 0) return { status: "fail", message: "No walking path reaches an exit." };
   const path = trace(facts.grid, facts.toExit, far);
-  const targets = facts.doors.length ? facts.doors.map((door) => ({ id: door.room.id, x: door.x + door.nx * 0.4, y: door.y + door.ny * 0.4 })) : [{ id: "", x: facts.doc.W / 2, y: facts.doc.D / 2 }];
+  const targets = facts.doors.length ? doorTargets(facts, 0.4) : [{ id: "", x: facts.doc.W / 2, y: facts.doc.D / 2 }];
   const width = Math.min(...routeWidths(facts, required, targets).map((route) => route.width));
   const points = polyline(facts.grid, path);
   return {
