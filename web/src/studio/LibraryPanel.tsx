@@ -3,6 +3,8 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { LIBRARY, LIBRARY_GROUPS, libraryGroup, libraryMeta, libraryName, librarySearch } from "./catalog";
 import { libraryIcon } from "./draw";
+import { useStudioFeatures } from "./StudioFeature";
+import { featureOn, featureShown } from "./studioFeatures";
 import type { FurnitureKind, Look, RoomKind } from "./types";
 
 export type LibraryKind = FurnitureKind | RoomKind;
@@ -17,6 +19,8 @@ export function LibraryPanel({
   onPlace: (kind: LibraryKind, clientX?: number, clientY?: number) => void;
   onDragBegin?: () => void;
 }) {
+  const features = useStudioFeatures();
+  const canPlace = featureOn(features, "library.place");
   const skipClick = useRef(false);
   const drag = useRef<{ kind: LibraryKind; x: number; y: number; moved: boolean } | null>(null);
   const [ghost, setGhost] = useState<{ kind: LibraryKind; x: number; y: number } | null>(null);
@@ -29,6 +33,7 @@ export function LibraryPanel({
   };
 
   const place = (kind: LibraryKind, clientX?: number, clientY?: number) => {
+    if (!canPlace) return;
     remember(kind);
     onPlace(kind, clientX, clientY);
   };
@@ -107,7 +112,7 @@ export function LibraryPanel({
   });
 
   const card = (kind: LibraryKind) => (
-    <button key={kind} type="button" title={libraryName(kind)} {...bind(kind)}>
+    <button key={kind} type="button" disabled={!canPlace} title={libraryName(kind)} {...(canPlace ? bind(kind) : {})}>
       <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(kind) }} />
       <strong>{libraryName(kind)}</strong>
       <em>{libraryMeta(kind)}</em>
@@ -117,15 +122,18 @@ export function LibraryPanel({
   return (
     <div className="studio-lib">
       <p className="studio-muted">Drag onto the plan, or tap to add. Tapped accessories go on the selected or nearest table.</p>
+      {featureShown(features, "library.search") ? (
       <div className="studio-lib-search">
         <input
           aria-label="Search library"
           type="search"
+          disabled={!featureOn(features, "library.search")}
           placeholder={`Search ${LIBRARY.length} items`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
+      ) : null}
       <div className="studio-lib-chips" role="tablist" aria-label="Library categories">
         <button type="button" className="studio-lib-chip" aria-pressed={group === "all"} onClick={() => setGroup("all")}>
           All

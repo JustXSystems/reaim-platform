@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FeatureButton, useStudioFeatures } from "./StudioFeature";
+import { EXPORT_FEATURE, featureOn, featureShown } from "./studioFeatures";
 
 export function ToolbarMenus({
   onSaveProject,
@@ -13,6 +15,7 @@ export function ToolbarMenus({
   onOpenProject: () => void;
   onExport: (kind: "csv" | "xlsx" | "svg" | "blueprint" | "dxf" | "pdf" | "png" | "png-plan" | "png-sheet" | "compliance") => void;
 }) {
+  const features = useStudioFeatures();
   const [open, setOpen] = useState<"save" | "export" | null>(null);
   const [place, setPlace] = useState({ top: 0, left: 0 });
   const root = useRef<HTMLDivElement>(null);
@@ -48,13 +51,15 @@ export function ToolbarMenus({
 
   return (
     <div className="studio-export" ref={root}>
+      {featureShown(features, "toolbar.save") ? (
       <div className="studio-menu">
-        <button ref={saveBtn} type="button" aria-haspopup="true" aria-expanded={open === "save"} onClick={() => setOpen((current) => (current === "save" ? null : "save"))}>
+        <button ref={saveBtn} type="button" disabled={!featureOn(features, "toolbar.save")} aria-haspopup="true" aria-expanded={open === "save"} onClick={() => setOpen((current) => (current === "save" ? null : "save"))}>
           Save
         </button>
         {open === "save" ? (
           <div style={{ top: place.top, left: place.left }}>
-            <button
+            <FeatureButton
+              feature="save.project"
               type="button"
               onClick={() => {
                 onSaveProject();
@@ -62,8 +67,9 @@ export function ToolbarMenus({
               }}
             >
               Save project file
-            </button>
-            <button
+            </FeatureButton>
+            <FeatureButton
+              feature="save.version"
               type="button"
               onClick={() => {
                 onSaveVersion();
@@ -71,8 +77,9 @@ export function ToolbarMenus({
               }}
             >
               Save as version
-            </button>
-            <button
+            </FeatureButton>
+            <FeatureButton
+              feature="save.open"
               type="button"
               onClick={() => {
                 onOpenProject();
@@ -80,12 +87,14 @@ export function ToolbarMenus({
               }}
             >
               Open project file
-            </button>
+            </FeatureButton>
           </div>
         ) : null}
       </div>
+      ) : null}
+      {featureShown(features, "toolbar.export") ? (
       <div className="studio-menu">
-        <button ref={exportBtn} type="button" aria-haspopup="true" aria-expanded={open === "export"} onClick={() => setOpen((current) => (current === "export" ? null : "export"))}>
+        <button ref={exportBtn} type="button" disabled={!featureOn(features, "toolbar.export")} aria-haspopup="true" aria-expanded={open === "export"} onClick={() => setOpen((current) => (current === "export" ? null : "export"))}>
           Export
         </button>
         {open === "export" ? (
@@ -103,9 +112,12 @@ export function ToolbarMenus({
                 ["png-plan", "2D PNG"],
                 ["png", "3D or Render PNG"],
               ] as const
-            ).map(([kind, label]) => (
-              <button
+            )
+              .filter(([kind]) => featureShown(features, EXPORT_FEATURE[kind]))
+              .map(([kind, label]) => (
+              <FeatureButton
                 key={kind}
+                feature={EXPORT_FEATURE[kind]}
                 type="button"
                 onClick={() => {
                   onExport(kind);
@@ -113,11 +125,12 @@ export function ToolbarMenus({
                 }}
               >
                 {label}
-              </button>
+              </FeatureButton>
             ))}
           </div>
         ) : null}
       </div>
+      ) : null}
     </div>
   );
 }

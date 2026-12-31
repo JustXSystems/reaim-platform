@@ -32,6 +32,17 @@ body {
   outline-offset: 2px;
 }
 
+html[data-studio-canvas="full"] .studio-workspace {
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  overflow: hidden !important;
+}
+
+html[data-studio-canvas="full"] .studio-workspace > header,
+html[data-studio-canvas="full"] .studio-project-bar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

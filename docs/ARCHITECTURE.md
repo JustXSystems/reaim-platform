@@ -359,6 +359,9 @@ Rooms drawn by hand are kept when layouts are generated again.
 | `/projects/{id}/studio` | Read, save, and clear the studio document |
 | `/knowledge` | Planning parameters and their revisions |
 | `/compliance/rules` | Rule packs |
+| `/settings` | Show, hide, enable, and disable studio views, panels, buttons, and shortcuts |
+
+Blueprint, 2D, 3D, and Render open on a full-screen canvas so the floor can be read cleanly. Overlay controls keep view switching, generate, import, save, export, canvas tools, cameras, and options A, B, and C. Settings can turn that full-screen layout off.
 
 - **Saving.** Changes are saved automatically, with a copy in the browser. There are 60 undo steps and up to 40 versions, with Client, Architect, and Finance approval.
 - **Knowledge base.** Eight domains cover facilities, allocation, dimensions, clearances, adjacency, zoning, design schemes, and cost. Values can be edited without changing code. See [`KNOWLEDGE.md`](KNOWLEDGE.md).
@@ -382,7 +385,7 @@ Paths are under `web/src/studio` unless shown.
 | Planning without a drawing | `program.ts`, `layout.ts`, `architects.ts`, `review.ts`, `serviceRooms.ts` |
 | Guidelines | `web/src/compliance`: `resolve.ts`, `constraints.ts`, `facts.ts`, `evaluate.ts`, `cause.ts`, `generate.ts`, `repair.ts` |
 | Fittings and cost | `outfit.ts`, `analysis.ts` |
-| Blueprint and views | `sheet.ts`, `shellSvg.ts`, `shellLabels.ts`, `draw.ts`, `sceneGraph.ts` |
+| Blueprint and views | `sheet.ts`, `shellSvg.ts`, `shellLabels.ts`, `draw.ts`, `sceneGraph.ts`, `studioFeatures.ts` |
 | Editing | `editPlan.ts`, `PlanCanvas.tsx`, `sketchMeasure.ts`, `SketchOverlay.tsx` |
 | Exports | `exportPlan.ts` |
 | API | `api/app` |

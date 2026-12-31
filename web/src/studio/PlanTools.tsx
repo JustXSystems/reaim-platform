@@ -1,5 +1,7 @@
 "use client";
 
+import { Feature, FeatureButton, useStudioFeatures } from "./StudioFeature";
+import { featureOn, featureShown } from "./studioFeatures";
 import type { PlanLayers } from "./types";
 
 export function PlanTools({
@@ -33,9 +35,10 @@ export function PlanTools({
   sketching: boolean;
   onSketch: () => void;
 }) {
+  const features = useStudioFeatures();
   return (
     <div className="studio-tools">
-      {underlay != null ? (
+      {underlay != null && featureShown(features, "plan.underlay") ? (
         <>
           <label>
             Drawing strength
@@ -45,41 +48,44 @@ export function PlanTools({
               max={1}
               step={0.05}
               value={underlay}
+              disabled={!featureOn(features, "plan.underlay")}
               aria-label="Imported drawing strength"
               onChange={(event) => onUnderlay(Number(event.target.value))}
             />
           </label>
-          <button type="button" onClick={onRemove}>
+          <FeatureButton feature="plan.underlay" type="button" onClick={onRemove}>
             Remove drawing
-          </button>
+          </FeatureButton>
         </>
       ) : null}
-      <button type="button" aria-label="Zoom in" onClick={onZoomIn}>
-        +
-      </button>
-      <button type="button" aria-label="Zoom out" onClick={onZoomOut}>
-        −
-      </button>
-      <button type="button" onClick={onFit}>
+      <Feature id="plan.zoom">
+        <FeatureButton feature="plan.zoom" type="button" aria-label="Zoom in" onClick={onZoomIn}>
+          +
+        </FeatureButton>
+        <FeatureButton feature="plan.zoom" type="button" aria-label="Zoom out" onClick={onZoomOut}>
+          −
+        </FeatureButton>
+      </Feature>
+      <FeatureButton feature="plan.fit" type="button" onClick={onFit}>
         Fit
-      </button>
-      <button type="button" aria-pressed={sketching} title="Click each corner of a new room. It can have any shape." onClick={onSketch}>
+      </FeatureButton>
+      <FeatureButton feature="plan.draw" type="button" aria-pressed={sketching} title="Click each corner of a new room. It can have any shape." onClick={onSketch}>
         Draw room
-      </button>
-      <button type="button" aria-pressed={dimensions} onClick={onDimensions}>
+      </FeatureButton>
+      <FeatureButton feature="plan.dim" type="button" aria-pressed={dimensions} onClick={onDimensions}>
         Dimensions
-      </button>
-      <button type="button" aria-pressed={walk} onClick={onWalk}>
+      </FeatureButton>
+      <FeatureButton feature="plan.walk" type="button" aria-pressed={walk} onClick={onWalk}>
         Walk distance
-      </button>
+      </FeatureButton>
       {layers && onLayer ? (
         <>
-          <button type="button" aria-pressed={layers.kit} title="Show desk accessories, equipment and decor. Zoom in to pick one." onClick={() => onLayer("kit")}>
+          <FeatureButton feature="plan.kit" type="button" aria-pressed={layers.kit} title="Show desk accessories, equipment and decor. Zoom in to pick one." onClick={() => onLayer("kit")}>
             Accessories
-          </button>
-          <button type="button" aria-pressed={layers.service} title="Show lighting, HVAC, electrical, fire and security points" onClick={() => onLayer("service")}>
+          </FeatureButton>
+          <FeatureButton feature="plan.service" type="button" aria-pressed={layers.service} title="Show lighting, HVAC, electrical, fire and security points" onClick={() => onLayer("service")}>
             Services
-          </button>
+          </FeatureButton>
         </>
       ) : null}
     </div>

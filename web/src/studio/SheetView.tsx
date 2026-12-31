@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { clamp } from "./catalog";
+import { Feature, FeatureButton } from "./StudioFeature";
 import { sheetSvg, type SheetCompliance } from "./sheet";
 import type { LayoutDoc, Look, OptionId, Underlay } from "./types";
 
@@ -15,6 +16,7 @@ export function SheetView({
   wide,
   underlay,
   compliance,
+  fullscreen = false,
   onWide,
 }: {
   compliance?: SheetCompliance;
@@ -24,6 +26,7 @@ export function SheetView({
   option: OptionId;
   wide: boolean;
   underlay?: Underlay | null;
+  fullscreen?: boolean;
   onWide: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -93,7 +96,8 @@ export function SheetView({
       />
       <div className="studio-tools">
         {underlay ? (
-          <button
+          <FeatureButton
+            feature="sheet.imported"
             type="button"
             aria-pressed={showingOrig}
             onClick={() => {
@@ -104,15 +108,18 @@ export function SheetView({
             }}
           >
             Imported drawing
-          </button>
+          </FeatureButton>
         ) : null}
-        <button type="button" aria-label="Zoom in" onClick={() => zoom(0.75)}>
-          +
-        </button>
-        <button type="button" aria-label="Zoom out" onClick={() => zoom(1.33)}>
-          −
-        </button>
-        <button
+        <Feature id="sheet.zoom">
+          <FeatureButton feature="sheet.zoom" type="button" aria-label="Zoom in" onClick={() => zoom(0.75)}>
+            +
+          </FeatureButton>
+          <FeatureButton feature="sheet.zoom" type="button" aria-label="Zoom out" onClick={() => zoom(1.33)}>
+            −
+          </FeatureButton>
+        </Feature>
+        <FeatureButton
+          feature="sheet.fit"
           type="button"
           onClick={() => {
             if (showingOrig) setFloorBox({ x: -2.4, y: -2.4, w: doc.W + 4.8, h: doc.D + 6.2 });
@@ -120,13 +127,15 @@ export function SheetView({
           }}
         >
           Fit
-        </button>
-        <button type="button" aria-pressed={white} onClick={() => setWhite((current) => !current)}>
+        </FeatureButton>
+        <FeatureButton feature="sheet.white" type="button" aria-pressed={white} onClick={() => setWhite((current) => !current)}>
           White print
-        </button>
-        <button type="button" aria-pressed={wide} onClick={onWide}>
+        </FeatureButton>
+        {fullscreen ? null : (
+        <FeatureButton feature="sheet.wide" type="button" aria-pressed={wide} onClick={onWide}>
           Full width
-        </button>
+        </FeatureButton>
+        )}
       </div>
     </>
   );

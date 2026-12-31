@@ -2,6 +2,8 @@
 
 import { furnitureSpec, isRoom, libraryMeta, ROOMS } from "./catalog";
 import { entityName } from "./geometry";
+import { Feature, FeatureButton, useStudioFeatures } from "./StudioFeature";
+import { featureOn } from "./studioFeatures";
 import type { DoorSide, DoorSwing, Entity, RoomKind, WallKind } from "./types";
 
 const MOUNT_LABEL = {
@@ -41,6 +43,8 @@ export function Inspector({
   onSwap?: () => void;
   onDelete: () => void;
 }) {
+  const features = useStudioFeatures();
+  const locked = !featureOn(features, "inspect.edit");
   const room = isRoom(entity);
   const spec = room ? null : furnitureSpec(entity);
   const groups = new Map<string, { first: Entity; count: number }>();
@@ -51,6 +55,7 @@ export function Inspector({
   }
 
   return (
+    <Feature id="inspect.edit">
     <div className="studio-inspector">
       {room ? (
         <>
@@ -60,6 +65,7 @@ export function Inspector({
               aria-label="Room name"
               maxLength={30}
               value={entity.name || ROOMS[entity.k].n}
+              disabled={locked}
               onChange={(event) => onChange({ name: event.target.value })}
             />
           </label>
@@ -144,15 +150,15 @@ export function Inspector({
               </label>
             </>
           ) : null}
-          <button type="button" onClick={onRotate}>
+          <FeatureButton feature="inspect.rotate" type="button" disabled={locked} onClick={onRotate}>
             Rotate
-          </button>
+          </FeatureButton>
           {entity.poly ? (
             <p className="studio-muted">Drag a corner to move it, or a midpoint to add one. Double-click a corner to remove it.</p>
           ) : (
-            <button type="button" title="Give the room corners you can move, add, and remove" onClick={onShape}>
+            <FeatureButton feature="inspect.shape" type="button" disabled={locked} title="Give the room corners you can move, add, and remove" onClick={onShape}>
               Edit corners
-            </button>
+            </FeatureButton>
           )}
           </>
           )}
@@ -201,9 +207,9 @@ export function Inspector({
             <input aria-label="Angle in degrees" type="number" step={5} value={Math.round(entity.r * 900) / 10} onChange={(event) => onAngle(Number(event.target.value))} />
           </label>
           {spec?.part ? null : (
-            <button type="button" onClick={onRotate}>
+            <FeatureButton feature="inspect.rotate" type="button" disabled={locked} onClick={onRotate}>
               Rotate
-            </button>
+            </FeatureButton>
           )}
         </>
       )}
@@ -228,20 +234,21 @@ export function Inspector({
         </label>
       ) : null}
       {fixed ? null : (
-        <button type="button" onClick={onDuplicate}>
+        <FeatureButton feature="inspect.duplicate" type="button" disabled={locked} onClick={onDuplicate}>
           Duplicate
-        </button>
+        </FeatureButton>
       )}
       {!room && onSwap ? (
-        <button type="button" onClick={onSwap}>
+        <FeatureButton feature="inspect.swap" type="button" disabled={locked} onClick={onSwap}>
           Swap
-        </button>
+        </FeatureButton>
       ) : null}
       {fixed ? null : (
-        <button type="button" onClick={onDelete}>
+        <FeatureButton feature="inspect.delete" type="button" disabled={locked} onClick={onDelete}>
           Delete
-        </button>
+        </FeatureButton>
       )}
     </div>
+    </Feature>
   );
 }

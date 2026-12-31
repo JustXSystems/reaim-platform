@@ -22,10 +22,10 @@ export function StudioWorkspace({
   const floor = project ? studioFloorFromArea(project.area_sqft, typeof aspect === "number" ? aspect : undefined) : null;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden max-[640px]:h-auto max-[640px]:min-h-dvh max-[640px]:overflow-auto">
+    <div className="studio-workspace flex h-dvh flex-col overflow-hidden max-[640px]:h-auto max-[640px]:min-h-dvh max-[640px]:overflow-auto">
       <AppHeader current="studio" projectId={project?.id} />
       {project ? (
-        <div className="border-b border-white/10 bg-slate px-6 py-3">
+        <div className="studio-project-bar border-b border-white/10 bg-slate px-6 py-3">
           <p className="text-sm font-medium">{project.name}</p>
           <p className="text-sm text-platinum/60">
             {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} people · {project.density_sqft || "—"} sq ft/person · {project.finish_level}

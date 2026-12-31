@@ -1,0 +1,233 @@
+.studio-settings {
+  width: min(1280px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 28px 0 48px;
+  display: grid;
+  gap: 20px;
+}
+
+.studio-settings-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid #304052;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at top right, #e8a44e33, transparent 36%),
+    linear-gradient(180deg, #1c2836, #14202c);
+}
+
+.studio-settings-kicker {
+  margin: 0 0 6px;
+  color: #629d87;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.studio-settings-hero h1 {
+  margin: 0;
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+
+.studio-settings-hero p {
+  margin: 8px 0 0;
+  max-width: 640px;
+  color: #c5d0db;
+}
+
+.studio-settings-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: start;
+}
+
+.studio-settings-hero-actions button,
+.studio-settings-back,
+.studio-settings-group-actions button,
+.studio-settings-nav button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid #304052;
+  border-radius: 8px;
+  background: #111b27;
+  color: #edf0f2;
+}
+
+.studio-settings-back {
+  display: inline-flex;
+  align-items: center;
+  background: #e8a44e;
+  border-color: #e8a44e;
+  color: #101722;
+  font-weight: 600;
+}
+
+.studio-settings-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.studio-settings-stats div {
+  padding: 14px 16px;
+  border: 1px solid #304052;
+  border-radius: 12px;
+  background: #1c2836;
+}
+
+.studio-settings-stats strong {
+  display: block;
+  font-size: 24px;
+}
+
+.studio-settings-stats span {
+  color: #a9b7c5;
+  font-size: 13px;
+}
+
+.studio-settings-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.studio-settings-nav {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid #304052;
+  border-radius: 14px;
+  background: #1c2836;
+}
+
+.studio-settings-nav button {
+  text-align: left;
+}
+
+.studio-settings-nav button[aria-pressed="true"] {
+  background: #e8a44e;
+  border-color: #e8a44e;
+  color: #101722;
+  font-weight: 600;
+}
+
+.studio-settings-list {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.studio-settings-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.studio-settings-tools label {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
+  color: #a9b7c5;
+  font-size: 13px;
+}
+
+.studio-settings-tools input {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #304052;
+  border-radius: 8px;
+  background: #111b27;
+  color: #edf0f2;
+}
+
+.studio-settings-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.studio-settings-lead,
+.studio-settings-empty {
+  margin: 0;
+  color: #a9b7c5;
+}
+
+.studio-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.studio-settings-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #304052;
+  border-radius: 12px;
+  background: #162231;
+}
+
+.studio-settings-card.is-hidden {
+  opacity: 0.72;
+}
+
+.studio-settings-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.studio-settings-card h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.studio-settings-card p {
+  margin: 4px 0 0;
+  color: #a9b7c5;
+  font-size: 13px;
+}
+
+.studio-settings-card header span {
+  height: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #111b27;
+  color: #e8a44e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-settings-toggles {
+  display: flex;
+  gap: 16px;
+}
+
+.studio-settings-toggles label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #edf0f2;
+  font-size: 13px;
+}
+
+.studio-settings-toggles input {
+  width: 16px;
+  height: 16px;
+  accent-color: #e8a44e;
+}
+
+@media (max-width: 860px) {
+  .studio-settings-body,
+  .studio-settings-stats {
+    grid-template-columns: 1fr;
+  }
+}

@@ -4,10 +4,11 @@ export function AppHeader({
   current,
   projectId,
 }: {
-  current: "projects" | "studio" | "knowledge";
+  current: "projects" | "studio" | "knowledge" | "settings";
   projectId?: string;
 }) {
   const studioHref = projectId ? `/studio/${projectId}` : "/studio";
+  const settingsHref = `/settings?return=${encodeURIComponent(studioHref)}`;
   return (
     <header className="border-b border-white/10 bg-slate">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
@@ -38,6 +39,12 @@ export function AppHeader({
             className={`rounded-md px-3 py-2 ${current === "knowledge" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
           >
             Knowledge
+          </Link>
+          <Link
+            href={settingsHref}
+            className={`rounded-md px-3 py-2 ${current === "settings" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
+          >
+            Settings
           </Link>
         </nav>
       </div>

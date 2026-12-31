@@ -66,6 +66,16 @@
 
 .studio-toolbar strong { font-size: 16px; }
 .studio-toolbar .grow { flex: 1; }
+.studio-settings-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--in);
+  color: inherit;
+}
 
 .studio-seg {
   display: flex;
@@ -366,6 +376,79 @@
   .studio-panel { min-height: 360px; max-height: 70vh; }
   .studio-options { grid-template-columns: 1fr; }
   .studio-toolbar { align-items: stretch; }
+}
+
+.studio-shell.canvas-full {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: 8px;
+  gap: 8px;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template-areas:
+    "top"
+    "mid"
+    "opt";
+  overflow: hidden;
+}
+
+.studio-shell.canvas-full:not(.has-options) {
+  grid-template-areas:
+    "top"
+    "mid"
+    "mid";
+}
+
+.studio-shell.canvas-full .studio-stage {
+  border-radius: 8px;
+}
+
+.studio-shell.canvas-full .studio-toolbar {
+  max-height: min(28vh, 180px);
+  overflow: auto;
+}
+
+.studio-shell.canvas-full .studio-toolbar.compact > :not(strong):not(.studio-seg):not(.grow):not(.studio-settings-link):not([aria-pressed]) {
+  display: none;
+}
+
+.studio-shell.canvas-full .studio-panel {
+  position: absolute;
+  top: 88px;
+  bottom: 96px;
+  z-index: 9;
+  width: min(340px, calc(100vw - 24px));
+  box-shadow: 0 16px 40px #0b121b55;
+}
+
+.studio-shell.canvas-full .studio-panel.left { left: 10px; }
+.studio-shell.canvas-full .studio-panel.right { right: 10px; }
+
+@media (max-width: 1020px) {
+  .studio-shell.canvas-full {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "mid"
+      "opt";
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 640px) {
+  .studio-shell.canvas-full {
+    overflow: hidden;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "mid"
+      "opt";
+  }
+  .studio-shell.canvas-full .studio-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .studio-shell.canvas-full .studio-options svg { display: none; }
+  .studio-shell.canvas-full .studio-options button { grid-template-columns: 1fr; }
 }
 
 .studio-shell :focus-visible {

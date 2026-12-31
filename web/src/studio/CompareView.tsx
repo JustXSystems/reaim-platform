@@ -12,6 +12,7 @@ import { schemeFromNotes } from "./architects";
 import { designReview } from "./review";
 import { FINISHES, formatInr, OPTIONS } from "./catalog";
 import { thumbnailSvg } from "./draw";
+import { FeatureButton } from "./StudioFeature";
 import type { Look, Metrics, OptionId, StudioState } from "./types";
 
 const ROWS: Array<[string, (stats: Metrics) => number, (value: number) => string]> = [
@@ -59,9 +60,9 @@ export function CompareView({
         </div>
         {onAutoFix && open ? (
           <div className="studio-page-actions">
-            <button type="button" disabled={fixing} onClick={onAutoFix}>
+            <FeatureButton feature="compare.autoFix" type="button" disabled={fixing} onClick={onAutoFix}>
               {fixing ? "Fixing…" : `Auto-fix all options (${open} ${open === 1 ? "issue" : "issues"})`}
-            </button>
+            </FeatureButton>
           </div>
         ) : null}
       </div>
@@ -135,9 +136,9 @@ export function CompareView({
                   <i style={{ width: `${checked ? (passed / checked) * 100 : 0}%`, background: report.counts.fail ? STATUS_COLORS.fail : STATUS_COLORS.pass }} />
                 </div>
               </div>
-              <button type="button" className={state.cur === option ? "studio-go" : undefined} onClick={() => onUse(option)}>
+              <FeatureButton feature="compare.use" type="button" className={state.cur === option ? "studio-go" : undefined} onClick={() => onUse(option)}>
                 {state.cur === option ? `Continue with ${option}` : `Use option ${option}`}
-              </button>
+              </FeatureButton>
             </div>
           );
         })}

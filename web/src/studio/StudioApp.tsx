@@ -83,6 +83,19 @@ import { ToolbarMenus } from "./ToolbarMenus";
 import { VerifyDialog } from "./VerifyDialog";
 import { planVerifyReport, type VerifyReport } from "./verifyPlan";
 import { VersionPanel } from "./VersionPanel";
+import { Feature, FeatureButton, useStudioFeatures } from "./StudioFeature";
+import {
+  LEFT_TAB_FEATURE,
+  OPTION_FEATURE,
+  VIEW_FEATURE,
+  featureOn,
+  featureShown,
+  firstVisibleLeftTab,
+  firstVisibleOption,
+  firstVisibleRightTab,
+  firstVisibleView,
+  isCanvasView,
+} from "./studioFeatures";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
 import { architectProgram } from "./program";
@@ -131,9 +144,9 @@ export function StudioApp({
   const planFinish = project ? finishFromProject(project.finish_level) : "signature";
   const planBrief = (W: number, D: number, current: Brief, shell?: LayoutDoc["shell"] | null) => (shell ? shellBrief(shell, current, planFinish) : keepBrief(W, D, current, planFinish));
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
-  const [view, setView] = useState<ViewId>("sheet");
-  const [leftTab, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
-  const [rightTab, setRightTab] = useState<"ins" | "comp" | "meas" | "ver">("ins");
+  const [viewChoice, setView] = useState<ViewId>("sheet");
+  const [leftTabChoice, setLeftTab] = useState<"brief" | "lib" | "cop">("brief");
+  const [rightTabChoice, setRightTab] = useState<"ins" | "comp" | "meas" | "ver">("ins");
   const [focusedRule, setFocusedRule] = useState<string | null>(null);
   const [verifyViews, setVerifyViews] = useState<VerifyViews>(DEFAULT_VERIFY_VIEWS);
   const [placingExit, setPlacingExit] = useState(false);
@@ -174,11 +187,24 @@ export function StudioApp({
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [wide, setWide] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(true);
+  const [drawer, setDrawer] = useState<"left" | "right" | null>(null);
+  const features = useStudioFeatures();
+  const view = firstVisibleView(features, viewChoice);
+  const leftTab = firstVisibleLeftTab(features, leftTabChoice);
+  const rightTab = firstVisibleRightTab(features, rightTabChoice);
+  const canvasFull = canvasOpen && isCanvasView(view) && featureShown(features, "layout.fullscreen");
+  const overlayToolbar = !canvasFull || featureShown(features, "layout.toolbar");
+  const showLeft = featureShown(features, "panel.left") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "left");
+  const showRight = featureShown(features, "panel.right") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "right");
+  const showOptions = !canvasFull || featureShown(features, "layout.options");
   const router = useRouter();
+  const settingsHref = `/settings?return=${encodeURIComponent(project?.id ? `/studio/${project.id}` : "/studio")}`;
 
-  const doc = currentDoc(state);
+  const cur = firstVisibleOption(features, state.cur);
+  const doc = state.opt[cur];
   const outcomes = fixed && fixed.opt === state.opt ? fixed.outcomes : [];
-  const showUnderlay = underlayVisible(state.under, state.cur, doc);
+  const showUnderlay = underlayVisible(state.under, cur, doc);
   const stats = useMemo(() => metrics(doc, state.look, state.rates, state.brief.budget), [doc, state.look, state.rates, state.brief.budget]);
   const intelligence = useMemo(() => evaluateLayout(doc), [doc]);
   const review = useMemo(() => designReview(doc, intelligence), [doc, intelligence]);
@@ -203,8 +229,8 @@ export function StudioApp({
   );
   const plannedBrief = state.brief;
   const plannedLimits = constraintsFor(plannedBrief.W, plannedBrief.D, plannedBrief.ws, building);
-  const planned = { brief: plannedBrief, program: architectProgram(plannedBrief, { W: plannedBrief.W, D: plannedBrief.D, area: doc.shell?.net ?? plannedBrief.W * plannedBrief.D }, state.cur, plannedLimits) };
-  const space = useMemo(() => spaceReport(doc, state.brief, state.cur), [doc, state.brief, state.cur]);
+  const planned = { brief: plannedBrief, program: architectProgram(plannedBrief, { W: plannedBrief.W, D: plannedBrief.D, area: doc.shell?.net ?? plannedBrief.W * plannedBrief.D }, cur, plannedLimits) };
+  const space = spaceReport(doc, state.brief, cur);
   const allStats = useMemo(
     () =>
       Object.fromEntries(
@@ -248,8 +274,8 @@ export function StudioApp({
       const savedTheme = window.localStorage.getItem("reaim-theme");
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
       const hashed = window.location.hash.slice(1) as ViewId;
-      if (apiViews.includes(hashed)) setView(hashed);
-      else setView("sheet");
+      if (apiViews.includes(hashed) && featureShown(features, VIEW_FEATURE[hashed])) setView(hashed);
+      else setView(firstVisibleView(features, "sheet"));
       hashReady.current = true;
       let saved = initialDocument ?? null;
       let underlay = initialUnderlay ?? null;
@@ -282,16 +308,25 @@ export function StudioApp({
     }
     const onHash = () => {
       const hashed = window.location.hash.slice(1) as ViewId;
-      if (apiViews.includes(hashed)) setView(hashed);
+      if (apiViews.includes(hashed) && featureShown(features, VIEW_FEATURE[hashed])) setView(hashed);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [initialDocument, initialUnderlay, project]);
+  }, [features, initialDocument, initialUnderlay, project]);
 
   useEffect(() => {
     if (!hashReady.current) return;
     if (window.location.hash.slice(1) !== view) window.history.replaceState(null, "", `#${view}`);
   }, [view]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (canvasFull && !featureShown(features, "layout.header")) root.dataset.studioCanvas = "full";
+    else delete root.dataset.studioCanvas;
+    return () => {
+      delete root.dataset.studioCanvas;
+    };
+  }, [canvasFull, features]);
 
   useEffect(() => {
     if (!toast) return;
@@ -310,7 +345,7 @@ export function StudioApp({
   }, []);
 
   const replaceDoc = (nextDoc: LayoutDoc, shouldCommit: boolean) => {
-    const next = { ...state, opt: { ...state.opt, [state.cur]: nextDoc } };
+    const next = { ...state, cur, opt: { ...state.opt, [cur]: nextDoc } };
     if (shouldCommit) commit(next);
     else setState(next);
   };
@@ -334,12 +369,12 @@ export function StudioApp({
 
   const applyCurrent = (topic: string) => {
     generateSerial.current += 1;
-    const applied = applyAndRebuild(bareLayout(doc), building, topic, state.brief, state.cur, generateSerial.current);
+    const applied = applyAndRebuild(bareLayout(doc), building, topic, state.brief, cur, generateSerial.current);
     if (!applied.changes.length) {
       setToast("This guideline needs a drawing change or a building detail.");
       return;
     }
-    const next = { ...state, building: applied.context, opt: { ...state.opt, [state.cur]: refitAfter(doc, applied.doc, fitFor(state, applied.context), applied.rebuilt) } };
+    const next = { ...state, building: applied.context, opt: { ...state.opt, [cur]: refitAfter(doc, applied.doc, fitFor(state, applied.context), applied.rebuilt) } };
     rememberStudioIds(Object.values(next.opt), next.vers);
     commit(next);
     setSelected(null);
@@ -357,12 +392,12 @@ export function StudioApp({
         let result: { opt: StudioState["opt"]; building: BuildingContext | undefined; outcomes: FixOutcome[]; changed: boolean };
         if (all) {
           const shell = { A: bareLayout(state.opt.A), B: bareLayout(state.opt.B), C: bareLayout(state.opt.C) };
-          const run = fixAllLayouts(shell, building, state.brief, variation, state.cur);
+          const run = fixAllLayouts(shell, building, state.brief, variation, cur);
           const opt = Object.fromEntries((["A", "B", "C"] as OptionId[]).map((o) => [o, run.options[o] === shell[o] ? state.opt[o] : refitAfter(state.opt[o], run.options[o], fitFor(state, run.context))])) as StudioState["opt"];
           result = { opt, building: run.context, outcomes: run.outcomes, changed: run.changed };
         } else {
-          const run = fixEachGuideline(bareLayout(doc), building, state.brief, state.cur, variation);
-          result = { opt: { ...state.opt, [state.cur]: run.changed ? refitAfter(doc, run.doc, fitFor(state, run.context)) : doc }, building: run.context, outcomes: [run.outcome], changed: run.changed };
+          const run = fixEachGuideline(bareLayout(doc), building, state.brief, cur, variation);
+          result = { opt: { ...state.opt, [cur]: run.changed ? refitAfter(doc, run.doc, fitFor(state, run.context)) : doc }, building: run.context, outcomes: [run.outcome], changed: run.changed };
         }
         if (!result.changed) {
           setFixed({ opt: state.opt, outcomes: result.outcomes });
@@ -425,7 +460,11 @@ export function StudioApp({
     }
   };
   const generateFor = (ws: number) => {
-    const underlaySize = Boolean(state.under && underlayVisible(state.under, state.cur, doc));
+    if (!(featureOn(features, "toolbar.generate") || featureOn(features, "brief.generate") || featureOn(features, "compliance.regenerate"))) {
+      setToast("Generate layouts is turned off in Settings.");
+      return;
+    }
+    const underlaySize = Boolean(state.under && underlayVisible(state.under, cur, doc));
     const width = underlaySize && state.under ? state.under.W : state.brief.W;
     const depth = underlaySize && state.under ? state.under.D : state.brief.D;
     const blocked = generateBlockReason(width, depth);
@@ -473,7 +512,7 @@ export function StudioApp({
       const underlay: Underlay = {
         src: importing.src,
         name: importing.name,
-        o: state.cur,
+        o: cur,
         W: width,
         D: height,
         x: -cropX * scale,
@@ -491,7 +530,7 @@ export function StudioApp({
         commit(next);
         setImporting(null);
         setView("plan");
-        setToast(`Drawing added under option ${state.cur}.`);
+        setToast(`Drawing added under option ${cur}.`);
         return;
       }
       setToast("Reading the walls and rooms");
@@ -526,7 +565,7 @@ export function StudioApp({
   };
 
   const convertCurrent = async () => {
-    if (!state.under || !underlayVisible(state.under, state.cur, doc)) return;
+    if (!state.under || !underlayVisible(state.under, cur, doc)) return;
     setToast("Reading the walls and rooms");
     try {
       const traced = await convertUnderlay(state.under);
@@ -542,7 +581,7 @@ export function StudioApp({
         ...(traced.shell ? { shell: traced.shell } : {}),
       };
       next.opt = planDoc.shell || !traced.entities.some(isRoom) ? (planDoc.shell ? structureOptions(planDoc) : { ...next.opt, [next.cur]: planDoc }) : next.opt;
-      next.under = { ...state.under, o: state.cur, op: Math.min(state.under.op, 0.3) };
+      next.under = { ...state.under, o: cur, op: Math.min(state.under.op, 0.3) };
       rememberStudioIds(Object.values(next.opt), next.vers);
       commit(next);
       setSelected(null);
@@ -565,10 +604,10 @@ export function StudioApp({
     if (doc.shell || hasPlanGeometry(doc)) {
       if (planning) return;
       setView("plan");
-      void planOptions(brief, doc, generateSerial.current, state.building, [state.cur]);
+      void planOptions(brief, doc, generateSerial.current, state.building, [cur]);
       return;
     }
-    const furnished = compliantPlan(brief, state.cur, doc, generateSerial.current, state.building);
+    const furnished = compliantPlan(brief, cur, doc, generateSerial.current, state.building);
     const next = clone(state);
     next.brief = brief;
     next.opt[next.cur] = fitOut(furnished, fitFor(next));
@@ -576,7 +615,7 @@ export function StudioApp({
     commit(next);
     setSelected(null);
     setView("plan");
-    setToast(`Named rooms and placed furniture from the ${state.cur === "A" ? "Optimized" : state.cur === "C" ? "Premium" : "Balanced"} program.`);
+    setToast(`Named rooms and placed furniture from the ${cur === "A" ? "Optimized" : cur === "C" ? "Premium" : "Balanced"} program.`);
   };
 
   const undo = () => {
@@ -651,12 +690,12 @@ export function StudioApp({
     if (change.light) next.look.light = change.light;
     if (change.floor) next.look.floor = change.floor;
     if (change.accent) next.look.acc = change.accent;
-    const plan = geometry && hasPlanGeometry(state.opt[state.cur]) ? state.opt[state.cur] : null;
+    const plan = geometry && hasPlanGeometry(state.opt[cur]) ? state.opt[cur] : null;
     if (geometry && !plan) {
       if (change.W || change.D) next.opt = compliantOptions(next.brief, 0, next.building);
       else next.opt[next.cur] = compliantLayout(next.brief, next.cur, 0, next.building);
     }
-    const refinish = Boolean(change.finish && change.finish !== state.opt[state.cur].fin);
+    const refinish = Boolean(change.finish && change.finish !== state.opt[cur].fin);
     if (refinish) delete next.opt[next.cur].fit;
     if (change.finish) next.opt[next.cur].fin = change.finish;
     const all = next.brief.budget !== state.brief.budget;
@@ -853,10 +892,17 @@ export function StudioApp({
   };
 
   useStudioKeys({
-    enabled: view === "plan" && Boolean(selected),
-    onUndo: undo,
-    onRedo: redo,
-    onSave: () => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2)),
+    enabled: view === "plan" && Boolean(selected) && featureOn(features, "keys.edit"),
+    onUndo: () => {
+      if (featureOn(features, "keys.undo") && featureOn(features, "toolbar.undo")) undo();
+    },
+    onRedo: () => {
+      if (featureOn(features, "keys.undo") && featureOn(features, "toolbar.redo")) redo();
+    },
+    onSave: () => {
+      if (!featureOn(features, "keys.save") || !featureOn(features, "save.project")) return;
+      download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2));
+    },
     onDuplicate: duplicateSelected,
     onRotate: rotateSelected,
     onDelete: deleteSelected,
@@ -875,6 +921,14 @@ export function StudioApp({
   };
 
   const openDroppedFile = async (file: File, sample?: FloorSample) => {
+    if (!featureOn(features, "toolbar.import") && !sample) {
+      setToast("Import plan is turned off in Settings.");
+      return;
+    }
+    if (sample && !featureOn(features, "toolbar.samples")) {
+      setToast("Sample plans are turned off in Settings.");
+      return;
+    }
     if (/\.json$/i.test(file.name) || file.type === "application/json") {
       try {
         const saved = parseProjectFile(await file.text());
@@ -998,14 +1052,14 @@ export function StudioApp({
   const exportViewPng = async (kind: "plan" | "sheet") => {
     try {
       if (kind === "sheet") {
-        const blob = await svgPng(sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance()).replace('width="420mm" height="297mm"', 'width="4200" height="2970"'), 4200, 2970);
-        download(`${state.meta.proj}-option-${state.cur}-blueprint.png`, blob);
+        const blob = await svgPng(sheetSvg(doc, state.look, state.meta, cur, false, currentCompliance()).replace('width="420mm" height="297mm"', 'width="4200" height="2970"'), 4200, 2970);
+        download(`${state.meta.proj}-option-${cur}-blueprint.png`, blob);
         return;
       }
       const width = 1800;
       const height = Math.round((width * (doc.D + 5)) / (doc.W + 4.8));
       const blob = await svgPng(planSvg(doc, state.look, detail).replace("<svg ", `<svg width="${width}" height="${height}" `), width, height);
-      download(`${state.meta.proj}-option-${state.cur}-plan.png`, blob);
+      download(`${state.meta.proj}-option-${cur}-plan.png`, blob);
     } catch {
       setToast("The image could not be made.");
     }
@@ -1013,7 +1067,7 @@ export function StudioApp({
 
   return (
     <div
-      className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" ? " wide" : ""}`}
+      className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" && !canvasFull ? " wide" : ""}${canvasFull ? " canvas-full" : ""}${canvasFull && overlayToolbar ? " has-toolbar" : ""}${canvasFull && showOptions ? " has-options" : ""}`}
       data-theme={theme}
       onDragEnter={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
@@ -1040,13 +1094,14 @@ export function StudioApp({
         if (file) void openDroppedFile(file);
       }}
     >
-      <div className="studio-toolbar">
+      <div className={`studio-toolbar${overlayToolbar ? "" : " compact"}`}>
         <strong>{state.meta.proj}</strong>
         <div className="studio-seg" aria-label="View">
-          {apiViews.map((item) => (
+          {apiViews.filter((item) => featureShown(features, VIEW_FEATURE[item])).map((item) => (
             <button
               key={item}
               type="button"
+              disabled={!featureOn(features, VIEW_FEATURE[item])}
               aria-pressed={view === item}
               onClick={() => {
                 setView(item);
@@ -1059,7 +1114,8 @@ export function StudioApp({
           ))}
         </div>
         <span className="grow" />
-        <button
+        <FeatureButton
+          feature="toolbar.theme"
           type="button"
           aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
           onClick={() => {
@@ -1069,32 +1125,32 @@ export function StudioApp({
           }}
         >
           {theme === "dark" ? "Light mode" : "Dark mode"}
-        </button>
-        <button type="button" onClick={undo} disabled={!history.length}>
+        </FeatureButton>
+        <FeatureButton feature="toolbar.undo" type="button" onClick={undo} disabled={!history.length}>
           Undo
-        </button>
-        <button type="button" onClick={redo} disabled={!future.length}>
+        </FeatureButton>
+        <FeatureButton feature="toolbar.redo" type="button" onClick={redo} disabled={!future.length}>
           Redo
-        </button>
-        <button type="button" onClick={() => fileRef.current?.click()}>
+        </FeatureButton>
+        <FeatureButton feature="toolbar.import" type="button" onClick={() => fileRef.current?.click()}>
           Import plan
-        </button>
-        <button type="button" onClick={() => setPickingSample(true)}>
+        </FeatureButton>
+        <FeatureButton feature="toolbar.samples" type="button" onClick={() => setPickingSample(true)}>
           Sample plans
-        </button>
+        </FeatureButton>
         {showUnderlay ? (
-          <button type="button" onClick={() => void convertCurrent()}>
+          <FeatureButton feature="toolbar.convert" type="button" onClick={() => void convertCurrent()}>
             Convert to 2D and 3D
-          </button>
+          </FeatureButton>
         ) : null}
         {state.under || doc.ents.some(isRoom) ? (
-          <button type="button" onClick={furnishCurrent}>
+          <FeatureButton feature="toolbar.furnish" type="button" onClick={furnishCurrent}>
             Name and furnish
-          </button>
+          </FeatureButton>
         ) : null}
-        <button type="button" onClick={() => void shareStudio()}>
+        <FeatureButton feature="toolbar.share" type="button" onClick={() => void shareStudio()}>
           Share
-        </button>
+        </FeatureButton>
         <ToolbarMenus
           onSaveProject={() => download(`${state.meta.proj}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2))}
           onSaveVersion={() => {
@@ -1104,14 +1160,14 @@ export function StudioApp({
           onOpenProject={() => projectRef.current?.click()}
           onExport={(kind) => {
             if (kind === "csv") exportCsv();
-            else if (kind === "xlsx") download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q, currentCompliance().report));
-            else if (kind === "svg") download(`${state.meta.proj}-option-${state.cur}-plan.svg`, planSvg(doc, state.look, detail));
-            else if (kind === "blueprint") download(`${state.meta.proj}-option-${state.cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance()));
-            else if (kind === "dxf") download(`${state.meta.proj}-option-${state.cur}-plan.dxf`, planDxf(doc, currentCompliance()));
-            else if (kind === "compliance") download(`${state.meta.proj}-option-${state.cur}-compliance.csv`, new Blob([complianceCsv(state.meta.proj, state.cur, currentCompliance().report)], { type: "text/csv;charset=utf-8" }));
+            else if (kind === "xlsx") download(`${state.meta.proj}-option-${cur}-boq.xlsx`, boqWorkbook(state.meta.proj, cur, stats.Q, currentCompliance().report));
+            else if (kind === "svg") download(`${state.meta.proj}-option-${cur}-plan.svg`, planSvg(doc, state.look, detail));
+            else if (kind === "blueprint") download(`${state.meta.proj}-option-${cur}-blueprint.svg`, sheetSvg(doc, state.look, state.meta, cur, false, currentCompliance()));
+            else if (kind === "dxf") download(`${state.meta.proj}-option-${cur}-plan.dxf`, planDxf(doc, currentCompliance()));
+            else if (kind === "compliance") download(`${state.meta.proj}-option-${cur}-compliance.csv`, new Blob([complianceCsv(state.meta.proj, cur, currentCompliance().report)], { type: "text/csv;charset=utf-8" }));
             else if (kind === "pdf") {
-              void sheetPdf(sheetSvg(doc, state.look, state.meta, state.cur, false, currentCompliance())).then(
-                (blob) => download(`${state.meta.proj}-option-${state.cur}-blueprint.pdf`, blob),
+              void sheetPdf(sheetSvg(doc, state.look, state.meta, cur, false, currentCompliance())).then(
+                (blob) => download(`${state.meta.proj}-option-${cur}-blueprint.pdf`, blob),
                 () => setToast("This browser could not draw the PDF. Try Save SVG."),
               );
             } else if (kind === "png-sheet") void exportViewPng("sheet");
@@ -1119,9 +1175,31 @@ export function StudioApp({
             else void exportPng();
           }}
         />
-        <button type="button" className="studio-go" disabled={planning} onClick={generate}>
+        <FeatureButton feature="toolbar.generate" type="button" className="studio-go" disabled={planning} onClick={generate}>
           {planning ? "Planning…" : "Generate layouts"}
-        </button>
+        </FeatureButton>
+        {canvasFull ? (
+          <>
+            {featureShown(features, "panel.left") && !featureShown(features, "layout.panels") ? (
+              <button type="button" aria-pressed={drawer === "left"} onClick={() => setDrawer((current) => (current === "left" ? null : "left"))}>
+                Panels
+              </button>
+            ) : null}
+            {featureShown(features, "panel.right") && !featureShown(features, "layout.panels") ? (
+              <button type="button" aria-pressed={drawer === "right"} onClick={() => setDrawer((current) => (current === "right" ? null : "right"))}>
+                Review
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        {isCanvasView(view) && featureShown(features, "toolbar.fullscreen") ? (
+          <FeatureButton feature="toolbar.fullscreen" type="button" aria-pressed={canvasFull} onClick={() => setCanvasOpen((current) => !current)}>
+            {canvasFull ? "Studio layout" : "Full screen"}
+          </FeatureButton>
+        ) : null}
+        <Link href={settingsHref} className="studio-settings-link">
+          Settings
+        </Link>
         <input
           ref={projectRef}
           type="file"
@@ -1148,10 +1226,11 @@ export function StudioApp({
         />
       </div>
 
+      {showLeft ? (
       <aside className="studio-panel left">
         <div className="studio-seg">
-          {(["brief", "lib", "cop"] as const).map((tab) => (
-            <button key={tab} type="button" className="tab" aria-pressed={leftTab === tab} onClick={() => setLeftTab(tab)}>
+          {(["brief", "lib", "cop"] as const).filter((tab) => featureShown(features, LEFT_TAB_FEATURE[tab])).map((tab) => (
+            <button key={tab} type="button" className="tab" disabled={!featureOn(features, LEFT_TAB_FEATURE[tab]) || !featureOn(features, "panel.left")} aria-pressed={leftTab === tab} onClick={() => setLeftTab(tab)}>
               {tab === "brief" ? "Project" : tab === "lib" ? "Library" : "Copilot"}
             </button>
           ))}
@@ -1159,9 +1238,11 @@ export function StudioApp({
         <div className="body">
           {leftTab === "brief" ? (
             <>
+              <Feature id="brief.name">
               <label>
                 Project name
                 <input
+                  disabled={!featureOn(features, "brief.name") || !featureOn(features, "panel.left")}
                   value={state.meta.proj}
                   maxLength={40}
                   onChange={(event) => setState((current) => ({ ...current, meta: { ...current.meta, proj: event.target.value } }))}
@@ -1179,9 +1260,12 @@ export function StudioApp({
                   }}
                 />
               </label>
+              </Feature>
+              <Feature id="brief.by">
               <label>
                 Drawn by
                 <input
+                  disabled={!featureOn(features, "brief.by") || !featureOn(features, "panel.left")}
                   value={state.meta.by}
                   maxLength={24}
                   onChange={(event) => setState((current) => ({ ...current, meta: { ...current.meta, by: event.target.value } }))}
@@ -1193,57 +1277,69 @@ export function StudioApp({
                   }}
                 />
               </label>
+              </Feature>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <Feature id="brief.area">
                 <label>
                   Carpet area, sq ft
                   {space ? (
                     <input type="number" readOnly title="Clear floor inside the walls, measured from the drawing" value={Math.round(space.carpet * SQFT_PER_M2)} />
                   ) : (
-                    <input type="number" min={1} step={1} value={carpetSqft(state.brief.W, state.brief.D)} onChange={(event) => updateCarpet(Number(event.target.value))} />
+                    <input type="number" min={1} step={1} disabled={!featureOn(features, "brief.area")} value={carpetSqft(state.brief.W, state.brief.D)} onChange={(event) => updateCarpet(Number(event.target.value))} />
                   )}
                 </label>
+                </Feature>
+                <Feature id="brief.headcount">
                 <label>
                   Headcount
-                  <input type="number" min={LIMITS.ws[0]} max={LIMITS.ws[1]} step={1} value={state.brief.ws} onChange={(event) => updateBrief("ws", Number(event.target.value))} />
+                  <input type="number" min={LIMITS.ws[0]} max={LIMITS.ws[1]} step={1} disabled={!featureOn(features, "brief.headcount")} value={state.brief.ws} onChange={(event) => updateBrief("ws", Number(event.target.value))} />
                 </label>
+                </Feature>
+                <Feature id="brief.density">
                 <label>
                   Density, sq ft per person
-                  <input type="number" min={LIMITS.density[0]} max={LIMITS.density[1]} step={1} value={state.brief.density} onChange={(event) => updateBrief("density", Number(event.target.value))} />
+                  <input type="number" min={LIMITS.density[0]} max={LIMITS.density[1]} step={1} disabled={!featureOn(features, "brief.density")} value={state.brief.density} onChange={(event) => updateBrief("density", Number(event.target.value))} />
                 </label>
+                </Feature>
                 {!space && (
                   [
                     ["W", "Width, m", FLOOR_LIMITS.W],
                     ["D", "Depth, m", FLOOR_LIMITS.D],
                   ] as const
                 ).map(([key, label, range]) => (
-                  <label key={key}>
+                  <Feature key={key} id="brief.size">
+                  <label>
                     {label}
-                    <input type="number" min={range[0]} max={range[1]} step={0.01} value={Math.round(state.brief[key] * 1000) / 1000} onChange={(event) => updateBrief(key, Number(event.target.value))} />
+                    <input type="number" min={range[0]} max={range[1]} step={0.01} disabled={!featureOn(features, "brief.size")} value={Math.round(state.brief[key] * 1000) / 1000} onChange={(event) => updateBrief(key, Number(event.target.value))} />
                   </label>
+                  </Feature>
                 ))}
               </div>
               {space && space.holds !== state.brief.ws ? (
+                <Feature id="brief.followDensity">
                 <div className="studio-fit">
                   <span>
                     At {space.asked} sq ft per person this floor is for {space.holds} people. The brief asks for {state.brief.ws}, which is {Math.round((space.carpet * SQFT_PER_M2) / state.brief.ws)} sq ft each.
                   </span>
-                  <button type="button" onClick={followDensity}>
+                  <FeatureButton feature="brief.followDensity" type="button" onClick={followDensity}>
                     Plan for {space.holds} people
-                  </button>
+                  </FeatureButton>
                 </div>
+                </Feature>
               ) : null}
               <p className="studio-muted">
                 {state.under
                   ? `Warm-shell drawing: ${state.under.name}.`
                   : "Upload the warm-shell blueprint or CAD file so the engine can read the existing floor."}
               </p>
-              <button type="button" onClick={() => fileRef.current?.click()}>
+              <FeatureButton feature="brief.upload" type="button" onClick={() => fileRef.current?.click()}>
                 {state.under ? "Replace warm-shell drawing" : "Upload warm-shell CAD or blueprint"}
-              </button>
+              </FeatureButton>
+              <Feature id="brief.program">
               <section className="studio-knowledge" aria-label="Planning program">
                 <div className="studio-metric">
                   <strong>Planning program · {planned.program.name}</strong>
-                  <Link href="/knowledge">Knowledge</Link>
+                  {featureShown(features, "brief.knowledge") ? <Link href="/knowledge">Knowledge</Link> : null}
                 </div>
                 <p className="studio-muted">
                   {knowledge ? `Derived from knowledge base revision ${knowledge.revision}.` : "Knowledge base offline; using built-in defaults."}
@@ -1266,9 +1362,11 @@ export function StudioApp({
                   </div>
                 ))}
               </section>
+              </Feature>
+              <Feature id="brief.floor">
               <label>
                 Flooring
-                <select value={state.look.floor} onChange={(event) => commit({ ...state, look: { ...state.look, floor: event.target.value as typeof state.look.floor } })}>
+                <select disabled={!featureOn(features, "brief.floor")} value={state.look.floor} onChange={(event) => commit({ ...state, look: { ...state.look, floor: event.target.value as typeof state.look.floor } })}>
                   {Object.entries(FLOORS).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -1276,9 +1374,11 @@ export function StudioApp({
                   ))}
                 </select>
               </label>
+              </Feature>
+              <Feature id="brief.accent">
               <label>
                 Accent fabric
-                <select value={state.look.acc} onChange={(event) => commit({ ...state, look: { ...state.look, acc: event.target.value as typeof state.look.acc } })}>
+                <select disabled={!featureOn(features, "brief.accent")} value={state.look.acc} onChange={(event) => commit({ ...state, look: { ...state.look, acc: event.target.value as typeof state.look.acc } })}>
                   {Object.keys(ACCENTS).map((key) => (
                     <option key={key} value={key}>
                       {key}
@@ -1286,9 +1386,11 @@ export function StudioApp({
                   ))}
                 </select>
               </label>
+              </Feature>
+              <Feature id="brief.light">
               <label>
                 Lighting
-                <select value={state.look.light} onChange={(event) => commit({ ...state, look: { ...state.look, light: event.target.value as typeof state.look.light } })}>
+                <select disabled={!featureOn(features, "brief.light")} value={state.look.light} onChange={(event) => commit({ ...state, look: { ...state.look, light: event.target.value as typeof state.look.light } })}>
                   {Object.entries(LIGHTS).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -1296,9 +1398,12 @@ export function StudioApp({
                   ))}
                 </select>
               </label>
+              </Feature>
+              <Feature id="brief.finish">
               <label>
-                Finish, option {state.cur}
+                Finish, option {cur}
                 <select
+                  disabled={!featureOn(features, "brief.finish")}
                   value={doc.fin}
                   onChange={(event) => {
                     const next = clone(state);
@@ -1313,7 +1418,9 @@ export function StudioApp({
                   ))}
                 </select>
               </label>
-              <button
+              </Feature>
+              <FeatureButton
+                feature="brief.refit"
                 type="button"
                 title="Place accessories and services again around the current furniture"
                 onClick={() => {
@@ -1324,13 +1431,13 @@ export function StudioApp({
                 }}
               >
                 Refit accessories and services
-              </button>
+              </FeatureButton>
               {fitted && doc.fit !== undefined && doc.fit < ({ essential: 1, signature: 2, premium: 3 } as const)[doc.fin] ? (
-                <p className="studio-muted">Option {state.cur} uses a leaner set of accessories to stay within budget.</p>
+                <p className="studio-muted">Option {cur} uses a leaner set of accessories to stay within budget.</p>
               ) : null}
-              <button type="button" className="studio-go" disabled={planning} onClick={generate}>
+              <FeatureButton feature="brief.generate" type="button" className="studio-go" disabled={planning} onClick={generate}>
                 {planning ? "Planning…" : "Generate layouts"}
-              </button>
+              </FeatureButton>
               <p className="studio-muted">
                 Each Generate click draws three new architect schemes. Current floor: {schemeFromNotes(doc.notes) || "awaiting the first scheme"}.
                 A Optimized uses bench neighbourhoods, B Balanced mixes assigned desks and meetings, and C Premium opens a hospitality arrival.
@@ -1343,12 +1450,13 @@ export function StudioApp({
           {leftTab === "cop" ? <CopilotPanel chat={state.chat} onAsk={applyCopilot} /> : null}
         </div>
       </aside>
+      ) : null}
 
       <main className="studio-stage">
-        {view === "sheet" ? (
-          <SheetView doc={doc} look={state.look} meta={state.meta} option={state.cur} wide={wide} underlay={showUnderlay ? state.under : null} compliance={sheetCompliance} onWide={() => setWide((current) => !current)} />
+        {view === "sheet" && featureShown(features, "view.sheet") ? (
+          <SheetView doc={doc} look={state.look} meta={state.meta} option={cur} wide={wide} fullscreen={canvasFull} underlay={showUnderlay ? state.under : null} compliance={sheetCompliance} onWide={() => setWide((current) => !current)} />
         ) : null}
-        {view === "plan" ? (
+        {view === "plan" && featureShown(features, "view.plan") ? (
           <>
             <PlanCanvas
               ref={planRef}
@@ -1403,7 +1511,7 @@ export function StudioApp({
             {sketching ? <p className="studio-note studio-note-sketch">Click each corner. Live lengths follow the zoom: metres on the fitted floor, millimetres and a ruler when you zoom in. Click the first corner or press Enter to finish, Backspace to undo a corner, Esc to cancel. Hold Shift for straight lines.</p> : null}
           </>
         ) : null}
-        {view === "3d" || view === "render" ? (
+        {(view === "3d" && featureShown(features, "view.3d")) || (view === "render" && featureShown(features, "view.render")) ? (
           <>
             <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={camera} canvasRef={canvasRef} />
             <CameraBar
@@ -1425,25 +1533,27 @@ export function StudioApp({
                 setCamera(next);
               }}
             />
+            {featureShown(features, "scene.note") ? (
             <p className="studio-note">
               {view === "3d"
                 ? "Drag to orbit, scroll or pinch to zoom."
                 : "Live preview, not a final photoreal render. Drag to look around, scroll to move."}
             </p>
+            ) : null}
           </>
         ) : null}
-        {view === "wipe" ? <SliderView state={state} before={before} /> : null}
-        {view === "boq" ? (
+        {view === "wipe" && featureShown(features, "view.wipe") ? <SliderView state={state} before={before} /> : null}
+        {view === "boq" && featureShown(features, "view.boq") ? (
           <BoqView
-            option={state.cur}
+            option={cur}
             quantity={stats.Q}
             rates={state.rates}
             onRate={(key, value) => commit({ ...state, rates: { ...state.rates, [key]: value } })}
             onReset={() => commit({ ...state, rates: {} })}
-            onExcel={() => download(`${state.meta.proj}-option-${state.cur}-boq.xlsx`, boqWorkbook(state.meta.proj, state.cur, stats.Q, currentCompliance().report))}
+            onExcel={() => download(`${state.meta.proj}-option-${cur}-boq.xlsx`, boqWorkbook(state.meta.proj, cur, stats.Q, currentCompliance().report))}
           />
         ) : null}
-        {view === "compare" ? (
+        {view === "compare" && featureShown(features, "view.compare") ? (
           <CompareView
             state={state}
             allStats={allStats}
@@ -1472,7 +1582,7 @@ export function StudioApp({
             onDelete={deleteSelected}
           />
         ) : null}
-        {verifying ? (
+        {verifying && featureShown(features, "dialog.verify") ? (
           <VerifyDialog
             report={verifying}
             onConfirm={() => {
@@ -1482,8 +1592,8 @@ export function StudioApp({
             onEdit={() => setVerifying(null)}
           />
         ) : null}
-        {pickingSample ? <SampleGallery onPick={(sample) => void openSample(sample)} onCancel={() => setPickingSample(false)} /> : null}
-        {importing ? (
+        {pickingSample && featureShown(features, "dialog.samples") ? <SampleGallery onPick={(sample) => void openSample(sample)} onCancel={() => setPickingSample(false)} /> : null}
+        {importing && featureShown(features, "dialog.import") ? (
           <ImportDialog
             plan={importing}
             width={importWidth}
@@ -1550,25 +1660,34 @@ export function StudioApp({
         ) : null}
       </main>
 
+      {showRight ? (
       <aside className="studio-panel right">
         <div className="studio-seg">
-          <button type="button" className="tab" aria-pressed={rightTab === "ins"} onClick={() => { setRightTab("ins"); setFocusVersionName(false); }}>
+          {featureShown(features, "tab.insights") ? (
+          <button type="button" className="tab" disabled={!featureOn(features, "tab.insights")} aria-pressed={rightTab === "ins"} onClick={() => { setRightTab("ins"); setFocusVersionName(false); }}>
             Insights
           </button>
-          <button type="button" className="tab" aria-pressed={rightTab === "comp"} onClick={() => setRightTab("comp")}>
+          ) : null}
+          {featureShown(features, "tab.comp") ? (
+          <button type="button" className="tab" disabled={!featureOn(features, "tab.comp")} aria-pressed={rightTab === "comp"} onClick={() => setRightTab("comp")}>
             Compliance{compliance.counts.fail ? ` (${compliance.counts.fail})` : ""}
           </button>
-          <button type="button" className="tab" aria-pressed={rightTab === "meas"} onClick={() => setRightTab("meas")}>
+          ) : null}
+          {featureShown(features, "tab.meas") ? (
+          <button type="button" className="tab" disabled={!featureOn(features, "tab.meas")} aria-pressed={rightTab === "meas"} onClick={() => setRightTab("meas")}>
             Measurements
           </button>
-          <button type="button" className="tab" aria-pressed={rightTab === "ver"} onClick={() => setRightTab("ver")}>
+          ) : null}
+          {featureShown(features, "tab.ver") ? (
+          <button type="button" className="tab" disabled={!featureOn(features, "tab.ver")} aria-pressed={rightTab === "ver"} onClick={() => setRightTab("ver")}>
             Versions
           </button>
+          ) : null}
         </div>
         <div className="body">
-          {rightTab === "ins" ? (
+          {rightTab === "ins" && featureShown(features, "tab.insights") ? (
             <InsightsPanel
-              option={state.cur}
+              option={cur}
               budget={state.brief.budget}
               stats={stats}
               intelligence={intelligence}
@@ -1579,7 +1698,7 @@ export function StudioApp({
                 setView("plan");
               }}
             />
-          ) : rightTab === "comp" ? (
+          ) : rightTab === "comp" && featureShown(features, "tab.comp") ? (
             <CompliancePanel
               report={compliance}
               context={building}
@@ -1619,7 +1738,7 @@ export function StudioApp({
               views={verifyViews}
               onViews={setVerifyViews}
             />
-          ) : rightTab === "meas" ? (
+          ) : rightTab === "meas" && featureShown(features, "tab.meas") ? (
             <MeasurementsPanel
               report={measurePlan(doc, stats)}
               onRoom={(id) => {
@@ -1651,7 +1770,8 @@ export function StudioApp({
             />
           )}
         </div>
-        <button
+        <FeatureButton
+          feature="panel.reset"
           type="button"
           onClick={async () => {
             if (!window.confirm("Reset this studio and load the default layout?")) return;
@@ -1663,15 +1783,18 @@ export function StudioApp({
           }}
         >
           Reset all
-        </button>
+        </FeatureButton>
       </aside>
+      ) : null}
 
+      {showOptions ? (
       <div className="studio-options">
-        {(["A", "B", "C"] as OptionId[]).map((option) => (
+        {(["A", "B", "C"] as OptionId[]).filter((option) => featureShown(features, OPTION_FEATURE[option])).map((option) => (
           <button
             key={option}
             type="button"
-            aria-pressed={state.cur === option}
+            disabled={!featureOn(features, OPTION_FEATURE[option])}
+            aria-pressed={cur === option}
             onClick={() => {
               commit({ ...state, cur: option });
               setSelected(null);
@@ -1692,6 +1815,7 @@ export function StudioApp({
           </button>
         ))}
       </div>
+      ) : null}
     </div>
   );
 }

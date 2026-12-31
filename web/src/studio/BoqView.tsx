@@ -2,6 +2,7 @@
 
 import { gstLabel } from "./analysis";
 import { formatInr } from "./catalog";
+import { FeatureButton } from "./StudioFeature";
 import type { BoqResult } from "./types";
 
 export function BoqView({
@@ -38,16 +39,16 @@ export function BoqView({
           <p>Option {option}, measured from the plan. Sample rates: type your own.</p>
         </div>
         <div className="studio-page-actions">
-          <button type="button" onClick={onExcel}>
+          <FeatureButton feature="boq.excel" type="button" onClick={onExcel}>
             Download Excel
-          </button>
-          <button type="button" onClick={() => void copy()}>
+          </FeatureButton>
+          <FeatureButton feature="boq.copy" type="button" onClick={() => void copy()}>
             Copy table
-          </button>
+          </FeatureButton>
           {Object.keys(rates).length ? (
-            <button type="button" onClick={onReset}>
+            <FeatureButton feature="boq.reset" type="button" onClick={onReset}>
               Reset rates
-            </button>
+            </FeatureButton>
           ) : null}
         </div>
       </div>

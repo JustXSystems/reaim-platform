@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useRef } from "react";
 import { packText } from "@/compliance/export";
 import { STATUS_COLORS, summaryText } from "@/compliance/present";
 import { thumbnailSvg } from "./draw";
+import { Feature, FeatureButton, useStudioFeatures } from "./StudioFeature";
+import { featureOn } from "./studioFeatures";
 import type { ApprovalStatus, Look, VersionRecord } from "./types";
 
 const roles = ["Client", "Architect", "Finance"] as const;
@@ -30,6 +32,7 @@ export function VersionPanel({
   onRestore: (version: VersionRecord) => void;
   onApprove: (index: number, role: string, status: ApprovalStatus) => void;
 }) {
+  const features = useStudioFeatures();
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -38,9 +41,11 @@ export function VersionPanel({
 
   return (
     <>
+      <Feature id="version.save">
       <form
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
+          if (!featureOn(features, "version.save")) return;
           const input = event.currentTarget.elements.namedItem("version") as HTMLInputElement;
           onSave(input.value);
           input.value = "";
@@ -48,12 +53,13 @@ export function VersionPanel({
       >
         <label>
           Version name
-          <input ref={nameRef} name="version" maxLength={60} placeholder={`Version ${versions.length + 1}`} autoComplete="off" />
+          <input ref={nameRef} name="version" maxLength={60} placeholder={`Version ${versions.length + 1}`} autoComplete="off" disabled={!featureOn(features, "version.save")} />
         </label>
-        <button className="studio-go" type="submit">
+        <button className="studio-go" type="submit" disabled={!featureOn(features, "version.save")}>
           Save version
         </button>
       </form>
+      </Feature>
       {versions.map((version, index) => (
         <div key={`${version.name}-${version.ts}`} className="studio-version">
           <div className="studio-metric">
@@ -73,12 +79,14 @@ export function VersionPanel({
               {packText(version.compliance)}
             </p>
           ) : null}
+          <Feature id="version.approve">
           {roles.map((role) => (
             <label key={role}>
               {role}
               <select
                 aria-label={`${role} approval for ${version.name}`}
                 value={version.ap[role] ?? "pending"}
+                disabled={!featureOn(features, "version.approve")}
                 onChange={(event) => onApprove(index, role, event.target.value as ApprovalStatus)}
               >
                 <option value="pending">Waiting</option>
@@ -87,9 +95,10 @@ export function VersionPanel({
               </select>
             </label>
           ))}
-          <button type="button" onClick={() => onRestore(version)}>
+          </Feature>
+          <FeatureButton feature="version.restore" type="button" onClick={() => onRestore(version)}>
             Restore to option {version.opt}
-          </button>
+          </FeatureButton>
         </div>
       ))}
     </>

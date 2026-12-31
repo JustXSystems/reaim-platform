@@ -1,5 +1,8 @@
 "use client";
 
+import { FeatureButton } from "./StudioFeature";
+import { CAMERA_FEATURE } from "./studioFeatures";
+
 export const CAMERA_PRESETS = [
   ["desk", "Workspace"],
   ["rec", "Reception"],
@@ -23,13 +26,13 @@ export function CameraBar({
 }) {
   return (
     <div className="studio-tools">
-      <button type="button" onClick={onReset}>
+      <FeatureButton feature="scene.reset" type="button" onClick={onReset}>
         Reset view
-      </button>
+      </FeatureButton>
       {CAMERA_PRESETS.map(([id, label]) => (
-        <button key={id} type="button" aria-pressed={camera === id} onClick={() => onCamera(id)}>
+        <FeatureButton key={id} feature={CAMERA_FEATURE[id]} type="button" aria-pressed={camera === id} onClick={() => onCamera(id)}>
           {label}
-        </button>
+        </FeatureButton>
       ))}
     </div>
   );

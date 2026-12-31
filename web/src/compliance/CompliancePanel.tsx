@@ -10,6 +10,8 @@ import { checkedCount, groupResults, hasHighlight, sourceText, STATUS_COLORS, ST
 import { jurisdictions } from "./resolve";
 import type { BuildingContext, ComplianceReport, ConstructionType, CoreArea, CoreKind, ExitKind, ExitPoint, Occupancy, RuleResult, Source, Status } from "./types";
 import { DEFAULT_VERIFY_VIEWS, type VerifyViews } from "./verifyOverlay";
+import { Feature, FeatureButton, useStudioFeatures } from "@/studio/StudioFeature";
+import { featureOn } from "@/studio/studioFeatures";
 
 const CORE_KINDS: Record<CoreKind, string> = { core: "Core", stair: "Stair", lift: "Lift", shaft: "Shaft", column: "Column" };
 
@@ -190,6 +192,7 @@ export function CompliancePanel({
   views?: VerifyViews;
   onViews?: (views: VerifyViews) => void;
 }) {
+  const features = useStudioFeatures();
   const open = report.results.filter(canApply).length;
   const limits = report.results.filter((result) => result.status === "fail" && isBuildingLimit(result)).length;
   const drawn = causeSummary(report);
@@ -237,14 +240,16 @@ export function CompliancePanel({
             <i key={status} style={{ flex: report.counts[status], background: STATUS_COLORS[status] }} />
           ))}
         </div>
+        <Feature id="compliance.filters">
         <div className="compliance-chips">
           {STATUS_ORDER.filter((status) => report.counts[status]).map((status) => (
-            <button key={status} type="button" aria-pressed={filter === status} onClick={() => setFilter(filter === status ? null : status)}>
+            <button key={status} type="button" disabled={!featureOn(features, "compliance.filters")} aria-pressed={filter === status} onClick={() => setFilter(filter === status ? null : status)}>
               <i className="studio-dot" style={{ background: STATUS_COLORS[status] }} />
               {report.counts[status]} {STATUS_LABELS[status]}
             </button>
           ))}
         </div>
+        </Feature>
         <label>
           Ruleset
           <select value={context.jurisdiction} onChange={(event) => update({ jurisdiction: event.target.value })}>
@@ -260,6 +265,7 @@ export function CompliancePanel({
           {offline ? " · Rule service offline; using built-in rules." : ""}
         </small>
         {onViews ? (
+          <Feature id="compliance.views">
           <div className="compliance-chips" aria-label="Plan checks">
             {(
               [
@@ -269,36 +275,37 @@ export function CompliancePanel({
                 ["widths", "Clear widths"],
               ] as const
             ).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={views[key]} onClick={() => onViews({ ...views, [key]: !views[key] })}>
+              <button key={key} type="button" disabled={!featureOn(features, "compliance.views")} aria-pressed={views[key]} onClick={() => onViews({ ...views, [key]: !views[key] })}>
                 {label}
               </button>
             ))}
           </div>
+          </Feature>
         ) : null}
         <div className="compliance-auto">
           <p className="studio-muted">
             {drawn ? `Needs attention: ${drawn}. The drawn walls and doors are never changed.` : open ? `${open} ${open === 1 ? "issue" : "issues"} can be fixed automatically.` : "Nothing here needs an automatic fix."}
             {!drawn && limits ? ` ${limits} ${limits === 1 ? "limit depends" : "limits depend"} on the building.` : ""}
           </p>
-          <button type="button" className="studio-go" disabled={fixing || (!open && !limits)} onClick={() => onAutoFix(false)}>
+          <FeatureButton feature="compliance.autoFix" type="button" className="studio-go" disabled={fixing || (!open && !limits)} onClick={() => onAutoFix(false)}>
             {fixing ? "Fixing…" : "Auto-fix this layout"}
-          </button>
+          </FeatureButton>
           {lower ? <p>The tenant staircases serve up to {headcount} people.</p> : null}
           {lower}
           <div className="compliance-actions">
-            <button type="button" disabled={fixing} onClick={() => onAutoFix(true)}>
+            <FeatureButton feature="compliance.autoFix" type="button" disabled={fixing} onClick={() => onAutoFix(true)}>
               Fix all options
-            </button>
+            </FeatureButton>
             {report.counts.fail ? (
               <>
                 {drawn ? null : (
-                  <button type="button" onClick={onRepair}>
+                  <FeatureButton feature="compliance.repair" type="button" onClick={onRepair}>
                     Repair in place
-                  </button>
+                  </FeatureButton>
                 )}
-                <button type="button" onClick={onGenerate}>
+                <FeatureButton feature="compliance.regenerate" type="button" onClick={onGenerate}>
                   Regenerate
-                </button>
+                </FeatureButton>
               </>
             ) : null}
           </div>
@@ -384,6 +391,7 @@ export function CompliancePanel({
         </label>
       </details>
 
+      <Feature id="compliance.exits">
       <details className="compliance-section">
         <summary>
           Exits · {exits.length} {report.assumedExits ? "assumed" : "placed"}
@@ -462,10 +470,11 @@ export function CompliancePanel({
             </div>
           </div>
         ))}
-        <button type="button" onClick={addCore}>
+        <button type="button" disabled={!featureOn(features, "compliance.exits")} onClick={addCore}>
           Add core area
         </button>
       </details>
+      </Feature>
 
       {groups.map((group) => (
         <section key={group.category} className="compliance-group" aria-label={group.label}>
