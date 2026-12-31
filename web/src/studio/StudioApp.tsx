@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { asset } from "@/lib/paths";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { studioFloorFromArea, updateProject } from "@/lib/api";
 import { activateKnowledge } from "@/knowledge/catalogSync";
@@ -76,6 +76,9 @@ import { studioShareLink, studioSharePayload, studioShareText } from "./sharePla
 import { SheetView } from "./SheetView";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
+import { StudioKnowledgePane } from "./StudioKnowledgePane";
+import { StudioSettings } from "./StudioSettings";
+import { clearLaunch, floorFromLaunch, leaveStudio, peekPendingStudioFile, readLaunch, readProfile, takePendingStudioFile } from "./studioOnboard";
 import { BoqView } from "./BoqView";
 import { CompareView } from "./CompareView";
 import { SliderView } from "./SliderView";
@@ -120,7 +123,7 @@ function convertToast(traced: { shell?: Shell | null; entities: { name?: string;
   return kept.length ? `${summary} Kept drawing names: ${kept.join(", ")}.` : `${summary} Named leftover rooms from the brief.`;
 }
 
-const apiViews: ViewId[] = ["sheet", "plan", "3d", "render", "boq", "compare", "wipe"];
+const apiViews: ViewId[] = ["sheet", "plan", "3d", "render", "wipe", "knowledge", "settings", "boq", "compare"];
 const viewLabel: Record<ViewId, string> = {
   sheet: "Blueprint",
   plan: "2D",
@@ -129,6 +132,8 @@ const viewLabel: Record<ViewId, string> = {
   boq: "BOQ",
   compare: "Compare",
   wipe: "Slider",
+  knowledge: "Knowledge",
+  settings: "Settings",
 };
 
 export function StudioApp({
@@ -188,6 +193,12 @@ export function StudioApp({
   const planRef = useRef<PlanCanvasHandle>(null);
   const sceneRef = useRef<SceneViewHandle>(null);
   const hydrated = useRef(false);
+  const pendingLaunch = useRef<"generate" | "import" | null>(null);
+  const [launchTick, setLaunchTick] = useState(0);
+  const openDroppedFileRef = useRef<(file: File, sample?: FloorSample) => Promise<void>>(async () => undefined);
+  const [profileName, setProfileName] = useState("");
+  const [profileRole, setProfileRole] = useState("");
+  const [userOpen, setUserOpen] = useState(false);
   const hashReady = useRef(false);
   const [layers, setLayers] = useState({ dim: true, walk: false });
   const [detail, setDetail] = useState<PlanLayers>(DEFAULT_LAYERS);
@@ -308,7 +319,35 @@ export function StudioApp({
       }
       saved ??= readCache(project?.id);
       underlay ??= readUnderlayCache(project?.id);
-      if (saved?.opt?.B && Array.isArray(saved.opt.B.ents) && !unusedGeneratedStudio(saved, underlay)) {
+      const launch = project?.id ? null : readLaunch();
+      const pendingFile = peekPendingStudioFile();
+      const profile = readProfile();
+      if (profile?.name) setProfileName(profile.name);
+      if (profile?.role) setProfileRole(profile.role);
+      if (launch) {
+        const floor = floorFromLaunch(launch);
+        const next = createStudioState({
+          name: launch.name,
+          area_sqft: launch.areaSqft,
+          seats: launch.seats,
+          density_sqft: launch.density,
+          finish_level: "standard",
+        });
+        next.brief = { ...next.brief, W: floor.width, D: floor.depth, ws: launch.seats, density: launch.density, typed: true };
+        next.meta = { proj: launch.name.slice(0, 40), by: launch.by.slice(0, 24) };
+        setState(next);
+        persistRef.current(next);
+        pendingLaunch.current = pendingFile ? "import" : "generate";
+        setLaunchTick((tick) => tick + 1);
+        if (pendingFile) {
+          takePendingStudioFile();
+          window.setTimeout(() => void openDroppedFileRef.current(pendingFile), 80);
+        }
+      } else if (pendingFile) {
+        pendingLaunch.current = "import";
+        takePendingStudioFile();
+        window.setTimeout(() => void openDroppedFileRef.current(pendingFile), 80);
+      } else if (saved?.opt?.B && Array.isArray(saved.opt.B.ents) && !unusedGeneratedStudio(saved, underlay)) {
         const next = createStudioState(project, { ...saved, under: underlay });
         setState(next);
         if (project?.id && !remoteSaved) persistRef.current(next);
@@ -518,7 +557,6 @@ export function StudioApp({
     setToast("Layout repaired.");
   };
 
-  const generate = () => generateFor(state.brief.ws);
   const drawnIds = (current: StudioState) => [...Object.values(current.opt), ...current.vers.map((version) => version.doc)].flatMap((item) => item.ents.map((entity) => entity.id));
   const planOptions = async (brief: Brief, source: LayoutDoc, variation: number, building: BuildingContext | undefined, options: OptionId[]) => {
     const control = new AbortController();
@@ -592,6 +630,16 @@ export function StudioApp({
         : `${schemes.join(" · ")} are ready.`,
     );
   };
+  const generate = () => generateFor(state.brief.ws);
+  useEffect(() => {
+    if (pendingLaunch.current !== "generate" && !readLaunch()) return;
+    pendingLaunch.current = null;
+    const timer = window.setTimeout(() => {
+      generateFor(stateRef.current.brief.ws);
+      clearLaunch();
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [launchTick, state.brief.W, state.brief.D, state.brief.ws, state.brief.density]);
 
   const placeUnderlay = (convert: boolean) => {
     if (!importing) return;
@@ -1065,6 +1113,9 @@ export function StudioApp({
       }
     }
   };
+  useEffect(() => {
+    openDroppedFileRef.current = openDroppedFile;
+  });
 
   const currentCompliance = () => (checkedDoc === doc ? sheetCompliance : { report: evaluateCompliance(doc, building), exits: effectiveExits(building, doc) });
 
@@ -1210,8 +1261,17 @@ export function StudioApp({
         </button>
       ) : null}
       <div className={`studio-toolbar${overlayToolbar ? "" : " compact"}`}>
-        <strong>{state.meta.proj}</strong>
-        <div className="studio-seg" aria-label="View">
+        <div className="studio-brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#e8a44e" />
+            <path d="M8 24V8h16v16h-6M8 17h7M18 8v5" fill="none" stroke="#101722" strokeWidth="2.4" strokeLinecap="square" />
+          </svg>
+          <div>
+            ViDiT
+            <span>{state.meta.proj}</span>
+          </div>
+        </div>
+        <div className="studio-seg studio-views" aria-label="View">
           {apiViews.filter((item) => featureShown(features, VIEW_FEATURE[item])).map((item) => (
             <button
               key={item}
@@ -1241,11 +1301,11 @@ export function StudioApp({
         >
           {theme === "dark" ? "Light mode" : "Dark mode"}
         </FeatureButton>
-        <FeatureButton feature="toolbar.undo" type="button" onClick={undo} disabled={!history.length}>
-          Undo
+        <FeatureButton feature="toolbar.undo" type="button" className="studio-ic" title="Undo (Ctrl+Z)" aria-label="Undo" onClick={undo} disabled={!history.length}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
         </FeatureButton>
-        <FeatureButton feature="toolbar.redo" type="button" onClick={redo} disabled={!future.length}>
-          Redo
+        <FeatureButton feature="toolbar.redo" type="button" className="studio-ic" title="Redo (Ctrl+Y)" aria-label="Redo" onClick={redo} disabled={!future.length}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" /></svg>
         </FeatureButton>
         <FeatureButton feature="toolbar.import" type="button" onClick={() => fileRef.current?.click()}>
           Import plan
@@ -1323,9 +1383,50 @@ export function StudioApp({
             {canvasDocks.top ? "Unpin tools" : "Pin tools"}
           </button>
         ) : null}
-        <Link href={settingsHref} className="studio-settings-link">
+        <button
+          type="button"
+          className="studio-settings-link"
+          onClick={() => {
+            if (featureShown(features, "view.settings") && featureOn(features, "view.settings")) setView("settings");
+            else router.push(settingsHref);
+          }}
+        >
           Settings
-        </Link>
+        </button>
+        <div className="studio-user">
+          <button
+            type="button"
+            className="studio-avatar"
+            title={profileName || "Your profile"}
+            aria-label="Your profile"
+            aria-expanded={userOpen}
+            onClick={() => setUserOpen((open) => !open)}
+          >
+            {(profileName || state.meta.by || "V").slice(0, 1).toUpperCase()}
+          </button>
+          {userOpen ? (
+            <div className="studio-user-card">
+              <div className="studio-who">
+                <i>{(profileName || state.meta.by || "V").slice(0, 1).toUpperCase()}</i>
+                <span>
+                  <b>{profileName || state.meta.by || "No profile yet"}</b>
+                  {profileRole || "Layout Studio"}
+                </span>
+              </div>
+              {project?.id ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    leaveStudio();
+                    window.location.reload();
+                  }}
+                >
+                  Edit profile
+                </button>
+              )}
+            </div>
+          ) : null}
+        </div>
         <input
           ref={projectRef}
           type="file"
@@ -1706,6 +1807,14 @@ export function StudioApp({
             onExcel={() => download(`${state.meta.proj}-option-${cur}-boq.xlsx`, boqWorkbook(state.meta.proj, cur, stats.Q, currentCompliance().report))}
           />
         ) : null}
+        {view === "knowledge" && featureShown(features, "view.knowledge") ? <StudioKnowledgePane /> : null}
+        {view === "settings" && featureShown(features, "view.settings") ? (
+          <div className="studio-page-host">
+            <Suspense fallback={<p>Opening settings.</p>}>
+              <StudioSettings embedded onBack={() => setView(firstVisibleView(features, "plan"))} />
+            </Suspense>
+          </div>
+        ) : null}
         {view === "compare" && featureShown(features, "view.compare") ? (
           <CompareView
             state={state}
@@ -1983,6 +2092,7 @@ export function StudioApp({
           <button
             key={option}
             type="button"
+            className="studio-option"
             disabled={!featureOn(features, OPTION_FEATURE[option])}
             aria-pressed={cur === option}
             onClick={() => {
@@ -1993,7 +2103,8 @@ export function StudioApp({
             <span dangerouslySetInnerHTML={{ __html: thumbnailSvg(state.opt[option], option, state.look) }} />
             <span>
               <strong>
-                {option} · {OPTIONS[option]}
+                <i className={`studio-letter studio-letter-${option}`}>{option}</i>
+                {OPTIONS[option] === "Optimized" ? "Efficient" : OPTIONS[option]}
               </strong>
               <div className="studio-muted">
                 {schemeFromNotes(state.opt[option].notes) || OPTIONS[option]}

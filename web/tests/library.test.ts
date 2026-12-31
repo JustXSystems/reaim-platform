@@ -29,7 +29,7 @@ describe("fit-out library", () => {
     assert.ok(LIBRARY.length > 250);
     assert.equal(new Set(LIBRARY).size, LIBRARY.length);
     for (const group of LIBRARY_GROUPS) assert.ok(LIBRARY.some((kind) => libraryGroup(kind) === group.id), group.id);
-    for (const word of ["stapler", "mouse", "mug", "cushion", "dustbin", "extinguisher", "sprinkler", "socket", "cctv", "whiteboard", "soap", "thermostat", "blind", "men's", "women's", "lobby", "staircase", "sit-out", "emergency"]) {
+    for (const word of ["stapler", "mouse", "mug", "cushion", "dustbin", "extinguisher", "sprinkler", "socket", "cctv", "whiteboard", "soap", "thermostat", "blind", "men's", "women's", "lobby", "staircase", "sit-out", "emergency", "gondola", "classroom", "pharmacy", "kitchen", "consulting"]) {
       assert.ok(LIBRARY.some((kind) => librarySearch(kind).includes(word)), word);
     }
   });

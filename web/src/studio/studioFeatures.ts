@@ -32,6 +32,8 @@ export type FeatureId =
   | "view.boq"
   | "view.compare"
   | "view.wipe"
+  | "view.knowledge"
+  | "view.settings"
   | "layout.fullscreen"
   | "layout.header"
   | "layout.toolbar"
@@ -160,7 +162,7 @@ export type FeatureState = { visible: boolean; enabled: boolean };
 export type StudioFeatureMap = Record<FeatureId, FeatureState>;
 
 export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }[] = [
-  { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, BOQ, Compare, and Slider." },
+  { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, Slider, Knowledge, Settings, BOQ, and Compare." },
   { id: "layout", label: "Canvas layout", hint: "Full-screen drawing, chrome, panels, and option cards." },
   { id: "toolbar", label: "Toolbar", hint: "Top studio actions, including Settings." },
   { id: "files", label: "Save and export", hint: "Project files, versions, and every export format." },
@@ -197,6 +199,8 @@ export const FEATURES: FeatureDef[] = [
   feature("view.boq", "views", "BOQ", "Bill of quantities and rates.", "view"),
   feature("view.compare", "views", "Compare", "Side-by-side options A, B, and C.", "view"),
   feature("view.wipe", "views", "Slider", "Wipe between two views of the floor.", "view"),
+  feature("view.knowledge", "views", "Knowledge", "Open the existing knowledge base inside the studio.", "view"),
+  feature("view.settings", "views", "Settings view", "Open the existing studio settings inside the studio.", "view"),
   feature("layout.fullscreen", "layout", "Full-screen canvas", "Open Blueprint, 2D, 3D, Render, and Slider on the full screen.", "layout", true),
   feature("layout.header", "layout", "App header in full screen", "Keep Projects, Studio, and Knowledge while the canvas is full screen.", "layout", false),
   feature("layout.toolbar", "layout", "Full-screen toolbar", "Let the project name and studio actions peek from the top of the full-screen canvas.", "layout", true),
@@ -322,6 +326,8 @@ export const VIEW_FEATURE: Record<ViewId, FeatureId> = {
   boq: "view.boq",
   compare: "view.compare",
   wipe: "view.wipe",
+  knowledge: "view.knowledge",
+  settings: "view.settings",
 };
 
 export const OPTION_FEATURE = { A: "option.a", B: "option.b", C: "option.c" } as const;
@@ -402,7 +408,7 @@ export function featureOn(features: StudioFeatureMap, id: FeatureId) {
 
 export function firstVisibleView(features: StudioFeatureMap, preferred?: ViewId | null): ViewId {
   if (preferred && featureShown(features, VIEW_FEATURE[preferred])) return preferred;
-  const order: ViewId[] = ["sheet", "plan", "3d", "render", "boq", "compare", "wipe"];
+  const order: ViewId[] = ["sheet", "plan", "3d", "render", "wipe", "knowledge", "settings", "boq", "compare"];
   return order.find((view) => featureShown(features, VIEW_FEATURE[view])) ?? "sheet";
 }
 

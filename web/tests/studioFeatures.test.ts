@@ -40,7 +40,7 @@ describe("studio features", () => {
 
   test("at least one view and one option stay available", () => {
     const hidden = defaultStudioFeatures();
-    for (const id of ["view.sheet", "view.plan", "view.3d", "view.render", "view.boq", "view.compare", "view.wipe"] as const) {
+    for (const id of ["view.sheet", "view.plan", "view.3d", "view.render", "view.boq", "view.compare", "view.wipe", "view.knowledge", "view.settings"] as const) {
       hidden[id] = { visible: false, enabled: true };
     }
     for (const id of ["option.a", "option.b", "option.c"] as const) {
@@ -55,6 +55,8 @@ describe("studio features", () => {
   test("Slider is a full-screen canvas view, and tool clicks do not toggle it", () => {
     assert.equal(isCanvasView("wipe"), true);
     assert.equal(isCanvasView("boq"), false);
+    assert.equal(isCanvasView("knowledge"), false);
+    assert.equal(isCanvasView("settings"), false);
     const button = { closest: (selector: string) => (selector.includes("button") ? button : null) };
     assert.equal(canvasToggleBlocked(button as unknown as Element), true);
     const drawing = { closest: () => null };

@@ -23,7 +23,13 @@ function statusOf(features: ReturnType<typeof useStudioFeatures>, item: FeatureD
   return "On";
 }
 
-export function StudioSettings() {
+export function StudioSettings({
+  embedded = false,
+  onBack,
+}: {
+  embedded?: boolean;
+  onBack?: () => void;
+}) {
   const params = useSearchParams();
   const back = params.get("return") || "/studio";
   const features = useStudioFeatures();
@@ -53,9 +59,15 @@ export function StudioSettings() {
           <p>Show, hide, enable, or disable every studio view, panel, button, and shortcut. Changes apply as soon as you return to the canvas.</p>
         </div>
         <div className="studio-settings-hero-actions">
-          <Link href={back} className="studio-settings-back">
-            Back to studio
-          </Link>
+          {embedded ? (
+            <button type="button" className="studio-settings-back" onClick={onBack}>
+              Back to studio
+            </button>
+          ) : (
+            <Link href={back} className="studio-settings-back">
+              Back to studio
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => {

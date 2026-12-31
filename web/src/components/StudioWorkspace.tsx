@@ -1,5 +1,4 @@
-import { AppHeader } from "@/components/AppHeader";
-import { StudioLoader } from "@/components/StudioLoader";
+import { StudioGate } from "@/components/StudioGate";
 import type { RulePack } from "@/compliance/types";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { studioFloorFromArea, type Project } from "@/lib/api";
@@ -23,21 +22,13 @@ export function StudioWorkspace({
 
   return (
     <div className="studio-workspace flex h-dvh flex-col overflow-hidden max-[640px]:h-auto max-[640px]:min-h-dvh max-[640px]:overflow-auto">
-      <AppHeader current="studio" projectId={project?.id} />
       {project ? (
-        <div className="studio-project-bar border-b border-white/10 bg-slate px-6 py-3">
-          <p className="text-sm font-medium">{project.name}</p>
-          <p className="text-sm text-platinum/60">
-            {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} people · {project.density_sqft || "—"} sq ft/person · {project.finish_level}
-          </p>
-          {floor?.clamped ? (
-            <p className="mt-1 text-xs text-platinum/50">
-              Layout Studio draws this brief on a {floor.width} × {floor.depth} m floor, the closest size within studio limits.
-            </p>
-          ) : null}
+        <div className="studio-project-bar sr-only">
+          {project.name} · {project.city} · {project.area_sqft.toLocaleString()} sq ft · {project.seats} people
+          {floor?.clamped ? ` · drawn on ${floor.width} × ${floor.depth} m` : ""}
         </div>
       ) : null}
-      <StudioLoader
+      <StudioGate
         project={
           project
             ? {

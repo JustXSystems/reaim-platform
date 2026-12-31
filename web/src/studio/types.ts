@@ -9,7 +9,7 @@ export type LightId = "warm" | "neutral" | "cool";
 export type WallKind = "glass" | "solid" | "open";
 export type DoorSide = "n" | "s" | "e" | "w";
 export type DoorSwing = "in" | "out" | "slide";
-export type ViewId = "sheet" | "plan" | "3d" | "render" | "boq" | "compare" | "wipe";
+export type ViewId = "sheet" | "plan" | "3d" | "render" | "boq" | "compare" | "wipe" | "knowledge" | "settings";
 export type ApprovalStatus = "pending" | "approved" | "changes";
 
 export type Brief = {
@@ -67,6 +67,10 @@ export type FurnitureKind =
   | "plant"
   | "pglass"
   | "psolid"
+  | "gondola"
+  | "exambed"
+  | "stall"
+  | "waitseat"
   | FitoutKind;
 
 export type RoomKind =
@@ -91,6 +95,29 @@ export type RoomKind =
   | "housekeep"
   | "electrical"
   | "wellness"
+  | "collab"
+  | "printpt"
+  | "phonebooth"
+  | "classroom"
+  | "complab"
+  | "faculty"
+  | "library"
+  | "kitchen"
+  | "coldstore"
+  | "bar"
+  | "pdr"
+  | "consult"
+  | "exam"
+  | "pharmacy"
+  | "lab"
+  | "nurse"
+  | "trial"
+  | "stock"
+  | "service"
+  | "admin"
+  | "event"
+  | "team"
+  | "community"
   | "other";
 
 export const WASHROOM_KINDS = ["wc", "menwc", "womenwc", "accessible"] as const;
