@@ -640,7 +640,7 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
   const byText = countFixtures(plateLabels.map(([, , label]) => label));
   const byBlock = countFixtures(plateSymbols.map(([, label]) => label));
   const closets = (counts: typeof byText) => counts.wc + counts.ewc;
-  const useBlocks = (kind: (typeof FIXTURE_KINDS)[number]) => (kind === "wc" || kind === "ewc" ? closets(byBlock) > closets(byText) : byBlock[kind] > byText[kind]);
+  const preferBlocks = (kind: (typeof FIXTURE_KINDS)[number]) => (kind === "wc" || kind === "ewc" ? closets(byBlock) > closets(byText) : byBlock[kind] > byText[kind]);
   const kindOf = (label: string) => {
     const counts = countFixtures([label]);
     return FIXTURE_KINDS.find((kind) => counts[kind] > 0);
@@ -650,10 +650,10 @@ function assembleOnce(paths: CadPath[], labels: CadLabel[], symbols: CadSymbol[]
       .filter(([, , label]) => label.trim())
       .filter(([, , label]) => {
         const kind = kindOf(label);
-        return !kind || !useBlocks(kind);
+        return !kind || !preferBlocks(kind);
       })
       .map(([point, size, label]) => at([point[0] + Math.min(label.length, 20) * size * 0.3, point[1] + size / 2], label.trim())),
-    ...plateSymbols.filter(([, label]) => useBlocks(kindOf(label)!)).map(([point, label]) => at(point, label)),
+    ...plateSymbols.filter(([, label]) => preferBlocks(kindOf(label)!)).map(([point, label]) => at(point, label)),
   ];
 
   const toStudio = ([x, y]: Point): Point => [(x - x0) * unitScale, (y1 - y) * unitScale];
