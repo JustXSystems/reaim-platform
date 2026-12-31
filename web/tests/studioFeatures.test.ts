@@ -6,6 +6,7 @@ import {
   canvasToggleBlocked,
   firstVisibleView,
   isCanvasView,
+  readCanvasDocks,
   keepStudioUsable,
   mergeStudioFeatures,
 } from "../src/studio/studioFeatures";
@@ -17,6 +18,9 @@ describe("studio features", () => {
     assert.equal(features["toolbar.settings"].visible, true);
     assert.equal(features["layout.fullscreen"].visible, true);
     assert.equal(features["layout.panels"].visible, false);
+    assert.equal(features["layout.toolbar"].visible, true);
+    assert.equal(features["layout.options"].visible, true);
+    assert.deepEqual(readCanvasDocks(), { top: false, bottom: false });
     assert.equal(features["view.plan"].enabled, true);
   });
 
@@ -59,6 +63,8 @@ describe("studio features", () => {
     assert.equal(canvasToggleBlocked(handle as unknown as Element), false);
     const sides = { closest: (selector: string) => (selector.includes(".studio-wipe-sides") ? sides : null) };
     assert.equal(canvasToggleBlocked(sides as unknown as Element), true);
+    const dock = { closest: (selector: string) => (selector.includes(".studio-dock") ? dock : null) };
+    assert.equal(canvasToggleBlocked(dock as unknown as Element), true);
     const corner = { closest: (selector: string) => (selector.includes("[data-corner]") ? corner : null) };
     assert.equal(canvasToggleBlocked(corner as unknown as Element), true);
   });

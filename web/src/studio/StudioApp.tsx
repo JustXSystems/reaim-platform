@@ -97,7 +97,9 @@ import {
   canvasToggleBlocked,
   isCanvasView,
   readCanvasChoice,
+  readCanvasDocks,
   writeCanvasChoice,
+  writeCanvasDocks,
 } from "./studioFeatures";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
@@ -193,6 +195,10 @@ export function StudioApp({
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [wide, setWide] = useState(false);
   const [canvasChoice, setCanvasChoice] = useState<boolean | null>(() => readCanvasChoice());
+  const [canvasDocks, setCanvasDocks] = useState(() => readCanvasDocks());
+  const [peekDock, setPeekDock] = useState({ top: false, bottom: false });
+  const dockTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(dockTimer.current), []);
   const [drawer, setDrawer] = useState<"left" | "right" | null>(null);
   const features = useStudioFeatures();
   const view = firstVisibleView(features, viewChoice);
@@ -204,6 +210,8 @@ export function StudioApp({
   const showLeft = featureShown(features, "panel.left") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "left");
   const showRight = featureShown(features, "panel.right") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "right");
   const showOptions = !canvasFull || featureShown(features, "layout.options");
+  const dockTop = canvasFull && (canvasDocks.top || peekDock.top);
+  const dockBottom = canvasFull && showOptions && (canvasDocks.bottom || peekDock.bottom);
   const router = useRouter();
   const settingsHref = `/settings?return=${encodeURIComponent(project?.id ? `/studio/${project.id}` : "/studio")}`;
 
@@ -366,7 +374,21 @@ export function StudioApp({
         toggleCanvasFull(true);
         return;
       }
+      if (canvasFull && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        setPeekDock((current) => ({ ...current, top: !current.top && !canvasDocks.top ? true : false }));
+        return;
+      }
+      if (canvasFull && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        setPeekDock((current) => ({ ...current, bottom: !current.bottom && !canvasDocks.bottom ? true : false }));
+        return;
+      }
       if (event.key === "Escape" && canvasFull && !sketching && !selected && !importing && !verifying && !pickingSample) {
+        if (peekDock.top || peekDock.bottom) {
+          setPeekDock({ top: false, bottom: false });
+          return;
+        }
         setCanvasFull(false, true);
       }
     };
@@ -376,7 +398,26 @@ export function StudioApp({
       document.removeEventListener("fullscreenchange", onFull);
       window.removeEventListener("keydown", onKey);
     };
-  }, [canvasFull, features, importing, pickingSample, selected, setCanvasFull, sketching, toggleCanvasFull, verifying, view]);
+  }, [canvasDocks.bottom, canvasDocks.top, canvasFull, features, importing, peekDock.bottom, peekDock.top, pickingSample, selected, setCanvasFull, sketching, toggleCanvasFull, verifying, view]);
+
+  const revealDock = (side: "top" | "bottom") => {
+    window.clearTimeout(dockTimer.current);
+    setPeekDock((current) => (current[side] ? current : { ...current, [side]: true }));
+  };
+
+  const hideDocksSoon = () => {
+    window.clearTimeout(dockTimer.current);
+    dockTimer.current = window.setTimeout(() => setPeekDock({ top: false, bottom: false }), 700);
+  };
+
+  const toggleDockPin = (side: "top" | "bottom") => {
+    setCanvasDocks((current) => {
+      const next = { ...current, [side]: !current[side] };
+      writeCanvasDocks(next);
+      return next;
+    });
+    setPeekDock((current) => ({ ...current, [side]: true }));
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -1118,7 +1159,19 @@ export function StudioApp({
   return (
     <div
       ref={shellRef}
-      className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" && !canvasFull ? " wide" : ""}${canvasFull ? " canvas-full" : ""}${canvasFull && overlayToolbar ? " has-toolbar" : ""}${canvasFull && showOptions ? " has-options" : ""}`}
+      className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" && !canvasFull ? " wide" : ""}${canvasFull ? " canvas-full" : ""}${canvasFull && overlayToolbar ? " has-toolbar" : ""}${canvasFull && showOptions ? " has-options" : ""}${dockTop ? " dock-top" : ""}${dockBottom ? " dock-bottom" : ""}`}
+      onPointerMove={(event) => {
+        if (!canvasFull) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        const y = event.clientY - box.top;
+        const overDock = (event.target as HTMLElement | null)?.closest?.(".studio-toolbar, .studio-options, .studio-dock");
+        if (y <= 40 || overDock?.classList.contains("studio-toolbar") || overDock?.classList.contains("studio-dock-top")) revealDock("top");
+        else if ((showOptions && y >= box.height - 40) || overDock?.classList.contains("studio-options") || overDock?.classList.contains("studio-dock-bottom")) revealDock("bottom");
+        else hideDocksSoon();
+      }}
+      onPointerLeave={() => {
+        if (canvasFull) hideDocksSoon();
+      }}
       data-theme={theme}
       onDragEnter={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
@@ -1145,6 +1198,17 @@ export function StudioApp({
         if (file) void openDroppedFile(file);
       }}
     >
+      {canvasFull ? (
+        <button
+          type="button"
+          className="studio-dock studio-dock-top"
+          aria-expanded={dockTop}
+          title="T peeks the toolbar"
+          onClick={() => setPeekDock((current) => ({ ...current, top: !dockTop }))}
+        >
+          {state.meta.proj} · Tools
+        </button>
+      ) : null}
       <div className={`studio-toolbar${overlayToolbar ? "" : " compact"}`}>
         <strong>{state.meta.proj}</strong>
         <div className="studio-seg" aria-label="View">
@@ -1253,6 +1317,11 @@ export function StudioApp({
           >
             {canvasFull ? "Studio layout" : "Full screen"}
           </FeatureButton>
+        ) : null}
+        {canvasFull ? (
+          <button type="button" aria-pressed={canvasDocks.top} onClick={() => toggleDockPin("top")}>
+            {canvasDocks.top ? "Unpin tools" : "Pin tools"}
+          </button>
         ) : null}
         <Link href={settingsHref} className="studio-settings-link">
           Settings
@@ -1892,8 +1961,24 @@ export function StudioApp({
       </aside>
       ) : null}
 
+      {canvasFull && showOptions ? (
+        <button
+          type="button"
+          className="studio-dock studio-dock-bottom"
+          aria-expanded={dockBottom}
+          title="O peeks options A, B, and C"
+          onClick={() => setPeekDock((current) => ({ ...current, bottom: !dockBottom }))}
+        >
+          Option {cur} · A B C
+        </button>
+      ) : null}
       {showOptions ? (
       <div className="studio-options">
+        {canvasFull ? (
+          <button type="button" className="studio-dock-pin" aria-pressed={canvasDocks.bottom} onClick={() => toggleDockPin("bottom")}>
+            {canvasDocks.bottom ? "Unpin options" : "Pin options"}
+          </button>
+        ) : null}
         {(["A", "B", "C"] as OptionId[]).filter((option) => featureShown(features, OPTION_FEATURE[option])).map((option) => (
           <button
             key={option}
