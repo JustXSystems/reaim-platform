@@ -63,8 +63,8 @@ describe("architectural knowledge base", () => {
     assert.equal(kept.density, 42);
     const parsed = parseProjectFile(JSON.stringify({ app: "reaim", ...createStudioState(), brief: { ...project, density: 100 } }));
     assert.equal(parsed.brief?.density, 100);
-    const state = createStudioState();
-    assert.ok(state.opt.B.notes.some((note) => note.startsWith("Planned from knowledge base")));
+    const doc = layoutFromBrief(brief, "B");
+    assert.ok(doc.notes.some((note) => note.startsWith("Planned from knowledge base")));
   });
 
   test("refinements change the derived program and layouts", () => {

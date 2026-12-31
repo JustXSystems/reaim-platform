@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { defaultContext, effectiveExits } from "../src/compliance/context";
 import { evaluateCompliance } from "../src/compliance/evaluate";
-import { compliantLayout, compliantPlan, repairCompliant } from "../src/compliance/generate";
+import { compliantLayout, compliantOptions, compliantPlan, repairCompliant } from "../src/compliance/generate";
 import { deriveBrief } from "../src/knowledge/rules";
 import { billOfQuantities, clashes } from "../src/studio/analysis";
 import { clone, FURNITURE, furnitureSpec, isRoom, onFloor } from "../src/studio/catalog";
@@ -10,11 +10,15 @@ import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } 
 import { drawPlan } from "../src/studio/draw";
 import { inside, rect } from "../src/studio/geometry";
 import { layoutFromBrief } from "../src/studio/layout";
-import { bareLayout, fitItem, fitOut, isFitted, refitAfter } from "../src/studio/outfit";
+import { bareLayout, fitAll, fitFor, fitItem, fitOut, isFitted, refitAfter } from "../src/studio/outfit";
 import type { Entity, FurnitureKind, LayoutDoc, Look, RoomKind } from "../src/studio/types";
 
 const look: Look = { floor: "oak", acc: "sage", light: "neutral" };
-const state = createStudioState();
+const state = (() => {
+  const next = createStudioState();
+  next.opt = fitAll(compliantOptions(next.brief, 0, next.building), fitFor(next));
+  return next;
+})();
 const fitted = (doc: LayoutDoc) => doc.ents.filter(isFitted);
 const kindsOn = (doc: LayoutDoc, host: Entity) => new Set<string>(doc.ents.filter((e) => e.on === host.id).map((e) => e.k));
 const kindsIn = (doc: LayoutDoc, room: Entity) => {

@@ -33,7 +33,7 @@ import { clampBriefValue, copilotReply, parseCopilot } from "./copilot";
 import { bareLayout, ensureFitted, fitAll, fitFor, fitItem, fitOut, isFitted, refitAfter } from "./outfit";
 import { SpaceBudget } from "./SpaceBudget";
 import { spaceReport } from "./spaceProgram";
-import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, shellBrief, slimState, structureOptions, underlayVisible } from "./document";
+import { createStudioState, currentDoc, parseProjectFile, planBrief as keepBrief, shellBrief, slimState, structureOptions, underlayVisible, unusedGeneratedStudio } from "./document";
 import { DEFAULT_LAYERS, thumbnailSvg } from "./draw";
 import { boqWorkbook, planDxf } from "./exportPlan";
 import { CameraBar, type CameraId } from "./CameraBar";
@@ -69,7 +69,7 @@ import { hasPlanGeometry, makeLibraryItem } from "./layout";
 import { addPolygonRoom, isFixedRoom, keepRoom, reshapeRoom, shiftEntity, swapFurniture, turnEntity } from "./editPlan";
 import { PlanCanvas, type PlanCanvasHandle } from "./PlanCanvas";
 import { PlanTools } from "./PlanTools";
-import { clearRemoteStudio, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
+import { clearRemoteStudio, clearStudioCache, loadRemoteStudio, readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView, type SceneViewHandle } from "./SceneView";
 import { planSvg, sheetPdf, sheetSvg, svgPng } from "./sheet";
 import { studioShareLink, studioSharePayload, studioShareText } from "./sharePlan";
@@ -294,12 +294,14 @@ export function StudioApp({
       }
       saved ??= readCache(project?.id);
       underlay ??= readUnderlayCache(project?.id);
-      if (saved?.opt?.B) {
+      if (saved?.opt?.B && Array.isArray(saved.opt.B.ents) && !unusedGeneratedStudio(saved, underlay)) {
         const next = createStudioState(project, { ...saved, under: underlay });
         setState(next);
         if (project?.id && !remoteSaved) persistRef.current(next);
-      } else if (project?.id && !remoteSaved) {
-        persistRef.current(createStudioState(project));
+      } else {
+        const next = createStudioState(project);
+        setState(next);
+        persistRef.current(next);
       }
     };
     if (!hydrated.current) {
@@ -1774,15 +1776,36 @@ export function StudioApp({
           feature="panel.reset"
           type="button"
           onClick={async () => {
-            if (!window.confirm("Reset this studio and load the default layout?")) return;
-            localStorage.removeItem(project?.id ? `reaim1:${project.id}` : "reaim1");
+            if (!window.confirm("Clear every layout and start with an empty floor?")) return;
+            readingFile.current?.abort();
+            planningRun.current?.abort();
+            clearStudioCache(project?.id);
             if (project?.id) await clearRemoteStudio(project.id);
             const next = createStudioState(project);
+            stateRef.current = next;
             setState(next);
             persist(next);
+            setSelected(null);
+            setSwapPick(false);
+            setSwapWith(null);
+            setSketching(false);
+            setHistory([]);
+            setFuture([]);
+            setBefore(null);
+            setImporting(null);
+            setReading(null);
+            setPlanning(false);
+            setPlanReady([]);
+            setFixed(null);
+            setVerifying(null);
+            setFocusedRule(null);
+            setPlacingExit(false);
+            setPickingSample(false);
+            setImportWidth(next.brief.W);
+            setToast("Studio cleared. The floor is empty.");
           }}
         >
-          Reset all
+          Clear all
         </FeatureButton>
       </aside>
       ) : null}

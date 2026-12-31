@@ -7,7 +7,7 @@ import { studioFloorFromArea } from "@/lib/api";
 import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { spin } from "./geometry";
 import { rememberIds } from "./ids";
-import { ensureFitted, fitAll, fitFor, fitOut } from "./outfit";
+import { ensureFitted, fitFor, fitOut } from "./outfit";
 import { fitRoomToPoly } from "./roomShape";
 import { cleanShell, type Shell } from "./shell";
 import { peopleAt } from "./spaceProgram";
@@ -105,7 +105,9 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
   for (const option of ["A", "B", "C"] as OptionId[]) {
     next.opt[option] = { ...next.opt[option], fin: finish };
   }
-  if (regenerate && !next.under) next.opt = compliantOptions(next.brief, 0, next.building);
+  if (regenerate && !next.under) {
+    next.opt = studioVacant(next) ? emptyOptions(next.brief, finish) : compliantOptions(next.brief, 0, next.building);
+  }
   for (const option of ["A", "B", "C"] as OptionId[]) {
     const doc = { ...next.opt[option], fin: finish };
     next.opt[option] = doc.fit === undefined || state.opt[option].fin !== finish ? fitOut(doc, fitFor(next)) : doc;
@@ -113,16 +115,52 @@ export function applyProjectRecord(state: StudioState, project: ProjectBriefInpu
   return next;
 }
 
+/** A blank floor of the brief size, with nothing placed on it. */
+export function emptyLayout(W: number, D: number, fin: FinishId = "signature"): LayoutDoc {
+  return { W, D, ents: [], fin, notes: [], fit: 0 };
+}
+
+export function emptyOptions(brief: Brief, fin: FinishId = "signature"): Record<OptionId, LayoutDoc> {
+  return {
+    A: emptyLayout(brief.W, brief.D, fin),
+    B: emptyLayout(brief.W, brief.D, fin),
+    C: emptyLayout(brief.W, brief.D, fin),
+  };
+}
+
+export function layoutVacant(doc: LayoutDoc | null | undefined) {
+  return !doc?.shell && !(doc?.ents?.length);
+}
+
+export function studioVacant(state: Pick<StudioState, "opt" | "under">) {
+  return !state.under && (["A", "B", "C"] as OptionId[]).every((option) => layoutVacant(state.opt[option]));
+}
+
+/**
+ * Studios used to open with generated layouts and sample versions. That unused first draw
+ * is treated as empty so opening Studio starts on a fresh floor.
+ */
+export function unusedGeneratedStudio(saved?: Partial<StudioState> | null, under?: Underlay | null) {
+  if (!saved?.opt?.B || under || saved.under) return false;
+  const versions = saved.vers ?? [];
+  const chat = saved.chat ?? [];
+  const samples =
+    versions.length >= 2 &&
+    versions.every((item) => item.sample === 1 && (item.name === "Client review" || item.name === "First space test"));
+  const defaultChat = chat.length === 1 && String(chat[0]?.t ?? "").startsWith("I drew three layouts");
+  return samples && defaultChat;
+}
+
 export function createStudioState(project?: ProjectBriefInput, saved?: Partial<StudioState> | null): StudioState {
-  if (saved?.opt?.B?.ents) {
+  if (saved && Array.isArray(saved.opt?.B?.ents) && !unusedGeneratedStudio(saved)) {
     const state = {
       brief: saved.brief?.W && saved.brief?.D ? completeBrief(saved.brief as Brief) : defaultBrief(),
       look: saved.look ?? defaultLook(),
       rates: saved.rates ?? {},
       opt: {
-        A: sanitizeDoc(saved.opt.A ?? saved.opt.B),
-        B: sanitizeDoc(saved.opt.B),
-        C: sanitizeDoc(saved.opt.C ?? saved.opt.B),
+        A: sanitizeDoc(saved.opt?.A ?? saved.opt?.B),
+        B: sanitizeDoc(saved.opt?.B),
+        C: sanitizeDoc(saved.opt?.C ?? saved.opt?.B),
       },
       cur: saved.cur ?? "B",
       vers: (saved.vers ?? []).map(({ compliance, ...version }) => {
@@ -143,32 +181,16 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
 
   const brief = project ? briefFromProject(project) : defaultBrief();
   const building = defaultContext(project?.city);
-  const drawn = compliantOptions(brief, 0, building);
-  if (project) {
-    const finish = finishFromProject(project.finish_level);
-    drawn.A.fin = finish;
-    drawn.B.fin = finish;
-    drawn.C.fin = finish;
-  }
+  const finish = project ? finishFromProject(project.finish_level) : "signature";
   const look = defaultLook();
-  const opt = fitAll(drawn, { building, budget: brief.budget, look });
-  rememberIds(Object.values(opt).flatMap((doc) => doc.ents.map((entity) => entity.id)));
   return {
     brief,
     look,
     rates: {},
-    opt,
+    opt: emptyOptions(brief, finish),
     cur: "B",
-    vers: [
-      { name: "Client review", ts: 0, sample: 1, opt: "B", doc: clone(opt.B), ap: { Client: "pending", Architect: "approved", Finance: "pending" } },
-      { name: "First space test", ts: 0, sample: 1, opt: "A", doc: clone(opt.A), ap: { Client: "changes", Architect: "approved", Finance: "approved" } },
-    ],
-    chat: [
-      {
-        w: 0,
-        t: `I drew three layouts for a ${brief.W} × ${brief.D} m floor from the planning knowledge base. Tell me what to change, or drag anything on the plan.`,
-      },
-    ],
+    vers: [],
+    chat: [],
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },
     under: null,
     building,

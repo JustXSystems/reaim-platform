@@ -28,6 +28,15 @@ export function readUnderlayCache(projectId?: string): Underlay | null {
   }
 }
 
+export function clearStudioCache(projectId?: string) {
+  try {
+    localStorage.removeItem(cacheKey(projectId));
+    localStorage.removeItem(underlayKey(projectId));
+  } catch {
+    // Browser storage is only a cache; the project record remains the source of truth.
+  }
+}
+
 export function writeCache(state: StudioState, projectId?: string) {
   try {
     localStorage.setItem(cacheKey(projectId), JSON.stringify(slimState(state)));

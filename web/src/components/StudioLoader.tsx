@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 
 /**
- * The studio draws its first layouts while it opens. Doing that on the server as well would hold up the page,
+ * The studio opens on a blank floor in the browser. Drawing that on the server as well would hold up the page,
  * and everyone else's, for work the browser has to repeat anyway.
  */
 export const StudioLoader = dynamic(() => import("@/studio/StudioApp").then((module) => module.StudioApp), {

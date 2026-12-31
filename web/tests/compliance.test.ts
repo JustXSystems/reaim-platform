@@ -451,10 +451,20 @@ describe("compliant generation", () => {
     assert.equal(report.results.find((result) => result.topic === "sanitation.fixtures")?.status, "pass");
   });
 
-  test("new studios are generated with compliance checks", () => {
+  test("generated layouts include compliance checks", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 0, defaultContext());
+    assert.match(doc.notes.at(-1)!, /^Checked against/);
+    assert.deepEqual(sanitizeDoc(doc).exits, doc.exits);
+  });
+
+  test("a new studio starts with empty layouts", () => {
     const state = createStudioState();
-    assert.match(state.opt.B.notes.at(-1)!, /^Checked against/);
-    assert.deepEqual(sanitizeDoc(state.opt.B).exits, state.opt.B.exits);
+    for (const option of ["A", "B", "C"] as const) {
+      assert.equal(state.opt[option].ents.length, 0);
+      assert.equal(state.opt[option].shell, undefined);
+    }
+    assert.equal(state.under, null);
+    assert.equal(state.vers.length, 0);
   });
 });
 

@@ -256,7 +256,7 @@ export const FEATURES: FeatureDef[] = [
   feature("tab.comp", "right", "Compliance tab", "Building guidelines and auto-fix.", "panel"),
   feature("tab.meas", "right", "Measurements tab", "Room sizes and walking distances.", "panel"),
   feature("tab.ver", "right", "Versions tab", "Saved snapshots and approvals.", "panel"),
-  feature("panel.reset", "right", "Reset all", "Clear the studio and load the default layout."),
+  feature("panel.reset", "right", "Clear all", "Remove every layout and start with an empty floor."),
   feature("sheet.imported", "blueprint", "Imported drawing", "Toggle the original drawing under the sheet."),
   feature("sheet.zoom", "blueprint", "Blueprint zoom", "Zoom the A3 sheet in and out."),
   feature("sheet.fit", "blueprint", "Blueprint fit", "Fit the sheet to the canvas."),
