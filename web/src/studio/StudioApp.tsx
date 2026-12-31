@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { asset } from "@/lib/paths";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { studioFloorFromArea, updateProject } from "@/lib/api";
 import { activateKnowledge } from "@/knowledge/catalogSync";
@@ -94,7 +94,10 @@ import {
   firstVisibleOption,
   firstVisibleRightTab,
   firstVisibleView,
+  canvasToggleBlocked,
   isCanvasView,
+  readCanvasChoice,
+  writeCanvasChoice,
 } from "./studioFeatures";
 import "./studio.css";
 import { useStudioKeys } from "./useStudioKeys";
@@ -175,6 +178,8 @@ export function StudioApp({
   const stateRef = useRef(state);
   const planningRun = useRef<AbortController | null>(null);
   const saveTimer = useRef<number>(0);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const canvasPointer = useRef({ x: 0, y: 0, dragged: false, blocked: false });
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -187,13 +192,14 @@ export function StudioApp({
   const [camera, setCamera] = useState<CameraId>("air");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [wide, setWide] = useState(false);
-  const [canvasOpen, setCanvasOpen] = useState(true);
+  const [canvasChoice, setCanvasChoice] = useState<boolean | null>(() => readCanvasChoice());
   const [drawer, setDrawer] = useState<"left" | "right" | null>(null);
   const features = useStudioFeatures();
   const view = firstVisibleView(features, viewChoice);
   const leftTab = firstVisibleLeftTab(features, leftTabChoice);
   const rightTab = firstVisibleRightTab(features, rightTabChoice);
-  const canvasFull = canvasOpen && isCanvasView(view) && featureShown(features, "layout.fullscreen");
+  const canvasOpen = canvasChoice ?? featureShown(features, "layout.fullscreen");
+  const canvasFull = canvasOpen && isCanvasView(view) && featureOn(features, "toolbar.fullscreen");
   const overlayToolbar = !canvasFull || featureShown(features, "layout.toolbar");
   const showLeft = featureShown(features, "panel.left") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "left");
   const showRight = featureShown(features, "panel.right") && (!canvasFull || featureShown(features, "layout.panels") || drawer === "right");
@@ -329,6 +335,48 @@ export function StudioApp({
       delete root.dataset.studioCanvas;
     };
   }, [canvasFull, features]);
+
+  const setCanvasFull = useCallback((on: boolean, browser = false) => {
+    setCanvasChoice(on);
+    writeCanvasChoice(on);
+    if (!browser) return;
+    const node = shellRef.current;
+    if (on) void node?.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+  }, []);
+
+  const toggleCanvasFull = useCallback(
+    (browser = false) => {
+      if (!isCanvasView(view) || !featureOn(features, "toolbar.fullscreen")) return;
+      setCanvasFull(!canvasFull, browser);
+    },
+    [canvasFull, features, setCanvasFull, view],
+  );
+
+  useEffect(() => {
+    const onFull = () => {
+      if (!document.fullscreenElement && canvasFull) setCanvasFull(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /INPUT|SELECT|TEXTAREA/.test(target.tagName)) return;
+      if (!featureOn(features, "keys.fullscreen") || !featureOn(features, "toolbar.fullscreen")) return;
+      if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !event.altKey && isCanvasView(view)) {
+        event.preventDefault();
+        toggleCanvasFull(true);
+        return;
+      }
+      if (event.key === "Escape" && canvasFull && !sketching && !selected && !importing && !verifying && !pickingSample) {
+        setCanvasFull(false, true);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFull);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFull);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [canvasFull, features, importing, pickingSample, selected, setCanvasFull, sketching, toggleCanvasFull, verifying, view]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1069,6 +1117,7 @@ export function StudioApp({
 
   return (
     <div
+      ref={shellRef}
       className={`studio-shell${dropOver ? " drop" : ""}${wide && view === "sheet" && !canvasFull ? " wide" : ""}${canvasFull ? " canvas-full" : ""}${canvasFull && overlayToolbar ? " has-toolbar" : ""}${canvasFull && showOptions ? " has-options" : ""}`}
       data-theme={theme}
       onDragEnter={(event) => {
@@ -1195,7 +1244,13 @@ export function StudioApp({
           </>
         ) : null}
         {isCanvasView(view) && featureShown(features, "toolbar.fullscreen") ? (
-          <FeatureButton feature="toolbar.fullscreen" type="button" aria-pressed={canvasFull} onClick={() => setCanvasOpen((current) => !current)}>
+          <FeatureButton
+            feature="toolbar.fullscreen"
+            type="button"
+            aria-pressed={canvasFull}
+            title="Double-click the drawing, or press F"
+            onClick={() => toggleCanvasFull(true)}
+          >
             {canvasFull ? "Studio layout" : "Full screen"}
           </FeatureButton>
         ) : null}
@@ -1454,7 +1509,27 @@ export function StudioApp({
       </aside>
       ) : null}
 
-      <main className="studio-stage">
+      <main
+        className="studio-stage"
+        onPointerDown={(event) => {
+          canvasPointer.current = {
+            x: event.clientX,
+            y: event.clientY,
+            dragged: false,
+            blocked: canvasToggleBlocked(event.target),
+          };
+        }}
+        onPointerMove={(event) => {
+          const start = canvasPointer.current;
+          if (start.dragged) return;
+          if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) start.dragged = true;
+        }}
+        onDoubleClick={(event) => {
+          if (!isCanvasView(view) || !featureOn(features, "toolbar.fullscreen")) return;
+          if (sketching || placingExit || canvasPointer.current.dragged || canvasPointer.current.blocked || canvasToggleBlocked(event.target)) return;
+          toggleCanvasFull(true);
+        }}
+      >
         {view === "sheet" && featureShown(features, "view.sheet") ? (
           <SheetView doc={doc} look={state.look} meta={state.meta} option={cur} wide={wide} fullscreen={canvasFull} underlay={showUnderlay ? state.under : null} compliance={sheetCompliance} onWide={() => setWide((current) => !current)} />
         ) : null}
@@ -1538,13 +1613,20 @@ export function StudioApp({
             {featureShown(features, "scene.note") ? (
             <p className="studio-note">
               {view === "3d"
-                ? "Drag to orbit, scroll or pinch to zoom."
-                : "Live preview, not a final photoreal render. Drag to look around, scroll to move."}
+                ? "Drag to orbit, scroll or pinch to zoom. Double-click to toggle full screen."
+                : "Live preview, not a final photoreal render. Drag to look around, scroll to move. Double-click to toggle full screen."}
             </p>
             ) : null}
           </>
         ) : null}
         {view === "wipe" && featureShown(features, "view.wipe") ? <SliderView state={state} before={before} /> : null}
+        {(view === "sheet" || view === "plan" || view === "wipe") && featureShown(features, "toolbar.fullscreen") && !sketching ? (
+          <p className="studio-note studio-note-canvas">
+            {canvasFull
+              ? "Double-click the drawing, or press Esc, to return to the studio layout."
+              : "Double-click the drawing, or press F, for full screen."}
+          </p>
+        ) : null}
         {view === "boq" && featureShown(features, "view.boq") ? (
           <BoqView
             option={cur}

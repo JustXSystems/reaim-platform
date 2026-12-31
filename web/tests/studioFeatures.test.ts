@@ -3,7 +3,9 @@ import { describe, test } from "node:test";
 import {
   FEATURES,
   defaultStudioFeatures,
+  canvasToggleBlocked,
   firstVisibleView,
+  isCanvasView,
   keepStudioUsable,
   mergeStudioFeatures,
 } from "../src/studio/studioFeatures";
@@ -44,5 +46,20 @@ describe("studio features", () => {
     assert.equal(features["view.sheet"].visible, true);
     assert.equal(features["option.b"].visible, true);
     assert.equal(firstVisibleView(features, "plan"), "sheet");
+  });
+
+  test("Slider is a full-screen canvas view, and tool clicks do not toggle it", () => {
+    assert.equal(isCanvasView("wipe"), true);
+    assert.equal(isCanvasView("boq"), false);
+    const button = { closest: (selector: string) => (selector.includes("button") ? button : null) };
+    assert.equal(canvasToggleBlocked(button as unknown as Element), true);
+    const drawing = { closest: () => null };
+    assert.equal(canvasToggleBlocked(drawing as unknown as Element), false);
+    const handle = { closest: (selector: string) => (selector.includes(".studio-wipe-handle") ? handle : null) };
+    assert.equal(canvasToggleBlocked(handle as unknown as Element), false);
+    const sides = { closest: (selector: string) => (selector.includes(".studio-wipe-sides") ? sides : null) };
+    assert.equal(canvasToggleBlocked(sides as unknown as Element), true);
+    const corner = { closest: (selector: string) => (selector.includes("[data-corner]") ? corner : null) };
+    assert.equal(canvasToggleBlocked(corner as unknown as Element), true);
   });
 });

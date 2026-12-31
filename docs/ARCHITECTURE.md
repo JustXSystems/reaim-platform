@@ -361,7 +361,7 @@ Rooms drawn by hand are kept when layouts are generated again.
 | `/compliance/rules` | Rule packs |
 | `/settings` | Show, hide, enable, and disable studio views, panels, buttons, and shortcuts |
 
-Blueprint, 2D, 3D, and Render open on a full-screen canvas so the floor can be read cleanly. Overlay controls keep view switching, generate, import, save, export, canvas tools, cameras, and options A, B, and C. Settings can turn that full-screen layout off.
+Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor can be read cleanly. Overlay controls keep view switching, generate, import, save, export, canvas tools, cameras, and options A, B, and C. Double-click the drawing, press F, or use Full screen to enter or leave. A drag, a room-corner double-click, sketching, or a tool click does not toggle the mode, even if that corner is removed by the same double-click. Double-clicking the Slider handle still toggles full screen, because a drag of that handle does not. Esc leaves full screen when nothing is selected. The last choice is kept. Settings can turn that full-screen layout off.
 
 - **Saving.** Changes are saved automatically, with a copy in the browser. There are 60 undo steps and up to 40 versions, with Client, Architect, and Finance approval.
 - **Knowledge base.** Eight domains cover facilities, allocation, dimensions, clearances, adjacency, zoning, design schemes, and cost. Values can be edited without changing code. See [`KNOWLEDGE.md`](KNOWLEDGE.md).

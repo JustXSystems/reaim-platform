@@ -141,6 +141,7 @@ export type FeatureId =
   | "keys.undo"
   | "keys.save"
   | "keys.edit"
+  | "keys.fullscreen"
   | "dialog.import"
   | "dialog.samples"
   | "dialog.verify";
@@ -196,7 +197,7 @@ export const FEATURES: FeatureDef[] = [
   feature("view.boq", "views", "BOQ", "Bill of quantities and rates.", "view"),
   feature("view.compare", "views", "Compare", "Side-by-side options A, B, and C.", "view"),
   feature("view.wipe", "views", "Slider", "Wipe between two views of the floor.", "view"),
-  feature("layout.fullscreen", "layout", "Full-screen canvas", "Open Blueprint, 2D, 3D, and Render on the full screen.", "layout", true),
+  feature("layout.fullscreen", "layout", "Full-screen canvas", "Open Blueprint, 2D, 3D, Render, and Slider on the full screen.", "layout", true),
   feature("layout.header", "layout", "App header in full screen", "Keep Projects, Studio, and Knowledge while the canvas is full screen.", "layout", false),
   feature("layout.toolbar", "layout", "Overlay toolbar", "Keep view switching and studio actions over the full-screen canvas.", "layout", true),
   feature("layout.panels", "layout", "Side panels in full screen", "Keep Project, Library, Insights, and the other panels beside the canvas.", "layout", false),
@@ -213,7 +214,7 @@ export const FEATURES: FeatureDef[] = [
   feature("toolbar.export", "toolbar", "Export", "Open the export menu."),
   feature("toolbar.generate", "toolbar", "Generate layouts", "Plan options A, B, and C."),
   feature("toolbar.settings", "toolbar", "Settings", "Open this settings page.", "action", true, true),
-  feature("toolbar.fullscreen", "toolbar", "Full screen", "Enter or leave the full-screen canvas."),
+  feature("toolbar.fullscreen", "toolbar", "Full screen", "Enter or leave the full-screen canvas. Double-click the drawing, or press F."),
   feature("save.project", "files", "Save project file", "Download the studio as JSON."),
   feature("save.version", "files", "Save as version", "Open Versions and name a snapshot."),
   feature("save.open", "files", "Open project file", "Load a saved studio JSON file."),
@@ -305,6 +306,7 @@ export const FEATURES: FeatureDef[] = [
   feature("keys.undo", "keys", "Undo and redo keys", "Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z."),
   feature("keys.save", "keys", "Save key", "Ctrl+S downloads the project file."),
   feature("keys.edit", "keys", "Plan edit keys", "Duplicate, rotate, delete, nudge, and deselect."),
+  feature("keys.fullscreen", "keys", "Full screen keys", "F toggles full screen. Esc leaves it when nothing is selected."),
   feature("dialog.import", "dialogs", "Import dialog", "Confirm scale, crop, and conversion.", "panel"),
   feature("dialog.samples", "dialogs", "Sample gallery", "Browse sample floor plans.", "panel"),
   feature("dialog.verify", "dialogs", "Drawing check", "Confirm walls, scale, and rooms after conversion.", "panel"),
@@ -347,7 +349,8 @@ export const EXPORT_FEATURE = {
   png: "export.pngScene",
 } as const;
 
-export const CANVAS_VIEWS: ViewId[] = ["sheet", "plan", "3d", "render"];
+export const CANVAS_VIEWS: ViewId[] = ["sheet", "plan", "3d", "render", "wipe"];
+export const CANVAS_FULL_KEY = "reaim-canvas-full";
 
 export function defaultStudioFeatures(): StudioFeatureMap {
   return Object.fromEntries(FEATURES.map((item) => [item.id, { visible: item.defaultVisible, enabled: item.defaultEnabled }])) as StudioFeatureMap;
@@ -464,4 +467,35 @@ export function resetStudioFeatures() {
 
 export function isCanvasView(view: ViewId) {
   return CANVAS_VIEWS.includes(view);
+}
+
+export function readCanvasChoice(): boolean | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = window.localStorage.getItem(CANVAS_FULL_KEY);
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCanvasChoice(on: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CANVAS_FULL_KEY, on ? "1" : "0");
+  } catch {
+    // The studio still works if the browser will not keep the choice.
+  }
+}
+
+export function canvasToggleBlocked(target: EventTarget | null) {
+  const node = target as { closest?: (selector: string) => unknown } | null;
+  if (!node || typeof node.closest !== "function") return true;
+  return Boolean(
+    node.closest(
+      "button, input, select, textarea, a, label, .studio-tools, .studio-inspector, .studio-wipe-picks, .studio-wipe-sides, .studio-import, .studio-samples, .studio-verify, .studio-toast, [data-corner], [data-edge], [data-turn], [data-h]",
+    ),
+  );
 }
