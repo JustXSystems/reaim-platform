@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import "@/studio/viditApp.css";
 
 /**
  * The studio opens on a blank floor in the browser. Drawing that on the server as well would hold up the page,
@@ -9,9 +10,13 @@ import dynamic from "next/dynamic";
 export const StudioLoader = dynamic(() => import("@/studio/ViditStudio").then((module) => module.ViditStudio), {
   ssr: false,
   loading: () => (
-    <div role="status" className="grid min-h-60 flex-1 place-content-center gap-3 text-center">
-      <span aria-hidden="true" className="mx-auto size-7 rounded-full border-2 border-white/15 border-t-amber motion-safe:animate-spin" />
-      <span className="text-sm text-platinum/70">Opening Layout Studio</span>
+    <div role="status" className="vidit-boot">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#e8a44e" />
+        <path d="M8 24V8h16v16h-6M8 17h7M18 8v5" fill="none" stroke="#101722" strokeWidth="2.4" strokeLinecap="square" />
+      </svg>
+      <b>ViDiT</b>
+      <span>Opening Layout Studio</span>
     </div>
   ),
 });

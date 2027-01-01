@@ -65,5 +65,5 @@ export function shapeOutline(id: string, width = 40, height = 40) {
 }
 
 export function shapeIconSvg(id: string) {
-  return `<svg viewBox="-1 -1 42 42" aria-hidden="true"><path fill-rule="evenodd" d="${shapeOutline(id)}"/></svg>`;
+  return `<svg viewBox="-1 -1 42 42" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill-rule="evenodd" d="${shapeOutline(id)}"/></svg>`;
 }

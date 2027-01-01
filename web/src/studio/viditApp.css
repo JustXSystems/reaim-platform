@@ -126,6 +126,42 @@
 .drawing-host, .drawing-host > div { position: absolute; inset: 0; }
 .drawing-host svg, .drawing-host canvas, .drawing-host img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border: 0; }
 .drawing-host img { object-fit: contain; padding: 14px; }
+.drawing-host.cam { transform-origin: center center; will-change: transform; }
 .logo { display: flex; gap: 12px; align-items: center; }
 #intro[open] { position: fixed; inset: 0; z-index: 80; }
-.studio-workspace { background: var(--bg); }
+.studio-workspace { background: var(--bg, #0c121b); }
+
+.vidit-app { min-height: 100%; background: var(--bg); color: var(--ink); transition: background-color .28s ease, color .28s ease; }
+.vidit-app button, .vidit-app .card, .vidit-app .option, .vidit-app .types button, .vidit-app .views button, .vidit-app input, .vidit-app select {
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .16s ease;
+}
+.vidit-app button:active:not(:disabled) { transform: translateY(1px); }
+.screen, .studio { animation: vidit-in .38s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes vidit-in { from { opacity: 0; transform: translateY(10px); } }
+.menu > div { transform-origin: top right; animation: menu-in .16s cubic-bezier(.2,.8,.2,1) both; }
+.menu.user > div { transform-origin: top right; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+.shape-ic { color: var(--amb); }
+.shape-ic path { fill: none !important; stroke: var(--amb); stroke-width: 2.1; stroke-linejoin: round; }
+#livePlan { position: relative; }
+#livePlan svg { transition: opacity .28s ease, filter .28s ease; }
+.live.planning #livePlan { opacity: .55; filter: saturate(.7); }
+.drawing { --cut: 50%; touch-action: none; }
+.drawing.drag, .drawing.drag .drawing-host { cursor: grabbing; }
+.drawing .slider-3d { clip-path: inset(0 0 0 var(--cut)); }
+.drawing .split-bar { left: var(--cut); }
+.visual.to3d img.hero-3d { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; clip-path: inset(0 0 0 var(--cut)); filter: drop-shadow(0 6px 9px #0009); }
+.plan-wait { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 12px; background: color-mix(in srgb, var(--stage) 62%, transparent); backdrop-filter: blur(6px); animation: vidit-in .22s ease both; }
+.plan-wait b { font-size: 16px; }
+.plan-wait p { font-size: 13px; }
+.plan-wait-mark { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--amb); animation: plan-spin .7s linear infinite; }
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+.option { transition: border-color .18s ease, background-color .18s ease, transform .18s ease; }
+.option:hover { transform: translateY(-1px); }
+.drawing-host svg { transition: opacity .22s ease; }
+
+.vidit-boot { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; background: #0c121b; color: #edf3f8; font: 15px/1.5 'Hanken Grotesk', Inter, system-ui, sans-serif; }
+.vidit-boot svg { width: 48px; height: 48px; animation: in-zoom .7s cubic-bezier(.16,1,.3,1) both; }
+.vidit-boot b { font-size: 28px; letter-spacing: -.04em; }
+.vidit-boot span { color: #f0b66c; font-size: 14px; }
+@keyframes in-zoom { from { transform: scale(.6); opacity: 0; } }

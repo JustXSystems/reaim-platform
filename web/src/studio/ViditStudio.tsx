@@ -26,9 +26,10 @@ import { FLOOR_SHAPE_IDS, FLOOR_SHAPES, floorShapeOf, shapeIconSvg, shapeOutline
 import {
   activateStudioCore,
   briefFromInputs,
-  generateStudioLayouts,
+  generateStudioLayoutsAsync,
   layoutsFromDrawing,
   optionSummary,
+  previewStudioLayoutAsync,
   studioBuilding,
   VIDIT_OPTIONS,
 } from "./viditEngine";
@@ -156,20 +157,26 @@ export function ViditStudio({
   const [view, setView] = useState<ViewId>(readSettings().start);
   const [status, setStatus] = useState("Concept layouts · Not construction drawings");
   const [busy, setBusy] = useState(false);
+  const [planNote, setPlanNote] = useState("");
+  const [liveBusy, setLiveBusy] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [cut, setCut] = useState(50);
   const [topView, setTopView] = useState(false);
-  const [heroCut, setHeroCut] = useState(50);
   const [liveSvg, setLiveSvg] = useState("");
   const [heroSvg, setHeroSvg] = useState("");
+  const [hero3d, setHero3d] = useState("");
   const [sheetPrint, setSheetPrint] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const openRef = useRef<HTMLInputElement>(null);
   const sceneRef = useRef<SceneViewHandle>(null);
+  const drawingRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const cam = useRef({ zoom: 1, x: 0, y: 0 });
+  const camFrame = useRef(0);
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const planningRun = useRef<AbortController | null>(null);
+  const regenTimer = useRef(0);
+  const liveToken = useRef(0);
   const history = useRef<string[]>([]);
   const histAt = useRef(-1);
   const applying = useRef(false);
@@ -253,6 +260,85 @@ export function ViditStudio({
     setStatus(delta < 0 ? "Undone" : "Redone");
   };
 
+  const applyCam = useCallback(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const { zoom, x, y } = cam.current;
+    host.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+  }, []);
+  const queueCam = useCallback(() => {
+    if (camFrame.current) return;
+    camFrame.current = window.requestAnimationFrame(() => {
+      camFrame.current = 0;
+      applyCam();
+    });
+  }, [applyCam]);
+  const resetCam = useCallback(() => {
+    cam.current = { zoom: 1, x: 0, y: 0 };
+    applyCam();
+    sceneRef.current?.reset();
+  }, [applyCam]);
+  const zoomCam = useCallback((factor: number, origin?: { x: number; y: number }) => {
+    const box = drawingRef.current?.getBoundingClientRect();
+    const zoom = cam.current.zoom;
+    const next = Math.min(6, Math.max(0.4, zoom * factor));
+    if (origin && box) {
+      const cx = origin.x - box.left - box.width / 2;
+      const cy = origin.y - box.top - box.height / 2;
+      const scale = next / zoom;
+      cam.current.x = cx - (cx - cam.current.x) * scale;
+      cam.current.y = cy - (cy - cam.current.y) * scale;
+    }
+    cam.current.zoom = next;
+    queueCam();
+  }, [queueCam]);
+
+  const planLayouts = async (
+    next: StudioState,
+    source?: LayoutDoc | null,
+    note = "Planning options A, B, and C",
+  ) => {
+    const control = new AbortController();
+    planningRun.current?.abort();
+    planningRun.current = control;
+    setBusy(true);
+    setPlanNote(note);
+    setStatus(note);
+    variation.current += 1;
+    const opt = { ...next.opt };
+    try {
+      await generateStudioLayoutsAsync(
+        next.brief,
+        next,
+        variation.current,
+        source,
+        ({ option, doc: planned, ready }) => {
+          opt[option] = planned;
+          setState((current) => ({ ...current, ...next, opt: { ...opt }, brief: next.brief, under: next.under }));
+          setPlanNote(ready.length < 3 ? `Option ${option} is ready. Planning the rest.` : "Options A, B, and C are ready.");
+        },
+        control.signal,
+        knowledge,
+        compliancePacks,
+      );
+      if (control.signal.aborted) return null;
+      const done = { ...next, opt };
+      commit(done);
+      setStatus("Options A, B, and C are ready.");
+      return done;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return null;
+      setStatus(error instanceof Error ? error.message : "The floor could not be planned.");
+      return null;
+    } finally {
+      if (planningRun.current === control) {
+        planningRun.current = null;
+        setBusy(false);
+        setPlanNote("");
+      }
+    }
+  };
+
   const generateFromInputs = async (sourceFile?: File | null) => {
     const brief = briefFromInputs(launch);
     const blocked = generateBlockReason(brief.W, brief.D);
@@ -261,8 +347,8 @@ export function ViditStudio({
       return false;
     }
     setBusy(true);
+    setPlanNote(sourceFile ? "Reading the drawing and planning the floor" : "Planning options A, B, and C");
     setStatus(sourceFile ? "Reading the drawing and planning the floor" : "Planning options A, B, and C");
-    variation.current += 1;
     try {
       let next: StudioState = {
         ...state,
@@ -270,24 +356,28 @@ export function ViditStudio({
         building: state.building ?? studioBuilding(project?.city),
         meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
       };
+      let source: LayoutDoc | null = null;
       if (sourceFile) {
-        const planned = await layoutsFromDrawing(sourceFile, brief, next, variation.current);
-        next = { ...next, brief: planned.brief, opt: planned.opt, under: planned.under };
-        setStatus(planned.traced ? "Layouts were planned from the uploaded drawing." : "Reference drawing attached. Layouts were planned from the numbers.");
+        const imported = await layoutsFromDrawing(sourceFile, brief, next);
+        next = { ...next, brief: imported.brief, under: imported.under };
+        source = imported.planDoc;
+        setStatus(imported.traced ? "Planning layouts from the uploaded drawing." : "Reference drawing attached. Planning from the numbers.");
       } else {
-        next = { ...next, opt: generateStudioLayouts(brief, next, variation.current), under: null };
-        setStatus("Options A, B, and C are ready.");
+        next = { ...next, under: null };
       }
-      commit(next);
+      const done = await planLayouts(next, source, sourceFile ? "Planning the uploaded floor" : "Planning options A, B, and C");
+      if (!done) return false;
+      setStatus(sourceFile ? (source ? "Layouts were planned from the uploaded drawing." : "Reference drawing attached. Layouts were planned from the numbers.") : "Options A, B, and C are ready.");
       setView(settings.start);
       setShowSource(false);
+      resetCam();
       setScreen("studio");
       return true;
     } catch (error) {
+      setBusy(false);
+      setPlanNote("");
       setStatus(error instanceof Error ? error.message : "The floor could not be planned.");
       return false;
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -303,35 +393,103 @@ export function ViditStudio({
   }, [splash]);
 
   useEffect(() => {
+    const control = new AbortController();
     const timer = window.setTimeout(() => {
-      try {
-        const brief = briefFromInputs({ areaSqft: 14000, seats: 130, density: 100 });
-        const opt = generateStudioLayouts(brief, { look: state.look, rates: {}, building: studioBuilding() }, 0);
-        setHeroSvg(planSvg(opt.B, state.look));
-      } catch {
-        setHeroSvg("");
-      }
+      const brief = briefFromInputs({ areaSqft: 14000, seats: 130, density: 100 });
+      void previewStudioLayoutAsync(brief, { look: state.look, rates: {}, building: studioBuilding() }, control.signal, knowledge, compliancePacks)
+        .then((layout) => {
+          if (control.signal.aborted) return;
+          setHeroSvg(planSvg(layout, state.look));
+          window.setTimeout(() => {
+            if (control.signal.aborted) return;
+            void import("./sceneGraph")
+              .then(({ captureTopView }) => {
+                if (!control.signal.aborted) setHero3d(captureTopView(layout, state.look, "3d", 640, 420));
+              })
+              .catch(() => setHero3d(""));
+          }, 20);
+        })
+        .catch(() => {
+          if (!control.signal.aborted) {
+            setHeroSvg("");
+            setHero3d("");
+          }
+        });
     }, 40);
-    return () => window.clearTimeout(timer);
-  }, [state.look]);
+    return () => {
+      control.abort();
+      window.clearTimeout(timer);
+    };
+  }, [compliancePacks, knowledge, state.look]);
 
   useEffect(() => {
     if (screen !== "requirements") return;
+    const token = ++liveToken.current;
+    const control = new AbortController();
     const timer = window.setTimeout(() => {
+      setLiveBusy(true);
+      const fallback = `<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`;
       try {
         const brief = briefFromInputs(launch);
         if (generateBlockReason(brief.W, brief.D)) {
-          setLiveSvg(`<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`);
+          if (token === liveToken.current) {
+            setLiveSvg(fallback);
+            setLiveBusy(false);
+          }
           return;
         }
-        const opt = generateStudioLayouts(brief, { look: state.look, rates: state.rates, building: state.building ?? studioBuilding() }, 0);
-        setLiveSvg(planSvg(opt.B, state.look));
+        void previewStudioLayoutAsync(brief, { look: state.look, rates: state.rates, building: state.building ?? studioBuilding() }, control.signal, knowledge, compliancePacks)
+          .then((layout) => {
+            if (token === liveToken.current) {
+              setLiveSvg(planSvg(layout, state.look));
+              setLiveBusy(false);
+            }
+          })
+          .catch(() => {
+            if (control.signal.aborted || token !== liveToken.current) return;
+            setLiveSvg(fallback);
+            setLiveBusy(false);
+          });
       } catch {
-        setLiveSvg(`<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`);
+        if (token === liveToken.current) {
+          setLiveSvg(fallback);
+          setLiveBusy(false);
+        }
       }
-    }, 280);
-    return () => window.clearTimeout(timer);
-  }, [launch, screen, shape, state.building, state.look, state.rates]);
+    }, 220);
+    return () => {
+      control.abort();
+      window.clearTimeout(timer);
+    };
+  }, [compliancePacks, knowledge, launch, screen, shape, state.building, state.look, state.rates]);
+
+  useEffect(() => {
+    if (!userOpen && !exportOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target as Element | null)?.closest(".menu")) {
+        setUserOpen(false);
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [exportOpen, userOpen]);
+
+  useEffect(() => {
+    applyCam();
+  }, [applyCam, screen, view, state.cur, state.look, state.opt]);
+
+  useEffect(() => {
+    const node = drawingRef.current;
+    if (!node || screen !== "studio") return;
+    const onWheel = (event: WheelEvent) => {
+      if (page || showSource || solid) return;
+      event.preventDefault();
+      zoomCam(event.deltaY > 0 ? 0.92 : 1.08, { x: event.clientX, y: event.clientY });
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [page, screen, showSource, solid, view, zoomCam]);
 
   useEffect(() => {
     if (!project || !vacant) return;
@@ -365,13 +523,9 @@ export function ViditStudio({
       const key = event.key.toLowerCase();
       if ("1234567".includes(key)) setView(VIEWS[Number(key) - 1].id);
       else if ("abc".includes(key)) commit({ ...state, cur: key.toUpperCase() as OptionId }, false);
-      else if (key === "+" || key === "=") setZoom((value) => Math.min(6, value * 1.3));
-      else if (key === "-") setZoom((value) => Math.max(0.4, value / 1.3));
-      else if (key === "0") {
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-        sceneRef.current?.reset();
-      }
+      else if (key === "+" || key === "=") zoomCam(1.3);
+      else if (key === "-") zoomCam(1 / 1.3);
+      else if (key === "0") resetCam();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -419,16 +573,11 @@ export function ViditStudio({
   };
 
   const regenerateSoon = (nextState: StudioState) => {
-    window.setTimeout(() => {
-      try {
-        const opt = generateStudioLayouts(nextState.brief, nextState, variation.current + 1, nextState.under ? nextState.opt[nextState.cur] : null);
-        variation.current += 1;
-        commit({ ...nextState, opt });
-        setStatus("Options A, B, and C are ready.");
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : "The floor could not be planned.");
-      }
-    }, 220);
+    window.clearTimeout(regenTimer.current);
+    regenTimer.current = window.setTimeout(() => {
+      const source = nextState.under ? nextState.opt[nextState.cur] : null;
+      void planLayouts(nextState, source, "Updating options A, B, and C");
+    }, 280);
   };
 
   const updateInputs = (patch: { areaSqft?: number; seats?: number; density?: number; lengthFt?: number; widthFt?: number; name?: string; by?: string }) => {
@@ -584,27 +733,32 @@ export function ViditStudio({
               </p>
               <div className="about">
                 <div
-                  className="visual"
+                  className={`visual${hero3d ? " to3d" : ""}`}
                   id="hero"
                   aria-hidden="true"
                   onPointerMove={(event) => {
                     const box = event.currentTarget.getBoundingClientRect();
-                    setHeroCut(Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100)));
                     event.currentTarget.style.setProperty("--cut", `${Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100))}%`);
                   }}
                   onPointerLeave={(event) => {
-                    setHeroCut(50);
                     event.currentTarget.style.setProperty("--cut", "50%");
                   }}
                 >
-                  <span
-                    style={{ display: "contents" }}
-                    dangerouslySetInnerHTML={{
-                      __html: heroSvg
-                        ? `${heroSvg}${heroSvg.replace("<svg", `<svg style="clip-path:inset(0 0 0 ${heroCut}%)"`)}`
-                        : `<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#15304a"/></svg>`,
-                    }}
-                  />
+                  {hero3d ? (
+                    <>
+                      <div className="flat" dangerouslySetInnerHTML={{ __html: heroSvg || `<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#15304a"/></svg>` }} />
+                      <img className="hero-3d" alt="" src={hero3d} />
+                    </>
+                  ) : (
+                    <span
+                      style={{ display: "contents" }}
+                      dangerouslySetInnerHTML={{
+                        __html: heroSvg
+                          ? `${heroSvg}${heroSvg.replace("<svg", `<svg style="clip-path:inset(0 0 0 var(--cut))"`)}`
+                          : `<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#15304a"/></svg>`,
+                      }}
+                    />
+                  )}
                 </div>
                 <ul>
                   <li>
@@ -880,7 +1034,7 @@ export function ViditStudio({
                 </button>
               </div>
             </form>
-            <aside className={`live${overCap ? " over" : ""}${liveSvg ? "" : " sample"}`}>
+            <aside className={`live${overCap ? " over" : ""}${liveSvg ? "" : " sample"}${liveBusy || busy ? " planning" : ""}`}>
               <div className="live-head">
                 <b id="liveTitle">{liveSvg ? "Your floor" : "Sample floor"}</b>
                 <span id="liveSize">
@@ -1068,10 +1222,10 @@ export function ViditStudio({
                     Uploaded plan
                   </button>
                 ) : null}
-                <button type="button" id="zoomOut" aria-label="Zoom out" disabled={showSource || page} hidden={page && !showSource} onClick={() => setZoom((value) => Math.max(0.4, value / 1.3))}>
+                <button type="button" id="zoomOut" aria-label="Zoom out" disabled={showSource || page} hidden={page && !showSource} onClick={() => zoomCam(1 / 1.3)}>
                   −
                 </button>
-                <button type="button" id="zoomIn" aria-label="Zoom in" disabled={showSource || page} hidden={page && !showSource} onClick={() => setZoom((value) => Math.min(6, value * 1.3))}>
+                <button type="button" id="zoomIn" aria-label="Zoom in" disabled={showSource || page} hidden={page && !showSource} onClick={() => zoomCam(1.3)}>
                   +
                 </button>
                 <button
@@ -1080,9 +1234,7 @@ export function ViditStudio({
                   disabled={showSource || page}
                   hidden={page && !showSource}
                   onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                    sceneRef.current?.reset();
+                    resetCam();
                   }}
                 >
                   Fit
@@ -1101,22 +1253,26 @@ export function ViditStudio({
               <div
                 className="drawing"
                 id="drawing"
-                onWheel={(event) => {
-                  if (page || showSource || solid) return;
-                  event.preventDefault();
-                  setZoom((value) => Math.min(6, Math.max(0.4, value * (event.deltaY > 0 ? 0.92 : 1.08))));
-                }}
+                ref={drawingRef}
                 onPointerDown={(event) => {
                   if (page || showSource || solid || view === "slider") return;
-                  drag.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+                  drag.current = { x: event.clientX, y: event.clientY, panX: cam.current.x, panY: cam.current.y };
+                  event.currentTarget.classList.add("drag");
                   event.currentTarget.setPointerCapture(event.pointerId);
                 }}
                 onPointerMove={(event) => {
                   if (!drag.current) return;
-                  setPan({ x: drag.current.panX + event.clientX - drag.current.x, y: drag.current.panY + event.clientY - drag.current.y });
+                  cam.current.x = drag.current.panX + event.clientX - drag.current.x;
+                  cam.current.y = drag.current.panY + event.clientY - drag.current.y;
+                  queueCam();
                 }}
-                onPointerUp={() => {
+                onPointerUp={(event) => {
                   drag.current = null;
+                  event.currentTarget.classList.remove("drag");
+                }}
+                onPointerCancel={(event) => {
+                  drag.current = null;
+                  event.currentTarget.classList.remove("drag");
                 }}
               >
                 {page ? (
@@ -1335,10 +1491,10 @@ export function ViditStudio({
                 ) : view === "slider" ? (
                   <>
                     <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look) }} />
-                    <div className="drawing-host" style={{ clipPath: `inset(0 0 0 ${cut}%)` }}>
+                    <div className="drawing-host slider-3d">
                       <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" />
                     </div>
-                    <div className="split-bar" style={{ left: `${cut}%` }}>
+                    <div className="split-bar">
                       <i>
                         <svg viewBox="0 0 24 24">
                           <path d="M8 7 3 12l5 5M16 7l5 5-5 5" />
@@ -1349,7 +1505,7 @@ export function ViditStudio({
                       className="cover"
                       onPointerMove={(event) => {
                         const box = event.currentTarget.getBoundingClientRect();
-                        setCut(Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100)));
+                        drawingRef.current?.style.setProperty("--cut", `${Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100))}%`);
                       }}
                     />
                     <span className="side l">2D</span>
@@ -1360,8 +1516,15 @@ export function ViditStudio({
                     <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} />
                   </div>
                 ) : (
-                  <div className="drawing-host" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "center center" }} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
+                  <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
                 )}
+                {busy && !page ? (
+                  <div className="plan-wait" role="status">
+                    <span className="plan-wait-mark" aria-hidden="true" />
+                    <b>{planNote || "Planning the floor"}</b>
+                    <p>Options A, B, and C appear as each one is ready.</p>
+                  </div>
+                ) : null}
                 {!page && !showSource && !vacant ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
               </div>
             </main>
@@ -1393,7 +1556,7 @@ export function ViditStudio({
           <footer className="statusbar">
             <span>Keys: 1 to 7 views · A B C options · + − 0 zoom</span>
             <span id="status" role="status">
-              {busy ? "Planning…" : status}
+              {busy ? planNote || "Planning…" : status}
             </span>
           </footer>
         </section>

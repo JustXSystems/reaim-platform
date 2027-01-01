@@ -3,13 +3,15 @@ import { evaluateLayout } from "@/knowledge/evaluate";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { defaultLook } from "@/knowledge/rules";
 import { defaultContext } from "@/compliance/context";
-import { compliantOptions, compliantOptionsFromPlan } from "@/compliance/generate";
+import { compliantLayout, compliantOptions, compliantOptionsFromPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
 import { completeBrief, createStudioState, planBrief } from "./document";
 import { hasPlanGeometry } from "./layout";
-import { fitAll, fitFor } from "./outfit";
+import { fitAll, fitFor, fitOut } from "./outfit";
+import { planStudioFloor } from "./planFile";
+import { rememberStudioIds } from "./ids";
 import { readFloorPlan } from "./importPlan";
 import { convertUnderlay } from "./tracePlan";
 import { designReview } from "./review";
@@ -57,12 +59,83 @@ export function generateStudioLayouts(
   return fitAll(planned, fitFor({ brief, look: state.look, rates: state.rates, building }));
 }
 
+export function previewStudioLayout(
+  brief: Brief,
+  state: Pick<StudioState, "look"> & { rates?: StudioState["rates"]; building?: StudioState["building"] },
+) {
+  const building = state.building ?? defaultContext();
+  return fitOut(compliantLayout(brief, "B", 0, building), fitFor({ brief, look: state.look, rates: state.rates ?? {}, building }));
+}
+
+export async function previewStudioLayoutAsync(
+  brief: Brief,
+  state: Pick<StudioState, "look"> & { rates?: StudioState["rates"]; building?: StudioState["building"] },
+  signal?: AbortSignal,
+  knowledge?: KnowledgeSnapshot | null,
+  packs?: RulePack[] | null,
+) {
+  const building = state.building ?? defaultContext();
+  let layout: LayoutDoc | null = null;
+  await planStudioFloor(
+    brief,
+    null,
+    0,
+    building,
+    [],
+    fitFor({ brief, look: state.look, rates: state.rates ?? {}, building }),
+    knowledge,
+    packs,
+    ["B"],
+    ({ doc }) => {
+      layout = doc;
+    },
+    signal,
+  );
+  return layout ?? previewStudioLayout(brief, state);
+}
+
+export async function generateStudioLayoutsAsync(
+  brief: Brief,
+  state: Pick<StudioState, "look" | "rates"> & { building?: StudioState["building"] },
+  variation = 0,
+  source?: LayoutDoc | null,
+  onReady?: (progress: { option: OptionId; doc: LayoutDoc; ready: OptionId[] }) => void,
+  signal?: AbortSignal,
+  knowledge?: KnowledgeSnapshot | null,
+  packs?: RulePack[] | null,
+): Promise<Record<OptionId, LayoutDoc>> {
+  const blocked = generateBlockReason(brief.W, brief.D);
+  if (blocked && !(source && (source.shell || hasPlanGeometry(source)))) {
+    throw new Error(blocked);
+  }
+  const building = state.building ?? defaultContext();
+  const planned = {} as Record<OptionId, LayoutDoc>;
+  const ids = source ? source.ents.map((entity) => entity.id) : [];
+  rememberStudioIds(source ? [source] : []);
+  await planStudioFloor(
+    brief,
+    source,
+    variation,
+    building,
+    ids,
+    fitFor({ brief, look: state.look, rates: state.rates, building }),
+    knowledge,
+    packs,
+    ["A", "B", "C"],
+    (progress) => {
+      planned[progress.option] = progress.doc;
+      onReady?.(progress);
+    },
+    signal,
+  );
+  return planned;
+}
+
 export async function layoutsFromDrawing(
   file: File,
   brief: Brief,
-  state: Pick<StudioState, "look" | "rates" | "building" | "cur">,
-  variation = 0,
-): Promise<{ opt: Record<OptionId, LayoutDoc>; under: Underlay; brief: Brief; traced: boolean }> {
+  state: Pick<StudioState, "cur">,
+): Promise<{ planDoc: LayoutDoc | null; under: Underlay; brief: Brief; traced: boolean }> {
   const imported = await readFloorPlan(file);
   const width = Math.min(200, Math.max(2, imported.suggestedWidth || brief.W));
   const crop = imported.crop;
@@ -96,12 +169,12 @@ export async function layoutsFromDrawing(
       ...(traced.shell ? { shell: traced.shell } : {}),
     };
     if (planDoc.shell || hasPlanGeometry(planDoc) || planDoc.ents.some(isRoom)) {
-      return { opt: generateStudioLayouts(nextBrief, state, variation, planDoc), under, brief: nextBrief, traced: true };
+      return { planDoc, under, brief: nextBrief, traced: true };
     }
   } catch {
     // The drawing stays as a reference if the engine cannot read walls from it.
   }
-  return { opt: generateStudioLayouts(brief, state, variation), under, brief, traced: false };
+  return { planDoc: null, under, brief, traced: false };
 }
 
 export function optionSummary(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number) {

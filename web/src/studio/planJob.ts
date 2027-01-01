@@ -1,4 +1,4 @@
-import { compliantPlan } from "@/compliance/generate";
+import { compliantLayout, compliantPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { activateKnowledge } from "@/knowledge/catalogSync";
@@ -19,6 +19,8 @@ export type PlanRequest = {
   knowledge?: KnowledgeSnapshot | null;
   packs?: RulePack[] | null;
   fit: FitOptions;
+  /** Plan from the brief alone, with no drawn walls. */
+  fromBrief?: boolean;
 };
 
 export type PlanReply = { type: "done"; option: OptionId; doc: LayoutDoc } | { type: "failed"; option: OptionId; message: string };
@@ -31,6 +33,8 @@ export function runPlanJob(request: PlanRequest): LayoutDoc {
   activatePacks(request.packs);
   rememberIds(request.ids);
   resetIds(Math.max(request.startId, 1));
-  const planned = compliantPlan(request.brief, request.option, request.doc, request.variation, request.context);
+  const planned = request.fromBrief
+    ? compliantLayout(request.brief, request.option, request.variation, request.context)
+    : compliantPlan(request.brief, request.option, request.doc, request.variation, request.context);
   return fitOut(planned, request.fit);
 }

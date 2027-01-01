@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { briefFromInputs, generateStudioLayouts, VIDIT_OPTIONS } from "../src/studio/viditEngine";
-import { FLOOR_SHAPE_IDS, floorShapeOf, shapeOutline } from "../src/studio/viditShapes";
+import { briefFromInputs, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
+import { FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
+import { runPlanJob } from "../src/studio/planJob";
+import { fitFor } from "../src/studio/outfit";
+import { defaultContext } from "../src/compliance/context";
 import { defaultLook } from "../src/knowledge/rules";
 
 describe("html studio wiring", () => {
@@ -16,6 +19,8 @@ describe("html studio wiring", () => {
     assert.ok(FLOOR_SHAPE_IDS.includes("court"));
     assert.equal(floorShapeOf("missing"), "rect");
     assert.match(shapeOutline("L"), /^M/);
+    assert.match(shapeIconSvg("L"), /stroke=/);
+    assert.doesNotMatch(shapeIconSvg("L"), /fill="currentColor"/);
   });
 
   test("builds a brief from carpet area and plans three layouts", () => {
@@ -27,5 +32,31 @@ describe("html studio wiring", () => {
     assert.ok(opt.A.ents.length > 0);
     assert.ok(opt.B.ents.length > 0);
     assert.ok(opt.C.ents.length > 0);
+  });
+
+  test("previews the balanced option without planning the other two", () => {
+    const brief = briefFromInputs({ areaSqft: 14000, seats: 80, density: 100 });
+    const look = defaultLook();
+    const preview = previewStudioLayout(brief, { look, rates: {}, building: undefined });
+    assert.ok(preview.ents.length > 0);
+  });
+
+  test("plans a brief option away from the page the same way as the page", () => {
+    const brief = briefFromInputs({ areaSqft: 8000, seats: 40, density: 100 });
+    const look = defaultLook();
+    const context = defaultContext();
+    const fit = fitFor({ brief, look, rates: {}, building: context });
+    const planned = runPlanJob({
+      brief,
+      doc: { W: brief.W, D: brief.D, ents: [], fin: "signature", notes: [] },
+      option: "B",
+      variation: 0,
+      context,
+      ids: [],
+      startId: 1,
+      fit,
+      fromBrief: true,
+    });
+    assert.ok(planned.ents.length > 0);
   });
 });
