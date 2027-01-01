@@ -57,6 +57,22 @@ export function floorShapeOf(id: string): FloorShapeId {
   return id in FLOOR_SHAPES ? (id as FloorShapeId) : "rect";
 }
 
+function loopArea(loop: Array<[number, number]>) {
+  let area = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const [x1, y1] = loop[i];
+    const [x2, y2] = loop[(i + 1) % loop.length];
+    area += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(area) / 2;
+}
+
+/** Share of the length × width box that the outline actually covers. */
+export function shapeFill(id: string) {
+  const loops = FLOOR_SHAPES[floorShapeOf(id)].loops;
+  return Math.max(0.05, loops.reduce((sum, loop, index) => sum + (index ? -1 : 1) * loopArea(loop), 0));
+}
+
 export function shapeOutline(id: string, width = 40, height = 40) {
   const shape = FLOOR_SHAPES[floorShapeOf(id)];
   return shape.loops

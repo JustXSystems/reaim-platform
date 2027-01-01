@@ -1,5 +1,6 @@
 import { LIMITS, SQFT_PER_M2 } from "./catalog";
 import { studioFloorFromArea } from "@/lib/api";
+import { FLOOR_SHAPES, floorShapeOf, shapeFill } from "./viditShapes";
 
 export const PROFILE_KEY = "vidit-studio-profile";
 export const LAUNCH_KEY = "vidit-studio-launch";
@@ -62,6 +63,88 @@ export function floorFromLaunch(launch: Pick<StudioLaunch, "areaSqft" | "lengthF
 export function capacityOf(areaSqft: number, density: number) {
   if (!(areaSqft > 0) || !(density > 0)) return 0;
   return Math.floor(areaSqft / density + 1e-6);
+}
+
+export function blankMeasure(value: number | string | null | undefined) {
+  if (value === "" || value == null) return true;
+  const next = Number(value);
+  return !Number.isFinite(next) || next <= 0;
+}
+
+export type FloorInputs = {
+  areaSqft: number;
+  lengthFt: number;
+  widthFt: number;
+  density: number;
+  seats: number;
+  shape: string;
+};
+
+export type FloorSyncSource = "area" | "length" | "width" | "density" | "seats" | "shape";
+
+export function dimsFromCarpet(areaSqft: number, shape: string, aspect = 30 / 18) {
+  const fill = shapeFill(shape);
+  const ratio = floorShapeOf(shape) === "rect" ? aspect : FLOOR_SHAPES[floorShapeOf(shape)].ratio;
+  const widthFt = Math.sqrt(Math.max(areaSqft, 1) / fill / Math.max(ratio, 0.1));
+  return { lengthFt: widthFt * ratio, widthFt };
+}
+
+export function carpetFromDims(lengthFt: number, widthFt: number, shape: string) {
+  return lengthFt * widthFt * shapeFill(shape);
+}
+
+export function seatsFromEngine(areaSqft: number, density: number, seatMin: number = LIMITS.ws[0], seatMax: number = LIMITS.ws[1]) {
+  const held = capacityOf(areaSqft, density);
+  if (!held) return seatMin;
+  return Math.min(seatMax, Math.max(seatMin, held));
+}
+
+/** Keeps length, width, carpet area, density, and seats in step. */
+export function syncFloorInputs(
+  current: FloorInputs,
+  source: FloorSyncSource,
+  patch: Partial<FloorInputs> = {},
+  options: { aspect?: number; densityDefault?: number; seatMin?: number; seatMax?: number } = {},
+): FloorInputs {
+  let areaSqft = patch.areaSqft ?? current.areaSqft;
+  let lengthFt = patch.lengthFt ?? current.lengthFt;
+  let widthFt = patch.widthFt ?? current.widthFt;
+  let density = patch.density ?? current.density;
+  let seats = patch.seats ?? current.seats;
+  const shape = patch.shape ?? current.shape;
+  const aspect = options.aspect ?? 30 / 18;
+  const densityDefault = options.densityDefault ?? 100;
+
+  if (source === "area" || source === "shape") {
+    if (source === "shape" && blankMeasure(areaSqft) && !blankMeasure(lengthFt) && !blankMeasure(widthFt)) {
+      areaSqft = carpetFromDims(lengthFt, widthFt, shape);
+    }
+    if (!blankMeasure(areaSqft)) {
+      const dims = dimsFromCarpet(areaSqft, shape, aspect);
+      lengthFt = dims.lengthFt;
+      widthFt = dims.widthFt;
+    }
+  } else if (source === "length" || source === "width") {
+    if (blankMeasure(areaSqft)) {
+      if (!blankMeasure(lengthFt) && !blankMeasure(widthFt)) areaSqft = carpetFromDims(lengthFt, widthFt, shape);
+    } else if (source === "length" && !blankMeasure(lengthFt)) {
+      widthFt = areaSqft / shapeFill(shape) / lengthFt;
+    } else if (source === "width" && !blankMeasure(widthFt)) {
+      lengthFt = areaSqft / shapeFill(shape) / widthFt;
+    }
+  }
+
+  const areaJustFilled = (source === "length" || source === "width" || source === "shape") && blankMeasure(current.areaSqft) && !blankMeasure(areaSqft);
+  if (!blankMeasure(areaSqft) && (blankMeasure(density) || (source === "area" && !blankMeasure(patch.areaSqft)) || source === "shape" || areaJustFilled)) {
+    density = densityDefault;
+  }
+  if (source === "seats" && !blankMeasure(seats) && !blankMeasure(areaSqft)) {
+    density = areaSqft / seats;
+  } else if (!blankMeasure(areaSqft) && !blankMeasure(density)) {
+    seats = seatsFromEngine(areaSqft, density, options.seatMin, options.seatMax);
+  }
+
+  return { areaSqft, lengthFt, widthFt, density, seats, shape };
 }
 
 export function clampLaunch(launch: StudioLaunch): StudioLaunch {
