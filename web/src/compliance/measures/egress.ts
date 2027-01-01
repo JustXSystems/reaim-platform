@@ -1,7 +1,7 @@
 import { rect } from "@/studio/geometry";
 import type { ComplianceRule, Highlight } from "../types";
 import { PERSONS_PER_STAIR, tenantStairCount } from "../context";
-import { cellAt, centre, doorwayCells, enclosedCell, exitCell, INF, label, metres, nearestFree, polyline, roomCell, trace, widestField, type Facts, type Room } from "../facts";
+import { cellAt, centre, enclosedCell, exitCell, exitWidthPass, firstExitWidthField, INF, label, metres, nearestFree, polyline, roomCell, trace, type Facts, type Room } from "../facts";
 import { param, round2, type Measure } from "./types";
 
 const exitMarks = (facts: Facts, ids?: string[]): Highlight[] =>
@@ -219,9 +219,7 @@ export function routeWidths(facts: Facts, required: number, targets: Array<{ id:
 /** The same routes, with the clear half-width that can be kept to every cell of the floor. */
 export function routesFrom(facts: Facts, required: number, targets: Array<{ id: string; x: number; y: number }>) {
   const { grid } = facts;
-  const sources = facts.exits.map((exit) => exitCell(grid, exit, facts.doc));
-  const doorways = doorwayCells(grid, Math.max(1, required) / 2);
-  const field = widestField(grid, sources, Math.max(1, required), doorways);
+  const { field, doorways } = exitWidthPass(facts, required);
   const reach = Math.max(1.2, required);
   const routes = targets.map((target) => {
     if (grid.drawn && facts.doors.some((door) => door.room.id === target.id)) {
@@ -284,7 +282,7 @@ export function corridorLink(facts: Facts, required: number) {
   if (facts.exits.length < 2) return { width: Infinity, field: null as Float32Array | null, exits: [] as Array<{ id: string; x: number; y: number; width: number; at: number }> };
   const { grid } = facts;
   const [first, ...rest] = facts.exits;
-  const field = widestField(grid, [exitCell(grid, first, facts.doc)], Math.max(1, required));
+  const field = firstExitWidthField(facts, required);
   let link = 0;
   const exits = rest.map((exit) => {
     const c = exitCell(grid, exit, facts.doc);

@@ -3,7 +3,8 @@ import { describe, test } from "node:test";
 import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext, tenantStairCount } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance, snapshotReport } from "../src/compliance/evaluate";
-import { buildFacts, copyFacts } from "../src/compliance/facts";
+import { buildFacts, copyFacts, exitWidthPass } from "../src/compliance/facts";
+import { routesFrom } from "../src/compliance/measures/egress";
 import { complianceCsv, sanitizeReport } from "../src/compliance/export";
 import { metrics } from "../src/studio/analysis";
 import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
@@ -791,5 +792,15 @@ describe("layout walking fields", () => {
     assert.equal(copied.occupants, facts.occupants + 3);
     assert.equal(copied.perExit, walks);
     assert.equal(copied.toExit, facts.toExit);
+  });
+
+  test("reuses the widest route field while the floor stays the same", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const facts = buildFacts(doc, context());
+    const first = exitWidthPass(facts, 1.5);
+    const second = exitWidthPass(copyFacts(facts), 1.5);
+    assert.equal(second.field, first.field);
+    const targets = facts.doors.map((door) => ({ id: door.room.id, x: door.x, y: door.y }));
+    assert.deepEqual(routesFrom(facts, 1.5, targets).routes, routesFrom(facts, 1.5, targets).routes);
   });
 });

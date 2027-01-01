@@ -499,6 +499,38 @@ export function copyFacts(facts: Facts, patch: Partial<Pick<Facts, "occupants">>
   return Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(facts)), patch) as Facts;
 }
 
+type WidthPass = { field: Float32Array; doorways: Uint8Array };
+const widthPasses = new WeakMap<Grid, Map<string, WidthPass>>();
+
+function widthPass(grid: Grid, key: string, build: () => WidthPass): WidthPass {
+  const known = widthPasses.get(grid) ?? new Map<string, WidthPass>();
+  if (!widthPasses.has(grid)) widthPasses.set(grid, known);
+  const found = known.get(key);
+  if (found) return found;
+  const next = build();
+  known.set(key, next);
+  return next;
+}
+
+/** Widest clear route from every exit, reused while the floor stays the same. */
+export function exitWidthPass(facts: Facts, required: number): WidthPass {
+  const reach = Math.max(1, required);
+  return widthPass(facts.grid, `all:${reach}`, () => {
+    const sources = facts.exits.map((exit) => exitCell(facts.grid, exit, facts.doc));
+    const doorways = doorwayCells(facts.grid, reach / 2);
+    return { doorways, field: widestField(facts.grid, sources, reach, doorways) };
+  });
+}
+
+/** Widest clear route from the first exit, reused for corridor links. */
+export function firstExitWidthField(facts: Facts, required: number): Float32Array {
+  const reach = Math.max(1, required);
+  return widthPass(facts.grid, `first:${reach}`, () => ({
+    doorways: doorwayCells(facts.grid, reach / 2),
+    field: widestField(facts.grid, facts.exits[0] ? [exitCell(facts.grid, facts.exits[0], facts.doc)] : [], reach),
+  })).field;
+}
+
 export function roomCell(facts: Facts, index: number) {
   const { grid, toExit } = facts;
   const room = facts.rooms[index];
