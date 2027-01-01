@@ -205,7 +205,8 @@ export function drawPlan(
   }));
   const clip = `floor-${(clips += 1)}`;
   /** Keeps floor finishes and heat inside a building of any shape. */
-  const onPlate = (content: string) => (shell && content ? `<clipPath id="${clip}"><path d="${ringPath(shell.outline)}"/></clipPath><g clip-path="url(#${clip})">${content}</g>` : content);
+  const voids = shell?.rooms.filter((room) => room.kind === "shaft" && /courtyard/i.test(room.name)).map((room) => room.ring) ?? [];
+  const onPlate = (content: string) => (shell && content ? `<clipPath id="${clip}"><path d="${ringPath([...shell.outline, ...voids])}" clip-rule="evenodd"/></clipPath><g clip-path="url(#${clip})">${content}</g>` : content);
   let markup = "";
   const simple = options.passive && doc.ents.length > 1200 ? colors(look) : undefined;
   const mounted = (below: boolean) => {

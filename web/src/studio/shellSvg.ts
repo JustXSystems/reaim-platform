@@ -81,7 +81,8 @@ export function crossOf(room: ShellRoom): Array<[Pt, Pt]> {
 }
 
 export function floorMarkup(shell: Shell, ink: ShellInk) {
-  return `<path d="${ringPath(shell.outline)}" fill="${ink.floor}"/>`;
+  const voids = shell.rooms.filter((room) => room.kind === "shaft" && /courtyard/i.test(room.name)).map((room) => room.ring);
+  return `<path d="${ringPath([...shell.outline, ...voids])}" fill="${ink.floor}" fill-rule="evenodd"/>`;
 }
 
 const made = new WeakMap<Shell, Map<string, string>>();

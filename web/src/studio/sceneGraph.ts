@@ -412,7 +412,8 @@ export function populateStudioScene(
   }
 
   if (interior && doc.shell) {
-    const ceiling = new THREE.Mesh(new THREE.ExtrudeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring)), { depth: 0.1, bevelEnabled: false }).rotateX(-Math.PI / 2), mats.ceil);
+    const voids = doc.shell.rooms.filter((room) => room.kind === "shaft" && /courtyard/i.test(room.name)).map((room) => room.ring);
+    const ceiling = new THREE.Mesh(new THREE.ExtrudeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring, voids)), { depth: 0.1, bevelEnabled: false }).rotateX(-Math.PI / 2), mats.ceil);
     ceiling.position.y = height;
     ceiling.castShadow = ceiling.receiveShadow = true;
     ceiling.userData.ceil = true;
@@ -444,7 +445,7 @@ export function populateStudioScene(
   if (doc.shell) floorMap.repeat.set(1 / tile, 1 / tile);
   else floorMap.repeat.set(doc.W / tile, doc.D / tile);
   const floor = new THREE.Mesh(
-    doc.shell ? new THREE.ShapeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring))) : new THREE.PlaneGeometry(doc.W, doc.D),
+    doc.shell ? new THREE.ShapeGeometry(doc.shell.outline.map((ring) => shapeOf(doc, ring, doc.shell!.rooms.filter((room) => room.kind === "shaft" && /courtyard/i.test(room.name)).map((room) => room.ring)))) : new THREE.PlaneGeometry(doc.W, doc.D),
     new THREE.MeshStandardMaterial({
       map: floorMap,
       color: "#d6d2cc",

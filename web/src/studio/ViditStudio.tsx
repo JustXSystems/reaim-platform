@@ -28,7 +28,8 @@ import {
   type FloorSyncSource,
   type StudioProfile,
 } from "./studioOnboard";
-import { FLOOR_SHAPE_IDS, FLOOR_SHAPES, floorShapeOf, shapeIconSvg, shapeOutline } from "./viditShapes";
+import { boxShape, shapedFloor } from "./shapeShell";
+import { FLOOR_SHAPE_IDS, FLOOR_SHAPES, floorShapeOf, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
 import {
   activateStudioCore,
   briefFromInputs,
@@ -158,7 +159,8 @@ export function ViditStudio({
   const [seats, setSeats] = useState(project?.seats || seatsFromEngine(startArea, startDensity, seatMin, seatMax));
   const [length, setLength] = useState(startDims.lengthFt.toFixed(2));
   const [width, setWidth] = useState(startDims.widthFt.toFixed(2));
-  const [shape, setShape] = useState("rect");
+  const [shape, setShape] = useState<FloorShapeId>(() => (typeof window === "undefined" ? "rect" : floorShapeOf(window.localStorage.getItem("vidit-studio-shape") || "rect")));
+  const shapeRef = useRef(shape);
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
   const [openNote, setOpenNote] = useState("");
@@ -309,6 +311,7 @@ export function ViditStudio({
     next: StudioState,
     source?: LayoutDoc | null,
     note = "Planning options A, B, and C",
+    floorShape = shapeRef.current,
   ) => {
     const control = new AbortController();
     planningRun.current?.abort();
@@ -332,6 +335,7 @@ export function ViditStudio({
         control.signal,
         knowledge,
         compliancePacks,
+        floorShape,
       );
       if (control.signal.aborted) return null;
       const done = { ...next, opt };
@@ -405,7 +409,7 @@ export function ViditStudio({
       } else {
         next = { ...next, under: null };
       }
-      const done = await planLayouts(next, source, sourceFile ? "Planning the uploaded floor" : "Planning options A, B, and C");
+      const done = await planLayouts(next, source, sourceFile ? "Planning the uploaded floor" : "Planning options A, B, and C", shapeRef.current);
       if (!done) return false;
       setStatus(sourceFile ? (source ? "Layouts were planned from the uploaded drawing." : "Reference drawing attached. Layouts were planned from the numbers.") : "Options A, B, and C are ready.");
       setView(settings.start);
@@ -478,7 +482,7 @@ export function ViditStudio({
           }
           return;
         }
-        void previewStudioLayoutAsync(brief, { look: state.look, rates: state.rates, building: state.building ?? studioBuilding() }, control.signal, knowledge, compliancePacks)
+        void previewStudioLayoutAsync(brief, { look: state.look, rates: state.rates, building: state.building ?? studioBuilding() }, control.signal, knowledge, compliancePacks, shape)
           .then((layout) => {
             if (token === liveToken.current) {
               setLiveSvg(planSvg(layout, state.look));
@@ -615,7 +619,10 @@ export function ViditStudio({
       patch,
       { aspect: topo("default_aspect") || 30 / 18, densityDefault: densityDefaultFor(spaceId), seatMin, seatMax },
     );
-    setShape(next.shape);
+    const nextShape = floorShapeOf(next.shape);
+    setShape(nextShape);
+    shapeRef.current = nextShape;
+    window.localStorage.setItem("vidit-studio-shape", nextShape);
     setArea(blankMeasure(next.areaSqft) ? 0 : units === "m" ? Number((next.areaSqft / SQFT_PER_M2).toFixed(1)) : Number(next.areaSqft.toFixed(next.areaSqft >= 100 ? 0 : 1)));
     setDensity(units === "m" ? Number((next.density / SQFT_PER_M2).toFixed(1)) : Math.round(next.density));
     setSeats(next.seats);
@@ -649,8 +656,9 @@ export function ViditStudio({
   const regenerateSoon = (nextState: StudioState) => {
     window.clearTimeout(regenTimer.current);
     regenTimer.current = window.setTimeout(() => {
-      const source = nextState.under ? nextState.opt[nextState.cur] : null;
-      void planLayouts(nextState, source, "Updating options A, B, and C");
+      const floorShape = shapeRef.current;
+      const source = nextState.under ? nextState.opt[nextState.cur] : boxShape(floorShape) ? null : shapedFloor(nextState.brief, floorShape);
+      void planLayouts(nextState, source, "Updating options A, B, and C", floorShape);
     }, 280);
   };
 

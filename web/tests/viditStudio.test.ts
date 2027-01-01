@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { briefFromInputs, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
+import { inOutline } from "../src/studio/shell";
 import { FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
 import { runPlanJob } from "../src/studio/planJob";
 import { fitFor } from "../src/studio/outfit";
@@ -59,4 +60,13 @@ describe("html studio wiring", () => {
     });
     assert.ok(planned.ents.length > 0);
   });
+
+  test("plans a live preview inside a non-rectangular floor shape", () => {
+    const brief = briefFromInputs({ areaSqft: 8000, seats: 40, density: 120, lengthFt: 90, widthFt: 70 });
+    const preview = previewStudioLayout(brief, { look: defaultLook(), rates: {}, building: undefined }, "U");
+    assert.ok(preview.shell);
+    assert.ok(preview.ents.length > 0);
+    assert.ok(preview.ents.filter((entity) => entity.k !== "other").every((entity) => inOutline(preview.shell!, [entity.x, entity.y])));
+  });
 });
+

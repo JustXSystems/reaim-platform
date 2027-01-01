@@ -3,7 +3,7 @@ import { evaluateLayout } from "@/knowledge/evaluate";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { defaultLook } from "@/knowledge/rules";
 import { defaultContext } from "@/compliance/context";
-import { compliantLayout, compliantOptions, compliantOptionsFromPlan } from "@/compliance/generate";
+import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
@@ -17,6 +17,7 @@ import { convertUnderlay } from "./tracePlan";
 import { designReview } from "./review";
 import { metrics } from "./analysis";
 import { floorFromLaunch, type StudioLaunch } from "./studioOnboard";
+import { floorSource, shapedFloor } from "./shapeShell";
 import type { Brief, LayoutDoc, Look, OptionId, StudioState, Underlay } from "./types";
 
 export const VIDIT_OPTIONS = {
@@ -46,15 +47,17 @@ export function generateStudioLayouts(
   state: Pick<StudioState, "look" | "rates"> & { building?: StudioState["building"] },
   variation = 0,
   source?: LayoutDoc | null,
+  shape?: string | null,
 ): Record<OptionId, LayoutDoc> {
+  const drawn = floorSource(brief, source, shape);
   const blocked = generateBlockReason(brief.W, brief.D);
-  if (blocked && !(source && (source.shell || hasPlanGeometry(source)))) {
+  if (blocked && !(drawn && (drawn.shell || hasPlanGeometry(drawn)))) {
     throw new Error(blocked);
   }
   const building = state.building ?? defaultContext();
   const planned =
-    source && (source.shell || hasPlanGeometry(source) || source.ents.some(isRoom))
-      ? compliantOptionsFromPlan(brief, { ...source, W: brief.W, D: brief.D }, variation, building)
+    drawn && (drawn.shell || hasPlanGeometry(drawn) || drawn.ents.some(isRoom))
+      ? compliantOptionsFromPlan(brief, { ...drawn, W: brief.W, D: brief.D }, variation, building)
       : compliantOptions(brief, variation, building);
   return fitAll(planned, fitFor({ brief, look: state.look, rates: state.rates, building }));
 }
@@ -62,9 +65,12 @@ export function generateStudioLayouts(
 export function previewStudioLayout(
   brief: Brief,
   state: Pick<StudioState, "look"> & { rates?: StudioState["rates"]; building?: StudioState["building"] },
+  shape?: string | null,
 ) {
   const building = state.building ?? defaultContext();
-  return fitOut(compliantLayout(brief, "B", 0, building), fitFor({ brief, look: state.look, rates: state.rates ?? {}, building }));
+  const drawn = shapedFloor(brief, shape);
+  const layout = drawn ? compliantPlan(brief, "B", drawn, 0, building) : compliantLayout(brief, "B", 0, building);
+  return fitOut(layout, fitFor({ brief, look: state.look, rates: state.rates ?? {}, building }));
 }
 
 export async function previewStudioLayoutAsync(
@@ -73,12 +79,13 @@ export async function previewStudioLayoutAsync(
   signal?: AbortSignal,
   knowledge?: KnowledgeSnapshot | null,
   packs?: RulePack[] | null,
+  shape?: string | null,
 ) {
   const building = state.building ?? defaultContext();
   let layout: LayoutDoc | null = null;
   await planStudioFloor(
     brief,
-    null,
+    shapedFloor(brief, shape),
     0,
     building,
     [],
@@ -91,7 +98,7 @@ export async function previewStudioLayoutAsync(
     },
     signal,
   );
-  return layout ?? previewStudioLayout(brief, state);
+  return layout ?? previewStudioLayout(brief, state, shape);
 }
 
 export async function generateStudioLayoutsAsync(
@@ -103,18 +110,20 @@ export async function generateStudioLayoutsAsync(
   signal?: AbortSignal,
   knowledge?: KnowledgeSnapshot | null,
   packs?: RulePack[] | null,
+  shape?: string | null,
 ): Promise<Record<OptionId, LayoutDoc>> {
+  const drawn = floorSource(brief, source, shape);
   const blocked = generateBlockReason(brief.W, brief.D);
-  if (blocked && !(source && (source.shell || hasPlanGeometry(source)))) {
+  if (blocked && !(drawn && (drawn.shell || hasPlanGeometry(drawn)))) {
     throw new Error(blocked);
   }
   const building = state.building ?? defaultContext();
   const planned = {} as Record<OptionId, LayoutDoc>;
-  const ids = source ? source.ents.map((entity) => entity.id) : [];
-  rememberStudioIds(source ? [source] : []);
+  const ids = drawn ? drawn.ents.map((entity) => entity.id) : [];
+  rememberStudioIds(drawn ? [drawn] : []);
   await planStudioFloor(
     brief,
-    source,
+    drawn,
     variation,
     building,
     ids,

@@ -170,6 +170,7 @@ export function shellBlocked(shell: Shell, g: number, nx: number, ny: number) {
     for (let step = 0; step <= steps; step += 1) mark(a[0] + ((b[0] - a[0]) * step) / steps, a[1] + ((b[1] - a[1]) * step) / steps, value);
   };
   for (const ring of shell.outline) sweep([ring], 0);
+  for (const room of shell.rooms) if (room.kind === "lift" || room.kind === "shaft") sweep([room.ring], 1);
   // Thin walls can slip between cell centres, so their edges count as well.
   for (const rings of [...shell.walls.map((wall) => [wall.ring, ...wall.holes]), ...shell.columns.map((ring) => [ring]), ...shell.glass.map((ring) => [ring])]) {
     sweep(rings, 1);
