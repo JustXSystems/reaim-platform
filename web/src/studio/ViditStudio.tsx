@@ -35,6 +35,7 @@ import {
   activateStudioCore,
   areaSqftOf,
   briefFromInputs,
+  clampStudioNumber,
   generateStudioLayoutsAsync,
   layoutsFromDrawing,
   optionSummary,
@@ -681,7 +682,23 @@ export function ViditStudio({
     setWidth(showFeet(next.widthFt));
     areaDraft.current = blankMeasure(next.areaSqft);
     if (!areaDraft.current) dimTouched.current = { len: false, wid: false };
-    if (!regenerate || state.under) return;
+    if (!regenerate) return;
+    if (state.under) {
+      if (source !== "density" && source !== "seats") return;
+      const drawn = state.opt[state.cur];
+      const brief = {
+        ...state.brief,
+        W: drawn.W,
+        D: drawn.D,
+        ws: clampStudioNumber(next.seats, "ws"),
+        density: clampStudioNumber(next.density, "density"),
+        typed: true,
+      };
+      const studio = { ...state, brief };
+      setState(studio);
+      regenerateSoon(studio);
+      return;
+    }
     const brief = briefFromInputs(
       clampLaunch({
         ...launch,
@@ -700,7 +717,8 @@ export function ViditStudio({
   const pickSpace = (id: string) => {
     const next = spaceById(id);
     setSpace(id);
-    applyFloor("area", { areaSqft }, id, screen === "studio");
+    if (state.under) applyFloor("density", { density: densityDefaultFor(id) }, id, screen === "studio");
+    else applyFloor("area", { areaSqft }, id, screen === "studio");
     setState((current) => ({ ...current, meta: { ...current.meta, proj: next.project } }));
   };
 
@@ -1300,6 +1318,11 @@ export function ViditStudio({
                 <input id="drawnBy" value={state.meta.by} onChange={(event) => updateInputs({ by: event.target.value })} />
               </label>
               <h3>Edit Inputs</h3>
+              {state.under ? (
+                <p className="note" id="drawingInputs">
+                  Floor size and outline stay with the uploaded drawing. Density, capacity, and space type can still replan the interiors.
+                </p>
+              ) : null}
               <label className="field">
                 Space type
                 <select
@@ -1349,11 +1372,11 @@ export function ViditStudio({
                   <span>
                     <span className="u">{units === "m" ? "sq m" : "sq ft"}</span> each
                   </span>
-                  <input type="number" id="s_density" min={1} step="any" required={!state.under} disabled={Boolean(state.under)} value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                 </label>
                 <label className="field">
                   {spec.field}
-                  <input type="number" id="s_seats" min={1} max={5000} step={1} required={!state.under} disabled={Boolean(state.under)} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
+                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
                 </label>
               </div>
               <label className="field">

@@ -105,6 +105,20 @@ describe("html studio wiring", () => {
     }
   });
 
+  test("replans a drawn floor when the brief headcount changes", () => {
+    const drawing = briefFromDrawing(12, 8, 100);
+    const source = shapedFloor(drawing, "U");
+    assert.ok(source);
+    const look = defaultLook();
+    const first = generateStudioLayouts({ ...drawing, ws: 24, density: 100, typed: true }, { look, rates: {}, building: undefined }, 0, source, null);
+    const second = generateStudioLayouts({ ...drawing, ws: 48, density: 80, typed: true }, { look, rates: {}, building: undefined }, 0, source, null);
+    assert.equal(first.B.W, source!.W);
+    assert.equal(second.B.W, source!.W);
+    assert.ok(first.B.ents.length > 0);
+    assert.ok(second.B.ents.length > 0);
+    assert.notEqual(first.B.ents.length, second.B.ents.length);
+  });
+
   test("plans a drawn floor that still has unnamed rooms", () => {
     const drawing = briefFromDrawing(12, 8, 100);
     const source = shapedFloor(drawing, "U");
