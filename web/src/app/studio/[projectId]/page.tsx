@@ -27,7 +27,7 @@ export default async function ProjectStudioPage({
         <h1 className="text-2xl font-semibold">Project not available</h1>
         <p className="text-platinum/70">{message}</p>
         <Link href="/" className="text-sm text-amber hover:underline">
-          Back to projects
+          Back to Layout Studio
         </Link>
       </main>
     );
@@ -42,7 +42,7 @@ export default async function ProjectStudioPage({
         <h1 className="text-2xl font-semibold">Studio could not be loaded</h1>
         <p className="text-platinum/70">{error instanceof Error ? error.message : "The studio document is unavailable."}</p>
         <Link href="/" className="text-sm text-amber hover:underline">
-          Back to projects
+          Back to Layout Studio
         </Link>
       </main>
     );

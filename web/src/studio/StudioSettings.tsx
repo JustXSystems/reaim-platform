@@ -31,7 +31,7 @@ export function StudioSettings({
   onBack?: () => void;
 }) {
   const params = useSearchParams();
-  const back = params.get("return") || "/studio";
+  const back = params.get("return") || "/";
   const features = useStudioFeatures();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<FeatureGroupId | "all">("all");

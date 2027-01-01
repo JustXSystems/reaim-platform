@@ -224,7 +224,7 @@ export function StudioApp({
   const dockTop = canvasFull && (canvasDocks.top || peekDock.top);
   const dockBottom = canvasFull && showOptions && (canvasDocks.bottom || peekDock.bottom);
   const router = useRouter();
-  const settingsHref = `/settings?return=${encodeURIComponent(project?.id ? `/studio/${project.id}` : "/studio")}`;
+  const settingsHref = `/settings?return=${encodeURIComponent(project?.id ? `/studio/${project.id}` : "/")}`;
 
   const cur = firstVisibleOption(features, state.cur);
   const doc = state.opt[cur];

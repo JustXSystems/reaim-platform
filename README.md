@@ -37,8 +37,8 @@ api\.venv\Scripts\python -m uvicorn app.main:app --app-dir api --reload --host 0
 npm run dev --prefix web -- --port 3005
 ```
 
-- Dashboard: http://localhost:3005
-- Layout Studio: http://localhost:3005/studio
+- Layout Studio: http://localhost:3005
+- Studio alias: http://localhost:3005/studio
 - Knowledge base: http://localhost:3005/knowledge
 - API health: http://127.0.0.1:8000/health
 
@@ -49,7 +49,7 @@ GitHub Actions runs API tests, web lint, TypeScript checks, and the Next.js buil
 ## Layout
 
 ```
-web/         Next.js dashboard and Layout Studio
+web/         Next.js Layout Studio
 api/         FastAPI project API
 prototype/   Original Layout Studio HTML reference
 deploy/      Pre-production setup and deployment

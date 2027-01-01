@@ -11,7 +11,7 @@ describe("studio share", () => {
 
   test("local studios share the studio address and a project file", () => {
     const link = studioShareLink("http://127.0.0.1:3005", undefined, "compare");
-    assert.equal(link, "http://127.0.0.1:3005/studio#compare");
+    assert.equal(link, "http://127.0.0.1:3005/#compare");
     const payload = studioSharePayload({ meta: { proj: "Harbour" }, cur: "B" }, null);
     const parsed = JSON.parse(payload) as { app: string; format: number; meta: { proj: string }; under: null };
     assert.equal(parsed.app, "reaim");

@@ -1,7 +1,7 @@
 export function studioShareLink(origin: string, projectId?: string, view?: string) {
   const base = origin.replace(/\/$/, "");
   if (projectId) return `${base}/studio/${encodeURIComponent(projectId)}`;
-  return view ? `${base}/studio#${view}` : `${base}/studio`;
+  return view ? `${base}/#${view}` : `${base}/`;
 }
 
 export function studioShareText(name: string, link: string, hasProject: boolean) {

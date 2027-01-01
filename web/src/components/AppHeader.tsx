@@ -7,7 +7,7 @@ export function AppHeader({
   current: "projects" | "studio" | "knowledge" | "settings";
   projectId?: string;
 }) {
-  const studioHref = projectId ? `/studio/${projectId}` : "/studio";
+  const studioHref = projectId ? `/studio/${projectId}` : "/";
   const settingsHref = `/settings?return=${encodeURIComponent(studioHref)}`;
   return (
     <header className="border-b border-white/10 bg-slate">
