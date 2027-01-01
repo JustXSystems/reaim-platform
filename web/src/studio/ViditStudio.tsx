@@ -28,6 +28,7 @@ import {
   type FloorSyncSource,
   type StudioProfile,
 } from "./studioOnboard";
+import { warmCadReader } from "./cadFile";
 import { boxShape, shapedFloor } from "./shapeShell";
 import { chosenShape, FLOOR_SHAPE_IDS, FLOOR_SHAPES, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
 import {
@@ -378,7 +379,12 @@ export function ViditStudio({
           meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
         };
         const imported = await layoutsFromDrawing(sourceFile, densityDefaultFor(space), next);
-        const drawn = { ...next, brief: imported.brief, under: imported.under };
+        const drawn = {
+          ...next,
+          brief: imported.brief,
+          under: imported.under,
+          opt: { A: imported.planDoc, B: imported.planDoc, C: imported.planDoc },
+        };
         const drawingArea = areaSqftOf(imported.brief.W, imported.brief.D);
         setArea(units === "m" ? Number((drawingArea / SQFT_PER_M2).toFixed(1)) : drawingArea);
         setDensity(units === "m" ? Number((imported.brief.density / SQFT_PER_M2).toFixed(1)) : imported.brief.density);
@@ -390,9 +396,13 @@ export function ViditStudio({
         setStatus("Planning layouts from the uploaded drawing.");
         setView(settings.start);
         setShowSource(false);
+        commit(drawn, false);
         setScreen("studio");
         const done = await planLayouts(drawn, imported.planDoc, "Planning the uploaded floor", null);
-        if (!done) return false;
+        if (!done) {
+          commit(drawn, false);
+          return false;
+        }
         setStatus("Layouts were planned from the uploaded drawing.");
         resetCam();
         return true;
@@ -457,6 +467,10 @@ export function ViditStudio({
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    warmCadReader();
+  }, []);
 
   useEffect(() => {
     if (!splash) return;

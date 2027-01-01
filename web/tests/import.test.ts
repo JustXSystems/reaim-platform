@@ -12,6 +12,9 @@ import { applyPlanLabels, classifyLabel, parsePlanSize, readImageLabels, readIma
 import { readDwg } from "../src/studio/importDwg";
 import { readDxf } from "../src/studio/importDxf";
 import { roomsFromCad } from "../src/studio/cadRooms";
+import { briefFromDrawing, generateStudioLayouts, optionSummary } from "../src/studio/viditEngine";
+import { defaultLook } from "../src/knowledge/rules";
+import { sheetSvg } from "../src/studio/sheet";
 import { roomArea } from "../src/studio/roomShape";
 import { guessCropFromCanvas, tracePlan } from "../src/studio/tracePlan";
 import { readFileSync } from "node:fs";
@@ -213,6 +216,23 @@ describe("title block size", () => {
     assert.ok(drawing.cad?.paths.length, "compact DWG kept no CAD vectors");
     const traced = roomsFromCad(drawing.cad!, drawing.cad!.W, drawing.cad!.D);
     assert.ok(traced.rooms >= 5, `compact DWG vector rooms ${traced.rooms}`);
+    const planDoc = {
+      W: traced.shell?.W || drawing.cad!.W,
+      D: traced.shell?.D || drawing.cad!.D,
+      ents: traced.entities,
+      fin: "signature" as const,
+      notes: ["Converted from dwg-compact-suite.dwg"],
+      ...(traced.shell ? { shell: traced.shell } : {}),
+    };
+    const brief = briefFromDrawing(planDoc.W, planDoc.D, 100, planDoc.shell);
+    const look = defaultLook();
+    const planned = generateStudioLayouts(brief, { look, rates: {} }, 0, planDoc, null);
+    const summary = optionSummary(planned.B, look, {}, brief.budget);
+    assert.ok(planned.A.ents.length > 0 && planned.B.ents.length > 0 && planned.C.ents.length > 0);
+    assert.ok(summary.rooms >= 5, `planned rooms ${summary.rooms}`);
+    assert.equal(typeof summary.intelligence.zoning.score, "number");
+    assert.equal(typeof summary.review.score, "number");
+    assert.match(sheetSvg(planned.B, look, { proj: "Compact", by: "Test" }, "B"), /<svg/);
   });
 
   test("partition layers keep the whole labelled floor instead of one room cluster", () => {

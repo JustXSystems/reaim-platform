@@ -11016,6 +11016,19 @@
         "high"
        ],
        "rationale": "Sound isolation expected. High isolation in an open enclosure is flagged."
+      },
+      {
+       "key": "kit",
+       "label": "Furniture kit",
+       "type": "list",
+       "value": [],
+       "unit": "",
+       "options": [
+        "desk",
+        "plant",
+        "sofa"
+       ],
+       "rationale": "Furniture placed inside this facility, in placement order. Unnamed rooms from a drawing start empty."
       }
      ]
     },

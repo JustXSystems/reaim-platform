@@ -10,7 +10,7 @@ export const facilityNum = (kind: string, key: string) => kbNum("facilities", ki
 export const facilityOn = (kind: string) => (kbHas("facilities", kind, "enabled") ? kbBool("facilities", kind, "enabled") : true);
 export const facilityWall = (kind: RoomKind) => kbStr<WallKind>("facilities", kind, "wall");
 export const facilityZone = (kind: string) => kbStr("facilities", kind, "zone");
-export const facilityKit = (kind: RoomKind) => kbList<FurnitureKind>("facilities", kind, "kit");
+export const facilityKit = (kind: RoomKind) => (kbHas("facilities", kind, "kit") ? kbList<FurnitureKind>("facilities", kind, "kit") : []);
 
 export const alloc = (entry: string, key: string) => kbNum("allocation", entry, key);
 export const circ = (key: string) => kbNum("clearance", "circulation", key);

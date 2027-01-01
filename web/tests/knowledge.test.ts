@@ -44,6 +44,7 @@ describe("architectural knowledge base", () => {
     for (const kind of Object.keys(ROOMS)) {
       assert.ok(values.facilities[kind]);
       assert.ok(values.allocation[kind]);
+      assert.ok(Array.isArray(values.facilities[kind].kit), `${kind} needs a furniture kit`);
     }
   });
 

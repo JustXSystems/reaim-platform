@@ -44,11 +44,29 @@ export async function warmDwg() {
   return loading;
 }
 
+/** LibreDWG reports unread custom classes as a warning. The drawing is still usable when a pointer comes back. */
+const DWG_CRITICAL = 128;
+
 function databaseOf(libredwg: LibreDwgInstance, bytes: ArrayBuffer, onStage: (stage: "opening" | "sorting") => void) {
   onStage("opening");
-  const pointer = libredwg.dwg_read_data(bytes, 0);
+  const warn = console.warn;
+  let openError = 0;
+  console.warn = (...args: unknown[]) => {
+    if (args[0] === "Open dwg file with error code:" && typeof args[1] === "number") {
+      openError = args[1];
+      return;
+    }
+    warn.apply(console, args);
+  };
+  let pointer: number | undefined;
+  try {
+    pointer = libredwg.dwg_read_data(bytes, 0);
+  } finally {
+    console.warn = warn;
+  }
   if (!pointer) throw new Error(UNREADABLE);
   try {
+    if (openError >= DWG_CRITICAL) throw new Error(UNREADABLE);
     onStage("sorting");
     return convertLean(libredwg, pointer);
   } finally {

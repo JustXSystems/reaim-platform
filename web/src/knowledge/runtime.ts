@@ -83,5 +83,6 @@ export function kbDefault(domain: DomainKey, entry: string, key: string) {
 }
 
 export function kbChanged(domain: DomainKey, entry: string, key: string) {
+  if (!kbHas(domain, entry, key) || DEFAULT_VALUES[domain]?.[entry]?.[key] === undefined) return false;
   return JSON.stringify(read(domain, entry, key)) !== JSON.stringify(DEFAULT_VALUES[domain][entry][key]);
 }

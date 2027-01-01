@@ -104,5 +104,15 @@ describe("html studio wiring", () => {
       assert.ok(planned[option].shell);
     }
   });
+
+  test("plans a drawn floor that still has unnamed rooms", () => {
+    const drawing = briefFromDrawing(12, 8, 100);
+    const source = shapedFloor(drawing, "U");
+    assert.ok(source);
+    source!.ents = source!.ents.map((entity, index) => (index === 0 ? { ...entity, k: "other", name: "Open Office" } : entity));
+    const planned = generateStudioLayouts(drawing, { look: defaultLook(), rates: {}, building: undefined }, 0, source, null);
+    assert.ok(planned.B.ents.length > 0);
+    assert.ok(planned.B.shell);
+  });
 });
 
