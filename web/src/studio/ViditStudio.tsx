@@ -28,6 +28,7 @@ import {
   type FloorSyncSource,
   type StudioProfile,
 } from "./studioOnboard";
+import { schemeFromNotes } from "./architects";
 import { warmCadReader } from "./cadFile";
 import { boxShape, shapedFloor } from "./shapeShell";
 import { chosenShape, FLOOR_SHAPE_IDS, FLOOR_SHAPES, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
@@ -736,6 +737,29 @@ export function ViditStudio({
     }, 280);
   };
 
+  const generateNextLayouts = () => {
+    window.clearTimeout(regenTimer.current);
+    if (state.under) {
+      const source = state.opt[state.cur];
+      void planLayouts(
+        { ...state, brief: { ...state.brief, W: source.W, D: source.D, ws: clampStudioNumber(seats, "ws"), density: clampStudioNumber(densitySqft, "density"), typed: true } },
+        source,
+        "Planning the next three architect layouts",
+        null,
+      );
+      return;
+    }
+    const brief = briefFromInputs(launch);
+    const blocked = generateBlockReason(brief.W, brief.D);
+    if (blocked) {
+      setStatus(blocked);
+      return;
+    }
+    const floorShape = shapeRef.current || null;
+    const source = boxShape(floorShape || "") ? null : shapedFloor(brief, floorShape);
+    void planLayouts({ ...state, brief }, source, "Planning the next three architect layouts", floorShape);
+  };
+
   const updateInputs = (patch: { areaSqft?: number; seats?: number; density?: number; lengthFt?: number; widthFt?: number; name?: string; by?: string }) => {
     const nextLaunch = clampLaunch({
       ...launch,
@@ -1272,6 +1296,9 @@ export function ViditStudio({
               <button type="button" className="openProject" onClick={() => openRef.current?.click()}>
                 Open
               </button>
+              <button type="button" className="primary" id="gen" disabled={busy} onClick={() => generateNextLayouts()}>
+                {busy ? "Planning…" : "Generate Layouts"}
+              </button>
               <button
                 type="button"
                 id="save"
@@ -1393,6 +1420,10 @@ export function ViditStudio({
                   </select>
                 </span>
               </label>
+              <button type="button" className="primary go" id="genInputs" disabled={busy} onClick={() => generateNextLayouts()}>
+                {busy ? "Planning…" : "Generate Layouts"}
+              </button>
+              <p className="note">Each click plans the next three layouts with a different architect scheme and structure.</p>
             </aside>
             <main className={`viewport${full ? " fs" : ""}`}>
               <div className="stagebar">
@@ -1733,7 +1764,15 @@ export function ViditStudio({
                       {summary.stats.ws} {spec.unit} · {summary.rooms} rooms
                       {summary.stats.ws ? ` · ${Math.round(summary.stats.per * SQFT_PER_M2)} sq ft each` : ""}
                     </p>
-                    <p>{summary.stats.ws < state.brief.ws ? <span className="warn">{state.brief.ws - summary.stats.ws} short</span> : `Intelligence ${Math.round(((summary.intelligence.adjacency.score + summary.intelligence.zoning.score + summary.intelligence.clearance.score) / 3) * 100)}%`}</p>
+                    <p>
+                      {schemeFromNotes(layout.notes) || VIDIT_OPTIONS[option].name}
+                      {summary.stats.ws < state.brief.ws ? (
+                        <>
+                          {" · "}
+                          <span className="warn">{state.brief.ws - summary.stats.ws} short</span>
+                        </>
+                      ) : null}
+                    </p>
                   </div>
                 </button>
               );

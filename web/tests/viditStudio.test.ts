@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { schemeFromNotes } from "../src/studio/architects";
 import { briefFromDrawing, briefFromInputs, drawingFloorSize, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
 import { drawingOwnsFloor, shapedFloor } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
@@ -36,6 +37,19 @@ describe("html studio wiring", () => {
     assert.ok(opt.A.ents.length > 0);
     assert.ok(opt.B.ents.length > 0);
     assert.ok(opt.C.ents.length > 0);
+  });
+
+  test("the next Generate click plans three new architect schemes", () => {
+    const brief = briefFromInputs({ areaSqft: 8000, seats: 40, density: 100 });
+    const look = defaultLook();
+    const first = generateStudioLayouts(brief, { look, rates: {}, building: undefined }, 1);
+    const second = generateStudioLayouts(brief, { look, rates: {}, building: undefined }, 2);
+    for (const option of ["A", "B", "C"] as const) {
+      assert.ok(first[option].ents.length > 0);
+      assert.ok(second[option].ents.length > 0);
+      assert.notEqual(schemeFromNotes(first[option].notes), schemeFromNotes(second[option].notes));
+    }
+    assert.equal(new Set((["A", "B", "C"] as const).map((option) => schemeFromNotes(second[option].notes))).size, 3);
   });
 
   test("previews the balanced option without planning the other two", () => {
