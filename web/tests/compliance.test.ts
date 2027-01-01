@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { assumedExits, defaultContext, doorSwing, doorWidth, effectiveExits, placeExit, sanitizeContext, tenantStairCount } from "../src/compliance/context";
 import { applyProjectRecord, createStudioState, parseProjectFile, sanitizeDoc } from "../src/studio/document";
 import { evaluateCompliance, snapshotReport } from "../src/compliance/evaluate";
+import { buildFacts, copyFacts } from "../src/compliance/facts";
 import { complianceCsv, sanitizeReport } from "../src/compliance/export";
 import { metrics } from "../src/studio/analysis";
 import { boqWorkbook, planDxf } from "../src/studio/exportPlan";
@@ -775,5 +776,20 @@ describe("apply a guideline", () => {
     assert.ok(fixed.changed);
     assert.deepEqual(escapeFails(evaluateCompliance(fixed.doc, fixed.context)), []);
     assert.equal(fixed.doc.ents.some((entity) => entity.k === "wc"), false);
+  });
+});
+
+describe("layout walking fields", () => {
+  test("builds each exit walk only when a check asks for it", () => {
+    const doc = compliantLayout(deriveBrief(30, 18), "B", 1, context());
+    const facts = buildFacts(doc, context());
+    assert.ok(facts.exits.length >= 1);
+    const walks = facts.perExit;
+    assert.equal(walks.length, facts.exits.length);
+    assert.equal(facts.perExit, walks);
+    const copied = copyFacts(facts, { occupants: facts.occupants + 3 });
+    assert.equal(copied.occupants, facts.occupants + 3);
+    assert.equal(copied.perExit, walks);
+    assert.equal(copied.toExit, facts.toExit);
   });
 });

@@ -463,20 +463,40 @@ export function buildFacts(doc: LayoutDoc, context: BuildingContext, areaPerPers
   const sources = exits.map((exit) => exitCell(grid, exit, doc));
   const area = floorArea(doc);
   const seats = seatCount(doc);
-  return {
-    doc,
-    context,
-    area,
-    seats,
-    occupants: occupantLoad(area, seats, areaPerPerson),
-    exits,
-    assumedExits: exits.some((exit) => exit.assumed),
-    rooms,
-    doors,
-    grid,
-    toExit: distanceField(grid, sources),
-    perExit: sources.map((source) => distanceField(grid, [source])),
-  };
+  return withExitFields(
+    {
+      doc,
+      context,
+      area,
+      seats,
+      occupants: occupantLoad(area, seats, areaPerPerson),
+      exits,
+      assumedExits: exits.some((exit) => exit.assumed),
+      rooms,
+      doors,
+      grid,
+      toExit: distanceField(grid, sources),
+    },
+    sources,
+  );
+}
+
+/** Walking fields from each exit, built only when a check asks for them. */
+function withExitFields(facts: Omit<Facts, "perExit">, sources: number[]): Facts {
+  let cached: Field[] | undefined;
+  Object.defineProperty(facts, "perExit", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return (cached ??= sources.map((source) => distanceField(facts.grid, [source])));
+    },
+  });
+  return facts as Facts;
+}
+
+/** Copies a facts object without walking every exit first. */
+export function copyFacts(facts: Facts, patch: Partial<Pick<Facts, "occupants">> = {}): Facts {
+  return Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(facts)), patch) as Facts;
 }
 
 export function roomCell(facts: Facts, index: number) {

@@ -1,6 +1,6 @@
 import { fixtureRates } from "@/compliance/constraints";
 import { defaultContext, entrances } from "@/compliance/context";
-import { buildFacts, cellAt, centre, distanceField, exitCell, INF, metres, nearestFree, occupantLoad, type Grid } from "@/compliance/facts";
+import { buildFacts, cellAt, centre, copyFacts, distanceField, exitCell, INF, metres, nearestFree, occupantLoad, type Grid } from "@/compliance/facts";
 import { genderSplit, urinalsFor, WALL_BACKED } from "@/compliance/measures/interior";
 import { blockedTurns, closedWays, harmOf, passageNeeds, secondWay, turningKeeps } from "@/compliance/pinch";
 import { deskTargets, wayWidths } from "@/compliance/ways";
@@ -1604,7 +1604,7 @@ class Furnisher {
   /** The ways over the floor with some rooms more. */
   private ways(more: Room[]) {
     const facts = buildFacts({ ...this.source, ents: [...this.rooms, ...this.added, ...more, ...this.parts] }, this.context, 10, undefined, true);
-    return { ...facts, occupants: Math.max(facts.occupants, this.brief.ws) };
+    return copyFacts(facts, { occupants: Math.max(facts.occupants, this.brief.ws) });
   }
 
   // ---------------- final check ----------------

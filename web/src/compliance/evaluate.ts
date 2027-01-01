@@ -2,7 +2,7 @@ import { floorArea } from "@/studio/shell";
 import type { LayoutDoc } from "@/studio/types";
 import { emptyBuilding, withCauses } from "./cause";
 import { DEFAULT_EXIT_WIDTH } from "./context";
-import { buildFacts, occupantLoad, seatCount, type Facts } from "./facts";
+import { buildFacts, copyFacts, occupantLoad, seatCount, type Facts } from "./facts";
 import { MEASURES } from "./measures";
 import { activePacks, limitValue, matches, resolveRules, satisfies, type Scope } from "./resolve";
 import type { BuildingContext, ComplianceReport, InputKey, ResolvedRule, RulePack, RuleResult, RuleSet, Status } from "./types";
@@ -97,7 +97,7 @@ function checkEmpty(doc: LayoutDoc, facts: Facts, rules: RuleSet, scope: Scope, 
   const found = known.find((item) => item.key === key);
   if (found) return found;
   // As many people as in the layout, since the widths depend on them.
-  const empty = { ...buildFacts(bare, facts.context, areaPerPerson, exitWidth, true), occupants: facts.occupants };
+  const empty = copyFacts(buildFacts(bare, facts.context, areaPerPerson, exitWidth, true), { occupants: facts.occupants });
   const next = { key, facts: empty, results: rules.rules.map((rule) => evaluateRule(rule, empty, scope)) };
   empties.set(doc.shell!, [next, ...known].slice(0, 4));
   return next;
