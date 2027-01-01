@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
  * The studio opens on a blank floor in the browser. Drawing that on the server as well would hold up the page,
  * and everyone else's, for work the browser has to repeat anyway.
  */
-export const StudioLoader = dynamic(() => import("@/studio/StudioApp").then((module) => module.StudioApp), {
+export const StudioLoader = dynamic(() => import("@/studio/ViditStudio").then((module) => module.ViditStudio), {
   ssr: false,
   loading: () => (
     <div role="status" className="grid min-h-60 flex-1 place-content-center gap-3 text-center">
