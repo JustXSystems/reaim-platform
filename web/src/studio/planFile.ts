@@ -11,9 +11,21 @@ export type PlanProgress = { option: OptionId; doc: LayoutDoc; ready: OptionId[]
 
 const yieldPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+const idleWorkers: Worker[] = [];
+
 function newWorker() {
   if (typeof Worker === "undefined") return null;
   return new Worker(new URL("./planWorker.ts", import.meta.url), { type: "module" });
+}
+
+function borrowWorker() {
+  return idleWorkers.pop() ?? newWorker();
+}
+
+function releaseWorker(worker: Worker) {
+  worker.onmessage = null;
+  worker.onerror = null;
+  idleWorkers.push(worker);
 }
 
 function requestOf(
@@ -48,19 +60,25 @@ function planInWorker(worker: Worker, request: PlanRequest, signal?: AbortSignal
     signal?.addEventListener("abort", stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<PlanReply>) => {
       signal?.removeEventListener("abort", stop);
-      if (data.type === "done") resolve(data.doc);
-      else reject(new Error(data.message));
+      if (data.type === "done") {
+        releaseWorker(worker);
+        resolve(data.doc);
+      } else {
+        worker.terminate();
+        reject(new Error(data.message));
+      }
     };
     worker.onerror = () => {
       signal?.removeEventListener("abort", stop);
+      worker.terminate();
       reject(new Error("This floor could not be planned."));
     };
     worker.postMessage(request);
-  }).finally(() => worker.terminate());
+  });
 }
 
 async function planOne(request: PlanRequest, signal?: AbortSignal) {
-  const worker = newWorker();
+  const worker = borrowWorker();
   if (!worker) return planOnPage(request, signal);
   return planInWorker(worker, request, signal);
 }
@@ -79,19 +97,22 @@ export async function planDrawnFloor(
   onReady: (progress: PlanProgress) => void,
   signal?: AbortSignal,
   fromBrief = false,
+  lead?: OptionId,
 ) {
   const start = peekNextId();
   const ready: OptionId[] = [];
   const run = new AbortController();
   const stop = () => run.abort();
+  const order = lead && options.includes(lead) ? [lead, ...options.filter((option) => option !== lead)] : options;
+  const stride = (option: OptionId) => Math.max(0, ["A", "B", "C"].indexOf(option));
   if (signal?.aborted) stop();
   else signal?.addEventListener("abort", stop, { once: true });
   let failed: unknown;
   try {
     await Promise.all(
-      options.map(async (option, index) => {
+      order.map(async (option) => {
         try {
-          const planned = await planOne(requestOf(brief, doc, option, variation, context, ids, start + index * ID_STRIDE, fit, knowledge, packs, fromBrief), run.signal);
+          const planned = await planOne(requestOf(brief, doc, option, variation, context, ids, start + stride(option) * ID_STRIDE, fit, knowledge, packs, fromBrief), run.signal);
           if (run.signal.aborted) return;
           ready.push(option);
           onReady({ option, doc: planned, ready: [...ready] });
@@ -124,8 +145,9 @@ export async function planStudioFloor(
   options: OptionId[],
   onReady: (progress: PlanProgress) => void,
   signal?: AbortSignal,
+  lead?: OptionId,
 ) {
   const drawn = hasDrawnFloor(source);
   const doc = drawn && source ? { ...source, W: source.W, D: source.D } : emptyPlanDoc(brief);
-  await planDrawnFloor(brief, doc, variation, context, ids, fit, knowledge, packs, options, onReady, signal, !drawn);
+  await planDrawnFloor(brief, doc, variation, context, ids, fit, knowledge, packs, options, onReady, signal, !drawn, lead);
 }

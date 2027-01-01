@@ -122,6 +122,7 @@ export async function generateStudioLayoutsAsync(
   knowledge?: KnowledgeSnapshot | null,
   packs?: RulePack[] | null,
   shape?: string | null,
+  lead?: OptionId,
 ): Promise<Record<OptionId, LayoutDoc>> {
   const drawn = floorSource(brief, source, source ? null : shape);
   const planBrief = briefForDrawnFloor(brief, drawn);
@@ -148,6 +149,7 @@ export async function generateStudioLayoutsAsync(
       onReady?.(progress);
     },
     signal,
+    lead,
   );
   return planned;
 }

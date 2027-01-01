@@ -576,7 +576,7 @@ export function StudioApp({
         setSelected(null);
         setPlanReady(ready);
         setToast(ready.length < options.length ? `Option ${option} is ready. Still planning the rest.` : options.length === 1 ? `Option ${option} is ready.` : "Options A, B, and C are ready.");
-      }, control.signal);
+      }, control.signal, false, current.cur);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) setToast(error instanceof Error ? error.message : "The floor could not be planned.");
       else setToast("Planning cancelled.");

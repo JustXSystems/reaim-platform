@@ -174,6 +174,7 @@ export function ViditStudio({
   const [status, setStatus] = useState("Concept layouts · Not construction drawings");
   const [busy, setBusy] = useState(false);
   const [planNote, setPlanNote] = useState("");
+  const [planReady, setPlanReady] = useState<OptionId[]>([]);
   const [liveBusy, setLiveBusy] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
@@ -192,6 +193,7 @@ export function ViditStudio({
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const planningRun = useRef<AbortController | null>(null);
   const regenTimer = useRef(0);
+  const pendingRegen = useRef<StudioState | null>(null);
   const liveToken = useRef(0);
   const areaDraft = useRef(false);
   const dimTouched = useRef({ len: false, wid: false });
@@ -316,14 +318,16 @@ export function ViditStudio({
     source?: LayoutDoc | null,
     note = "Planning options A, B, and C",
     floorShape: FloorShapeId | string | null = shapeRef.current,
+    advance = true,
   ) => {
     const control = new AbortController();
     planningRun.current?.abort();
     planningRun.current = control;
     setBusy(true);
+    setPlanReady([]);
     setPlanNote(note);
     setStatus(note);
-    variation.current += 1;
+    if (advance) variation.current += 1;
     const opt = { ...next.opt };
     try {
       await generateStudioLayoutsAsync(
@@ -333,6 +337,7 @@ export function ViditStudio({
         source,
         ({ option, doc: planned, ready }) => {
           opt[option] = planned;
+          setPlanReady(ready);
           setState((current) => ({ ...current, ...next, opt: { ...opt }, brief: next.brief, under: next.under }));
           setPlanNote(ready.length < 3 ? `Option ${option} is ready. Planning the rest.` : "Options A, B, and C are ready.");
         },
@@ -340,6 +345,7 @@ export function ViditStudio({
         knowledge,
         compliancePacks,
         floorShape,
+        next.cur,
       );
       if (control.signal.aborted) return null;
       const done = { ...next, opt };
@@ -354,6 +360,7 @@ export function ViditStudio({
       if (planningRun.current === control) {
         planningRun.current = null;
         setBusy(false);
+        setPlanReady([]);
         setPlanNote("");
       }
     }
@@ -552,7 +559,7 @@ export function ViditStudio({
           setLiveBusy(false);
         }
       }
-    }, 220);
+    }, 480);
     return () => {
       control.abort();
       window.clearTimeout(timer);
@@ -723,21 +730,35 @@ export function ViditStudio({
     setState((current) => ({ ...current, meta: { ...current.meta, proj: next.project } }));
   };
 
-  const regenerateSoon = (nextState: StudioState) => {
+  const runPendingRegen = () => {
+    const nextState = pendingRegen.current;
+    pendingRegen.current = null;
     window.clearTimeout(regenTimer.current);
-    regenTimer.current = window.setTimeout(() => {
-      if (nextState.under) {
-        const source = nextState.opt[nextState.cur];
-        void planLayouts({ ...nextState, brief: { ...nextState.brief, W: source.W, D: source.D } }, source, "Updating options A, B, and C", null);
-        return;
-      }
-      const floorShape = shapeRef.current || null;
-      const source = boxShape(floorShape || "") ? null : shapedFloor(nextState.brief, floorShape);
-      void planLayouts(nextState, source, "Updating options A, B, and C", floorShape);
-    }, 280);
+    regenTimer.current = 0;
+    if (!nextState) return;
+    if (nextState.under) {
+      const source = nextState.opt[nextState.cur];
+      void planLayouts({ ...nextState, brief: { ...nextState.brief, W: source.W, D: source.D } }, source, "Updating options A, B, and C", null, false);
+      return;
+    }
+    const floorShape = shapeRef.current || null;
+    const source = boxShape(floorShape || "") ? null : shapedFloor(nextState.brief, floorShape);
+    void planLayouts(nextState, source, "Updating options A, B, and C", floorShape, false);
+  };
+
+  const regenerateSoon = (nextState: StudioState, wait = 720) => {
+    pendingRegen.current = nextState;
+    window.clearTimeout(regenTimer.current);
+    regenTimer.current = window.setTimeout(runPendingRegen, wait);
+  };
+
+  const flushRegen = () => {
+    if (!pendingRegen.current) return;
+    runPendingRegen();
   };
 
   const generateNextLayouts = () => {
+    pendingRegen.current = null;
     window.clearTimeout(regenTimer.current);
     if (state.under) {
       const source = state.opt[state.cur];
@@ -1378,20 +1399,20 @@ export function ViditStudio({
                     </button>
                   </span>
                 </span>
-                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => flushRegen()} />
               </label>
               <div className="pair">
                 <label className="field">
                   <span>
                     Length (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
+                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); flushRegen(); }} />
                 </label>
                 <label className="field">
                   <span>
                     Width (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
+                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); flushRegen(); }} />
                 </label>
               </div>
               <div className="pair">
@@ -1399,11 +1420,11 @@ export function ViditStudio({
                   <span>
                     <span className="u">{units === "m" ? "sq m" : "sq ft"}</span> each
                   </span>
-                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => flushRegen()} />
                 </label>
                 <label className="field">
                   {spec.field}
-                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
+                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} onBlur={() => flushRegen()} />
                 </label>
               </div>
               <label className="field">
@@ -1735,11 +1756,11 @@ export function ViditStudio({
                 ) : (
                   <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
                 )}
-                {busy && !page ? (
+                {busy && !page && !planReady.includes(state.cur) ? (
                   <div className="plan-wait" role="status">
                     <span className="plan-wait-mark" aria-hidden="true" />
                     <b>{planNote || "Planning the floor"}</b>
-                    <p>Options A, B, and C appear as each one is ready.</p>
+                    <p>The current option appears as soon as it is ready. The other two follow.</p>
                   </div>
                 ) : null}
                 {!page && !showSource && !vacant ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
