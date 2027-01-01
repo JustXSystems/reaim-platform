@@ -19,7 +19,7 @@ const snapRing = (ring: Ring): Ring => closeRing(ring).map(([x, y]) => [snap(x),
 
 /** Rectangles keep the brief planner. Every other outline is planned as a drawn building. */
 export function boxShape(id: string) {
-  return BOX.includes(floorShapeOf(id));
+  return !id || BOX.includes(floorShapeOf(id));
 }
 
 export function courtyardVoids(shell: Shell | undefined) {

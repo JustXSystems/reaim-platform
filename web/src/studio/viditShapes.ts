@@ -57,6 +57,11 @@ export function floorShapeOf(id: string): FloorShapeId {
   return id in FLOOR_SHAPES ? (id as FloorShapeId) : "rect";
 }
 
+/** Empty until the user picks a shape. Unknown values stay blank instead of becoming a rectangle. */
+export function chosenShape(id: string | null | undefined): FloorShapeId | "" {
+  return id && id in FLOOR_SHAPES ? (id as FloorShapeId) : "";
+}
+
 function loopArea(loop: Array<[number, number]>) {
   let area = 0;
   for (let i = 0; i < loop.length; i++) {
@@ -74,12 +79,13 @@ export function shapeFill(id: string) {
 }
 
 export function shapeOutline(id: string, width = 40, height = 40) {
-  const shape = FLOOR_SHAPES[floorShapeOf(id)];
+  const shape = FLOOR_SHAPES[chosenShape(id) || "rect"];
   return shape.loops
     .map((loop) => loop.map(([x, y], index) => `${index ? "L" : "M"}${(x * width).toFixed(2)} ${(y * height).toFixed(2)}`).join("") + "Z")
     .join("");
 }
 
 export function shapeIconSvg(id: string) {
+  if (!chosenShape(id)) return `<svg viewBox="-1 -1 42 42" aria-hidden="true"></svg>`;
   return `<svg viewBox="-1 -1 42 42" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill-rule="evenodd" d="${shapeOutline(id)}"/></svg>`;
 }

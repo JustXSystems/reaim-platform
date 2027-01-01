@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { briefFromDrawing, briefFromInputs, drawingFloorSize, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
 import { drawingOwnsFloor, shapedFloor } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
-import { FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
+import { chosenShape, FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
 import { runPlanJob } from "../src/studio/planJob";
 import { fitFor } from "../src/studio/outfit";
 import { defaultContext } from "../src/compliance/context";
@@ -20,6 +20,8 @@ describe("html studio wiring", () => {
     assert.ok(FLOOR_SHAPE_IDS.includes("L"));
     assert.ok(FLOOR_SHAPE_IDS.includes("court"));
     assert.equal(floorShapeOf("missing"), "rect");
+    assert.equal(chosenShape(""), "");
+    assert.equal(chosenShape("L"), "L");
     assert.match(shapeOutline("L"), /^M/);
     assert.match(shapeIconSvg("L"), /stroke=/);
     assert.doesNotMatch(shapeIconSvg("L"), /fill="currentColor"/);

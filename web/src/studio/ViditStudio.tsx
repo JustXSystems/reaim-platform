@@ -29,7 +29,7 @@ import {
   type StudioProfile,
 } from "./studioOnboard";
 import { boxShape, shapedFloor } from "./shapeShell";
-import { FLOOR_SHAPE_IDS, FLOOR_SHAPES, floorShapeOf, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
+import { chosenShape, FLOOR_SHAPE_IDS, FLOOR_SHAPES, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
 import {
   activateStudioCore,
   areaSqftOf,
@@ -160,7 +160,7 @@ export function ViditStudio({
   const [seats, setSeats] = useState(project?.seats || seatsFromEngine(startArea, startDensity, seatMin, seatMax));
   const [length, setLength] = useState(startDims.lengthFt.toFixed(2));
   const [width, setWidth] = useState(startDims.widthFt.toFixed(2));
-  const [shape, setShape] = useState<FloorShapeId>(() => (typeof window === "undefined" ? "rect" : floorShapeOf(window.localStorage.getItem("vidit-studio-shape") || "rect")));
+  const [shape, setShape] = useState<FloorShapeId | "">("");
   const shapeRef = useRef(shape);
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
@@ -385,14 +385,16 @@ export function ViditStudio({
         setSeats(imported.brief.ws);
         setLength(showFeet(imported.brief.W / 0.3048));
         setWidth(showFeet(imported.brief.D / 0.3048));
+        setShape("");
+        shapeRef.current = "";
         setStatus("Planning layouts from the uploaded drawing.");
+        setView(settings.start);
+        setShowSource(false);
+        setScreen("studio");
         const done = await planLayouts(drawn, imported.planDoc, "Planning the uploaded floor", null);
         if (!done) return false;
         setStatus("Layouts were planned from the uploaded drawing.");
-        setView(settings.start);
-        setShowSource(false);
         resetCam();
-        setScreen("studio");
         return true;
       } catch (error) {
         setBusy(false);
@@ -436,7 +438,7 @@ export function ViditStudio({
         building: state.building ?? studioBuilding(project?.city),
         meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
       };
-      const done = await planLayouts(next, null, "Planning options A, B, and C", shapeRef.current);
+      const done = await planLayouts(next, null, "Planning options A, B, and C", shapeRef.current || null);
       if (!done) return false;
       setStatus("Options A, B, and C are ready.");
       setView(settings.start);
@@ -653,10 +655,11 @@ export function ViditStudio({
       patch,
       { aspect: topo("default_aspect") || 30 / 18, densityDefault: densityDefaultFor(spaceId), seatMin, seatMax },
     );
-    const nextShape = floorShapeOf(next.shape);
+    const nextShape = chosenShape(next.shape);
     setShape(nextShape);
     shapeRef.current = nextShape;
-    window.localStorage.setItem("vidit-studio-shape", nextShape);
+    if (nextShape) window.localStorage.setItem("vidit-studio-shape", nextShape);
+    else window.localStorage.removeItem("vidit-studio-shape");
     setArea(blankMeasure(next.areaSqft) ? 0 : units === "m" ? Number((next.areaSqft / SQFT_PER_M2).toFixed(1)) : Number(next.areaSqft.toFixed(next.areaSqft >= 100 ? 0 : 1)));
     setDensity(units === "m" ? Number((next.density / SQFT_PER_M2).toFixed(1)) : Math.round(next.density));
     setSeats(next.seats);
@@ -695,8 +698,8 @@ export function ViditStudio({
         void planLayouts({ ...nextState, brief: { ...nextState.brief, W: source.W, D: source.D } }, source, "Updating options A, B, and C", null);
         return;
       }
-      const floorShape = shapeRef.current;
-      const source = boxShape(floorShape) ? null : shapedFloor(nextState.brief, floorShape);
+      const floorShape = shapeRef.current || null;
+      const source = boxShape(floorShape || "") ? null : shapedFloor(nextState.brief, floorShape);
       void planLayouts(nextState, source, "Updating options A, B, and C", floorShape);
     }, 280);
   };
@@ -1117,7 +1120,8 @@ export function ViditStudio({
                     </b>
                     Outline of your floor
                   </span>
-                  <select id="r_shape" className="shapes" disabled={Boolean(file)} value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
+                  <select id="r_shape" className="shapes" disabled={Boolean(file)} value={file ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
+                    <option value="">Select floor shape</option>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
                         {FLOOR_SHAPES[id].name}
@@ -1161,6 +1165,11 @@ export function ViditStudio({
               {file ? (
                 <div className="note" id="fileNote" role="status">
                   The drawing is the priority. Floor shape, carpet area, length, width, density and capacity are not used.
+                </div>
+              ) : null}
+              {busy || (status && status !== "Concept layouts · Not construction drawings") ? (
+                <div className="note" id="reqStatus" role="status">
+                  {busy ? planNote || "Planning…" : status}
                 </div>
               ) : null}
               <div className="actions">
@@ -1337,7 +1346,8 @@ export function ViditStudio({
                 Floor shape
                 <span className="shape-pick">
                   <i className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeIconSvg(shape) }} />
-                  <select id="shape" className="shapes" disabled={Boolean(state.under)} value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
+                  <select id="shape" className="shapes" disabled={Boolean(state.under)} value={state.under ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
+                    <option value="">{state.under ? "From the uploaded drawing" : "Select floor shape"}</option>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
                         {FLOOR_SHAPES[id].name}
@@ -1383,7 +1393,7 @@ export function ViditStudio({
                 </button>
                 <div className="spacer" />
                 <span id="viewLabel">
-                  {showSource ? "Uploaded plan" : `${VIDIT_OPTIONS[state.cur].name} · ${FLOOR_SHAPES[floorShapeOf(shape)].name} · ${doc.W.toFixed(1)} × ${doc.D.toFixed(1)} m`}
+                  {showSource ? "Uploaded plan" : `${VIDIT_OPTIONS[state.cur].name} · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${doc.W.toFixed(1)} × ${doc.D.toFixed(1)} m`}
                 </span>
                 <button type="button" id="full" aria-pressed={full} onClick={() => setFull((value) => !value)}>
                   {full ? "Exit full screen" : "Full screen"}
