@@ -59,7 +59,9 @@ function causeOf(result: RuleResult, before: RuleResult | undefined, facts: Fact
   } else {
     made = result.entityIds.filter((id) => !before?.entityIds.includes(id));
   }
-  if (made.length || (!open(before) && !WAYS.has(result.topic))) {
+  // A way the empty building already offers is a layout problem when furniture or an added room narrows it,
+  // including the link between exits that the room-door check does not see.
+  if (made.length || !open(before)) {
     const rest = result.entityIds.length - made.length;
     return { cause: "layout", reason: open(before) && rest > 0 && made.length ? `${made.length} of these ${made.length === 1 ? "comes" : "come"} from the layout. The other ${rest} ${rest === 1 ? "is" : "are"} the same in the empty building.` : "The empty building meets this. The furniture or an added room is the reason." };
   }

@@ -5,7 +5,7 @@ import { pointInPolygon, polygonBox } from "@/studio/roomShape";
 import type { Entity, LayoutDoc } from "@/studio/types";
 import { rulesFor, ruleLimit } from "./evaluate";
 import { cellAt, centre, doorwayCells, enclosedCell, INF, metres, trace, type Facts, type Grid } from "./facts";
-import { corridorNeed, doorFloor, doorTargets, longestDeadEnd, routesFrom } from "./measures/egress";
+import { corridorLink, corridorNeed, doorFloor, doorTargets, longestDeadEnd, routesFrom } from "./measures/egress";
 import { cabinRoutes } from "./measures/interior";
 import type { BuildingContext } from "./types";
 import { deskTargets, wayWidths, widthGoal, type Target } from "./ways";
@@ -37,11 +37,13 @@ export function passageNeeds(doc: LayoutDoc, context: BuildingContext) {
  * The ways to desks or doors that are narrower than the guideline and narrower than the same way in the empty building.
  * For each, the way in that needs the fewest items moved.
  */
-export function closedWays(facts: Facts, bare: Facts, need: number, kind: "desks" | "doors"): Closed[] {
+export function closedWays(facts: Facts, bare: Facts, need: number, kind: "desks" | "doors" | "links"): Closed[] {
   const { grid } = facts;
-  const targets = kind === "desks" ? deskTargets(facts.doc.ents) : doorTargets(facts, need / 2);
-  const { field, routes } = routesFrom(facts, need, targets);
-  const empty = wayWidths(bare, need, targets);
+  const linked = kind === "links" ? corridorLink(facts, need) : null;
+  if (kind === "links" && !linked?.field) return [];
+  const targets = kind === "desks" ? deskTargets(facts.doc.ents) : kind === "links" ? linked!.exits : doorTargets(facts, need / 2);
+  const { field, routes } = linked?.field ? { field: linked.field, routes: linked.exits } : routesFrom(facts, need, targets);
+  const empty = kind === "links" ? new Map((corridorLink(bare, need).exits ?? []).map((exit) => [exit.id, exit.width])) : wayWidths(bare, need, targets);
   // Targets the building serves equally well are looked at together.
   const groups = new Map<number, typeof routes>();
   for (const route of routes) {
@@ -150,6 +152,11 @@ export function harmOf(before: Facts, after: Facts, needs: ReturnType<typeof pas
     const targets = doorTargets(after, need / 2);
     const empty = wayWidths(before, need, targets);
     for (const [id, width] of wayWidths(after, need, targets)) harm += Math.max(0, widthGoal(need, g, empty.get(id) ?? 0) - width) * 10;
+    if (after.exits.length > 1) {
+      const open = corridorLink(before, need).width;
+      const now = corridorLink(after, need).width;
+      harm += Math.max(0, widthGoal(need, g, open) - now) * 10;
+    }
   }
   const old = new Set(before.rooms.map((room) => room.id));
   for (const { door, length } of cabinRoutes(after, needs.cabinFarthest)) if (!old.has(door.room.id)) harm += Math.max(0, Math.min(length, 1e3) + CABIN_SPARE - needs.cabinExit);

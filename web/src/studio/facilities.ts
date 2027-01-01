@@ -3,13 +3,14 @@ import { fixtureRates } from "@/compliance/constraints";
 import { occupantLoad } from "@/compliance/facts";
 import type { BuildingContext } from "@/compliance/types";
 import { FURNITURE, furnitureSpec, isRoom, onFloor, ROOMS } from "./catalog";
-import { hit, inside, rect } from "./geometry";
+import { boxRing, hit, inside, rect } from "./geometry";
 import { nextEntityId } from "./ids";
 import { architectProgram } from "./program";
 import { doorLane, exitApproach, exitLane } from "./reserve";
 import { designReview, reviewNote, tidyFurniture } from "./review";
 import { plannedServiceRooms } from "./serviceRooms";
-import { floorArea } from "./shell";
+import { shellBlock } from "./collide";
+import { floorArea, inOutline } from "./shell";
 import type { Brief, DoorSide, Entity, LayoutDoc, OptionId, Rect, RoomKind } from "./types";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -110,6 +111,7 @@ function tryRoom(doc: LayoutDoc, need: Need, wall: Wall, along: number, context:
   const approach = approachOf(room, gap);
   if (!inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) return null;
   if (!inside(approach, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.05)) return null;
+  if (doc.shell && (!onPlate(doc, box) || !onPlate(doc, approach))) return null;
   if (blockedByBuilding(box, doc, context, corridor) || blockedByBuilding(approach, doc, context, corridor)) return null;
   if (overlapsRoom(doc, box) || overlapsRoom(doc, approach)) return null;
   if (blocksDoor(doc, box, gap)) return null;
@@ -152,6 +154,46 @@ function placeNeed(doc: LayoutDoc, need: Need, context: BuildingContext, corrido
       for (let at = cursor; at + along <= length - 0.12; at += 0.2) {
         const placed = tryAt(at);
         if (placed) return placed;
+      }
+    }
+  }
+  if (doc.shell) return placeInside(doc, need, context, corridor);
+  return null;
+}
+
+function onPlate(doc: LayoutDoc, box: Rect) {
+  if (!doc.shell) return true;
+  const ring = boxRing(box.x + box.w / 2, box.y + box.d / 2, box.w, box.d, 0);
+  return ring.every(([x, y]) => inOutline(doc.shell!, [x, y])) && !shellBlock(doc.shell, ring, ["door"]);
+}
+
+function tryRoomAt(doc: LayoutDoc, need: Need, x: number, y: number, door: DoorSide, context: BuildingContext, corridor: number): Entity | null {
+  const room = roomOf(need, x, y, door);
+  const box = rect(room);
+  const gap = Math.max(1.5, corridor);
+  const approach = approachOf(room, gap);
+  if (!inside(box, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.02)) return null;
+  if (!inside(approach, { x: 0, y: 0, w: doc.W, d: doc.D }, 0.05)) return null;
+  if (doc.shell && (!onPlate(doc, box) || !onPlate(doc, approach))) return null;
+  if (blockedByBuilding(box, doc, context, corridor) || blockedByBuilding(approach, doc, context, corridor)) return null;
+  if (overlapsRoom(doc, box) || overlapsRoom(doc, approach)) return null;
+  if (blocksDoor(doc, box, gap)) return null;
+  clearFurniture(doc, box);
+  clearFurniture(doc, approach);
+  doc.ents.push(room);
+  return room;
+}
+
+/** When a shaped floor has no bounding-box wall to build against, rooms stand inside the outline. */
+function placeInside(doc: LayoutDoc, need: Need, context: BuildingContext, corridor: number): Entity | null {
+  const doors: DoorSide[] = ["s", "n", "e", "w"];
+  for (const size of [need, { ...need, w: need.d, d: need.w }]) {
+    for (let y = size.d / 2 + 0.4; y <= doc.D - size.d / 2 - 0.4; y += 0.45) {
+      for (let x = size.w / 2 + 0.4; x <= doc.W - size.w / 2 - 0.4; x += 0.45) {
+        for (const door of doors) {
+          const placed = tryRoomAt(doc, size, x, y, door, context, corridor);
+          if (placed) return placed;
+        }
       }
     }
   }
@@ -251,6 +293,7 @@ function placeLoose(doc: LayoutDoc, kind: Entity["k"], spots: Array<[number, num
     const item: Entity = { id: nextEntityId(), k: kind, x: round2(x), y: round2(y), r: 0 };
     const box = rect(item);
     if (!inside(box, { x: 0.2, y: 0.2, w: doc.W - 0.4, d: doc.D - 0.4 }, 0)) continue;
+    if (doc.shell && !onPlate(doc, box)) continue;
     if (blockedLoose(doc, box, context, corridor, kind)) continue;
     doc.ents.push(item);
     return true;

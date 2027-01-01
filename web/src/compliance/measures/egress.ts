@@ -279,34 +279,47 @@ const corridorWidth: Measure = (facts, rule, limit) => {
   return { ...corridorRoutes(facts, required), required };
 };
 
+/** The widest clear way from the first exit to any other exit. */
+export function corridorLink(facts: Facts, required: number) {
+  if (facts.exits.length < 2) return { width: Infinity, field: null as Float32Array | null, exits: [] as Array<{ id: string; x: number; y: number; width: number; at: number }> };
+  const { grid } = facts;
+  const [first, ...rest] = facts.exits;
+  const field = widestField(grid, [exitCell(grid, first, facts.doc)], Math.max(1, required));
+  let link = 0;
+  const exits = rest.map((exit) => {
+    const c = exitCell(grid, exit, facts.doc);
+    if (c < 0) return { id: exit.id, x: exit.x, y: exit.y, width: 0, at: -1 };
+    const [x, y] = centre(grid, c);
+    const r = Math.ceil(Math.max(1.2, required) / grid.g);
+    const s = cellAt(grid, x, y);
+    const si = s % grid.nx;
+    const sj = (s - si) / grid.nx;
+    let best = 0;
+    let at = c;
+    for (let dj = -r; dj <= r; dj += 1) {
+      for (let di = -r; di <= r; di += 1) {
+        const i = si + di;
+        const j = sj + dj;
+        if (i < 0 || j < 0 || i >= grid.nx || j >= grid.ny) continue;
+        const cell = j * grid.nx + i;
+        if (field[cell] > best) {
+          best = field[cell];
+          at = cell;
+        }
+      }
+    }
+    link = Math.max(link, best * 2);
+    return { id: exit.id, x: exit.x, y: exit.y, width: round2(best * 2), at };
+  });
+  return { width: round2(link), field, exits, first };
+}
+
 function corridorRoutes(facts: Facts, required: number) {
   const targets = doorTargets(facts, required / 2);
   if (facts.exits.length > 1) {
-    const { grid } = facts;
-    const [first, ...rest] = facts.exits;
-    const field = widestField(grid, [exitCell(grid, first, facts.doc)], Math.max(1, required));
-    let link = 0;
-    for (const exit of rest) {
-      const c = exitCell(grid, exit, facts.doc);
-      if (c < 0) continue;
-      const [x, y] = centre(grid, c);
-      const r = Math.ceil(Math.max(1.2, required) / grid.g);
-      const s = cellAt(grid, x, y);
-      const si = s % grid.nx;
-      const sj = (s - si) / grid.nx;
-      let best = 0;
-      for (let dj = -r; dj <= r; dj += 1) {
-        for (let di = -r; di <= r; di += 1) {
-          const i = si + di;
-          const j = sj + dj;
-          if (i < 0 || j < 0 || i >= grid.nx || j >= grid.ny) continue;
-          best = Math.max(best, field[j * grid.nx + i]);
-        }
-      }
-      link = Math.max(link, best * 2);
-    }
+    const { width, first } = corridorLink(facts, required);
     const routes = routeWidths(facts, required, targets);
-    return summarise(facts, [{ id: "", x: first.x, y: first.y, width: round2(link), at: -1 }, ...routes], required);
+    return summarise(facts, [{ id: "", x: first!.x, y: first!.y, width, at: -1 }, ...routes], required);
   }
   const routes = routeWidths(facts, required, targets.length ? targets : [{ id: "", x: facts.doc.W / 2, y: facts.doc.D / 2 }]);
   return summarise(facts, routes, required);

@@ -1,11 +1,12 @@
-import { furnitureSpec, generateBlockReason, isRoom } from "@/studio/catalog";
+import { furnitureSpec, generateBlockReason, isRoom, onFloor } from "@/studio/catalog";
 import { rememberIds, resetIds } from "@/studio/ids";
 import { completeFacilities } from "@/studio/facilities";
 import { furnishShell } from "@/studio/furnishShell";
 import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import { hasPlanGeometry, layoutCandidatesFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
+import { pointInPolygon } from "@/studio/roomShape";
 import { designReview } from "@/studio/review";
-import type { Brief, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
+import type { Brief, Entity, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { causeSummary } from "./cause";
 import { constraintsFor } from "./constraints";
@@ -58,11 +59,34 @@ function fixInPlace(doc: LayoutDoc, context: BuildingContext, report: Compliance
   return state;
 }
 
-function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, keepDoors: boolean): Settled {
+/** Drops cabins whose walk to an exit is still too long after the floor is planned. */
+function dropFarCabins(doc: LayoutDoc, report: ComplianceReport): LayoutDoc {
+  const fail = report.results.find((result) => result.topic === "space.cabin.exit" && result.status === "fail");
+  if (!fail?.entityIds.length) return doc;
+  const gone = new Set(fail.entityIds);
+  const cabins = doc.ents.filter((entity) => gone.has(entity.id));
+  const insideCabin = (entity: Entity) =>
+    cabins.some((cabin) => (cabin.poly && cabin.poly.length >= 3 ? pointInPolygon([entity.x, entity.y], cabin.poly) : Math.abs(entity.x - cabin.x) <= (cabin.w ?? 0) / 2 && Math.abs(entity.y - cabin.y) <= (cabin.d ?? 0) / 2));
+  const names = cabins.map((cabin) => cabin.name || "Cabin");
+  return {
+    ...doc,
+    ents: doc.ents.filter((entity) => !gone.has(entity.id) && (isRoom(entity) || !onFloor(entity) || !insideCabin(entity))),
+    made: doc.made?.filter((id) => !gone.has(id)),
+    notes: [...doc.notes, `${names.join(", ")} ${names.length > 1 ? "were" : "was"} left out, because the walk from the cabin to an exit is too long.`],
+  };
+}
+
+const FURNITURE_WAYS = new Set(["egress.corridor.width", "access.route.width", "access.aisle.width", "access.walking.clearance", "egress.reachability", "access.turning.space", "egress.deadend.length"]);
+
+function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, keepDoors: boolean, furniture = false): Settled {
   let current = doc;
   let report = evaluateCompliance(current, context);
   const fixed: string[] = [];
-  for (let pass = 0; pass < 2 && fixable(report).length; pass += 1) {
+  // A drawn studio outline keeps its walls, but furniture that narrows a way can still move.
+  const pending = (now: ComplianceReport) => furniture
+    ? now.results.filter((result) => result.status === "fail" && FURNITURE_WAYS.has(result.topic) && result.cause !== "building")
+    : fixable(now);
+  for (let pass = 0; pass < 2 && pending(report).length; pass += 1) {
     const repaired = repairLayout(current, report, context, limits, keepDoors);
     if (!repaired.changes.length) break;
     const next = evaluateCompliance(repaired.doc, context);
@@ -71,7 +95,7 @@ function settle(doc: LayoutDoc, context: BuildingContext, limits: LayoutLimits, 
     fixed.push(...repaired.changes);
     report = next;
   }
-  if (fixable(report).length) {
+  if (!furniture && fixable(report).length) {
     const more = fixInPlace(current, context, report, { warnings: false, exits: false });
     if (more.changes.length) {
       current = { ...more.doc, notes: withSeats(more.doc, more.changes.slice(0, 6)) };
@@ -194,8 +218,27 @@ export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, va
   const limits = constraintsFor(doc.W, doc.D, brief.ws, planning);
   const shell = planShell(doc, limits, planning);
   if (doc.shell) {
-    const furnished = furnishShell(shell, brief, option, variation, planning);
-    return annotate(furnished, evaluateCompliance(furnished, planning));
+    const planned = doc.notes.some((note) => note.startsWith("Planned inside"));
+    const finish = (roomLimit = Infinity) => {
+      const furnished = furnishShell(shell, brief, option, variation, planning, roomLimit);
+      return planned ? settle(furnished, planning, limits, true, true) : { doc: furnished, report: evaluateCompliance(furnished, planning), fixed: [] as string[] };
+    };
+    let chosen = finish();
+    if (planned && chosen.report.results.some((result) => result.topic === "space.cabin.exit" && result.status === "fail")) {
+      chosen = settle(dropFarCabins(chosen.doc, chosen.report), planning, limits, true, true);
+    }
+    // If enclosed rooms pinch an escape route, plan again with fewer of the rooms the desks can spare.
+    if (planned && chosen.report.results.some((result) => result.status === "fail" && ["egress.corridor.width", "access.route.width", "access.aisle.width", "access.walking.clearance", "egress.reachability", "egress.travel.distance", "space.washroom.program", "space.cabin.exit"].includes(result.topic))) {
+      for (const roomLimit of [72, 48, 28, 0]) {
+        const retry = finish(roomLimit);
+        if (penalty(retry.report) < penalty(chosen.report) || (retry.report.counts.fail < chosen.report.counts.fail && deskSeats(retry.doc) >= Math.min(brief.ws, deskSeats(chosen.doc)))) chosen = retry;
+        if (!chosen.report.counts.fail) break;
+      }
+      if (chosen.report.results.some((result) => result.topic === "space.cabin.exit" && result.status === "fail")) {
+        chosen = settle(dropFarCabins(chosen.doc, chosen.report), planning, limits, true, true);
+      }
+    }
+    return annotate(chosen.doc, chosen.report);
   }
   return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true, { W: doc.W, D: doc.D, seats: brief.ws });
 }

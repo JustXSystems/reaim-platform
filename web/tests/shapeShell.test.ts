@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { defaultContext } from "../src/compliance/context";
+import { evaluateCompliance } from "../src/compliance/evaluate";
 import { compliantPlan } from "../src/compliance/generate";
 import { furnitureSpec, isRoom } from "../src/studio/catalog";
 import { footprint } from "../src/studio/geometry";
@@ -9,10 +10,15 @@ import { pointInPolygon } from "../src/studio/roomShape";
 import { boxShape, shapedFloor, shellFromFloorShape } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
 import { briefFromInputs, generateStudioLayouts } from "../src/studio/viditEngine";
+import { syncFloorInputs } from "../src/studio/studioOnboard";
 import { defaultLook } from "../src/knowledge/rules";
 import type { Brief, LayoutDoc } from "../src/studio/types";
 
 const brief = briefFromInputs({ areaSqft: 8000, seats: 40, density: 120, lengthFt: 90, widthFt: 70 });
+const studioBrief = (shape: string) => {
+  const floor = syncFloorInputs({ areaSqft: 8000, lengthFt: 0, widthFt: 0, density: 100, seats: 80, shape: "rect" }, "shape", { shape, areaSqft: 8000 });
+  return briefFromInputs(floor);
+};
 const look = defaultLook();
 
 function inside(doc: LayoutDoc) {
@@ -72,5 +78,38 @@ describe("floor shape as a drawn building", () => {
     const round = generateStudioLayouts(brief, { look, rates: {}, building: undefined }, 0, null, "round");
     inside(round.B);
     assert.ok(round.B.shell!.outline[0].length > 20);
+  });
+
+  it("plans a curved floor as a core with washrooms and clear ways", () => {
+    for (const shape of ["round", "semi", "bow", "cave"] as const) {
+      const sized = studioBrief(shape);
+      const source = shapedFloor(sized, shape)!;
+      const planned = compliantPlan(sized, "B", source, 0, defaultContext());
+      inside(planned);
+      const rooms = planned.ents.filter(isRoom);
+      assert.ok(rooms.some((room) => room.k === "reception"), `${shape} has reception`);
+      assert.ok(rooms.some((room) => room.k === "menwc"), `${shape} has a men's washroom`);
+      assert.ok(rooms.some((room) => room.k === "womenwc"), `${shape} has a women's washroom`);
+      assert.ok(rooms.some((room) => room.k === "meeting" || room.k === "board"), `${shape} has a meeting room`);
+      assert.ok(planned.ents.some((entity) => entity.k === "desk" || entity.k === "bench"), `${shape} has desks`);
+      const fails = evaluateCompliance(planned, defaultContext()).results.filter((result) => result.status === "fail");
+      assert.deepEqual(fails.map((result) => result.topic), [], `${shape} meets the building guidelines`);
+    }
+    const circle = studioBrief("round");
+    for (const option of ["A", "C"] as const) {
+      const planned = compliantPlan(circle, option, shapedFloor(circle, "round")!, 0, defaultContext());
+      inside(planned);
+      assert.ok(planned.ents.some((entity) => entity.k === "meeting" || entity.k === "board"), `round ${option} has a meeting room`);
+      const fails = evaluateCompliance(planned, defaultContext()).results.filter((result) => result.status === "fail");
+      assert.deepEqual(fails.map((result) => result.topic), [], `round ${option} meets the building guidelines`);
+    }
+    const cave = studioBrief("cave");
+    const premium = compliantPlan(cave, "C", shapedFloor(cave, "cave")!, 0, defaultContext());
+    inside(premium);
+    const caveFails = evaluateCompliance(premium, defaultContext()).results.filter((result) => result.status === "fail");
+    assert.deepEqual(caveFails.map((result) => result.topic), [], "cave C meets the building guidelines");
+    const ell = shellFromFloorShape("L", brief.W, brief.D);
+    const entry = ell.doors.find((door) => door.kind === "entry")!;
+    assert.ok(entry.at[0] > 2 && entry.at[0] < brief.W - 2, "the L entry sits on the long front wall, clear of the corners");
   });
 });
