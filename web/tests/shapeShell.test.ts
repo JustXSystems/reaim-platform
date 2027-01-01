@@ -7,6 +7,7 @@ import { furnitureSpec, isRoom } from "../src/studio/catalog";
 import { footprint } from "../src/studio/geometry";
 import { shellBlock } from "../src/studio/collide";
 import { pointInPolygon } from "../src/studio/roomShape";
+import { curvedPlate } from "../src/studio/furnishShell";
 import { boxShape, shapedFloor, shellFromFloorShape } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
 import { briefFromInputs, generateStudioLayouts } from "../src/studio/viditEngine";
@@ -111,5 +112,50 @@ describe("floor shape as a drawn building", () => {
     const ell = shellFromFloorShape("L", brief.W, brief.D);
     const entry = ell.doors.find((door) => door.kind === "entry")!;
     assert.ok(entry.at[0] > 2 && entry.at[0] < brief.W - 2, "the L entry sits on the long front wall, clear of the corners");
+  });
+
+  it("keeps desks on the building grid, and curves seating only on a curved facade", () => {
+    const offGrid = (r: number) => {
+      const q = ((r % 1) + 1) % 1;
+      return Math.min(q, 1 - q, Math.abs(q - 0.5));
+    };
+    const desksOf = (doc: LayoutDoc) => doc.ents.filter((entity) => entity.k === "desk");
+    for (const shape of ["L", "U", "para", "trap", "bow", "cave"] as const) {
+      const sized = studioBrief(shape);
+      const planned = compliantPlan(sized, "B", shapedFloor(sized, shape)!, 0, defaultContext());
+      const desks = desksOf(planned);
+      assert.ok(desks.length >= 20, `${shape} seats ${desks.length}`);
+      const skewed = desks.filter((desk) => offGrid(desk.r) > 0.08);
+      assert.ok(skewed.length <= desks.length * 0.15, `${shape} has ${skewed.length} desks off the wall grid`);
+      if (shape === "L" || shape === "U" || shape === "para" || shape === "trap") {
+        assert.equal(curvedPlate(planned.shell!.outline[0]), false, `${shape} is not a curved plate`);
+        assert.ok(!planned.notes.some((note) => note.startsWith("Curved floor")), planned.notes.join(" | "));
+      } else assert.equal(curvedPlate(planned.shell!.outline[0]), true, `${shape} is a curved plate`);
+    }
+    for (const shape of ["round", "semi"] as const) {
+      const sized = studioBrief(shape);
+      const planned = compliantPlan(sized, "B", shapedFloor(sized, shape)!, 0, defaultContext());
+      assert.equal(curvedPlate(planned.shell!.outline[0]), true, `${shape} is a curved plate`);
+      const desks = desksOf(planned);
+      assert.ok(desks.length >= 12, `${shape} seats ${desks.length}`);
+      const skewed = desks.filter((desk) => offGrid(desk.r) > 0.08);
+      assert.ok(skewed.length <= desks.length * 0.2, `${shape} has ${skewed.length} desks off the principal axis`);
+    }
+    const oct = studioBrief("oct");
+    const octPlan = compliantPlan(oct, "B", shapedFloor(oct, "oct")!, 0, defaultContext());
+    const octDesks = desksOf(octPlan);
+    assert.ok(octDesks.length >= 16, `oct seats ${octDesks.length}`);
+    assert.ok(octDesks.filter((desk) => offGrid(desk.r) > 0.08).length <= octDesks.length * 0.15, "oct desks follow the flat facades");
+    const hex = studioBrief("hex");
+    const hexPlan = compliantPlan(hex, "B", shapedFloor(hex, "hex")!, 0, defaultContext());
+    assert.equal(curvedPlate(hexPlan.shell!.outline[0]), false);
+    const hexDesks = desksOf(hexPlan);
+    assert.ok(hexDesks.length >= 16, `hex seats ${hexDesks.length}`);
+    const hexWalls = [0, 1 / 3, 2 / 3].map((q) => q);
+    const offHex = hexDesks.filter((desk) => {
+      const q = ((desk.r % 1) + 1) % 1;
+      return Math.min(...hexWalls.flatMap((wall) => [Math.abs(q - wall), Math.abs(q - ((wall + 0.5) % 1)), 1 - Math.abs(q - wall)])) > 0.1;
+    });
+    assert.ok(offHex.length <= hexDesks.length * 0.2, `hex has ${offHex.length} desks off the walls`);
   });
 });

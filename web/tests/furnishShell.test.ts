@@ -7,7 +7,8 @@ import { clashes } from "../src/studio/analysis";
 import { furnitureSpec, isRoom } from "../src/studio/catalog";
 import { crossesRing, shellBlock } from "../src/studio/collide";
 import { sanitizeDoc } from "../src/studio/document";
-import { seatsNamed } from "../src/studio/furnishShell";
+import { curvedPlate, seatsNamed } from "../src/studio/furnishShell";
+import { grow, fromRings, shapesOf } from "../src/studio/planGeometry";
 import { footprint } from "../src/studio/geometry";
 import { settleMount } from "../src/studio/mounts";
 import { fitOut } from "../src/studio/outfit";
@@ -73,6 +74,29 @@ describe("furnishing a drawn building", () => {
       assert.ok(desks(out) >= 40, `${desks(out)} desks`);
     }
     assert.equal(new Set(plans.map((out) => JSON.stringify(items(out).map(({ k, x, y }) => [k, x, y])))).size, 3);
+  });
+
+  it("aligns open-floor desks to a straight wall and keeps a chair off the column", () => {
+    const doc = structure(openFloor());
+    const out = compliantPlan(brief(doc, 60), "B", doc);
+    sound(out);
+    assert.equal(curvedPlate(out.shell!.outline[0]), false);
+    assert.ok(!out.notes.some((note) => note.startsWith("Curved floor")), out.notes.join(" | "));
+    const desks = out.ents.filter((entity) => entity.k === "desk");
+    const walls = [0, Math.atan2(23.8 - 14, 25 - 35.8), Math.atan2(19 - 23.8, 0.2 - 25)];
+    const aligned = desks.filter((desk) => {
+      const angle = desk.r * (Math.PI / 2);
+      return walls.some((wall) => {
+        let gap = Math.abs(angle - wall) % Math.PI;
+        if (gap > Math.PI / 2) gap = Math.PI - gap;
+        return gap < 0.14 || Math.abs(gap - Math.PI / 2) < 0.14;
+      });
+    });
+    assert.ok(aligned.length >= desks.length * 0.85, `${aligned.length} of ${desks.length} desks follow a wall`);
+    const column = out.shell!.columns[0];
+    assert.ok(column);
+    const kept = shapesOf(grow(fromRings([column]), 0.3))[0]?.ring ?? column;
+    for (const desk of desks) assert.equal(crossesRing(footprint(desk), kept) && pointInPolygon([desk.x, desk.y], kept), false, `desk on the column at ${desk.x}, ${desk.y}`);
   });
 
   it("designs its own rooms again and keeps them through a saved file", () => {

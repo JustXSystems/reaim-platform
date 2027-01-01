@@ -13,8 +13,8 @@ import { DESK_DEPTH, FreeFloor, packDesks, wholeBlocks, type DeskPlan, type Desk
 import { boxRing, doorAt, footprint, solidRing, spin, turn } from "./geometry";
 import { nextEntityId } from "./ids";
 import { strategyFinish } from "./layout";
-import { clockwise, edgeDistance, intersect, labelPoint, orientedBox, region, regionArea, shapeArea, shapesOf, tidyRing, wallEdges, type Shape, type WallEdge as Edge } from "./planGeometry";
-import { fitRoomToPoly, pointInPolygon, polygonArea, polygonBox, type Ring } from "./roomShape";
+import { clockwise, edgeDistance, fromRings, grow, intersect, labelPoint, orientedBox, region, regionArea, shapeArea, shapesOf, tidyRing, wallEdges, type Shape, type WallEdge as Edge } from "./planGeometry";
+import { closeRing, fitRoomToPoly, pointInPolygon, polygonArea, polygonBox, type Ring } from "./roomShape";
 import { doorsOf, inOutline, shellRoomOf, type Shell } from "./shell";
 import { countFixtures } from "./fixtures";
 import { isTeamRoom, peopleNamed, roomUse, shellProgram, type SpaceProgram } from "./spaceProgram";
@@ -37,6 +37,105 @@ type Spot = { x: number; y: number; r: number };
 type Rules = { pad?: number; front?: number; lanes?: boolean };
 
 const QUARTER = Math.PI / 2;
+/** Working clearance kept around a structural column, so a chair is not set against the pillar. */
+const COLUMN_CLEAR = 0.35;
+
+const wrapPi = (value: number) => {
+  let next = value;
+  while (next > Math.PI) next -= Math.PI * 2;
+  while (next < -Math.PI) next += Math.PI * 2;
+  return next;
+};
+const quarterOf = (angle: number) => ((((angle / QUARTER) % 1) + 1) % 1);
+const snapQuarter = (q: number) => {
+  const nearest = Math.round(q);
+  return Math.abs(q - nearest) < 0.07 ? ((nearest % 1) + 1) % 1 : ((q % 1) + 1) % 1;
+};
+const sameQuarter = (left: number, right: number) => Math.min(Math.abs(left - right), 1 - Math.abs(left - right)) < 0.05;
+
+type FacadeRun = { length: number; q: number; curved: boolean };
+
+/** Straight wall runs, and the tessellated curves that should not set the desk grid. */
+export function facadeRuns(ring: Ring): FacadeRun[] {
+  const pts = closeRing(ring);
+  const segs = pts
+    .map((a, index) => {
+      const b = pts[(index + 1) % pts.length];
+      return { length: Math.hypot(b[0] - a[0], b[1] - a[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    })
+    .filter((seg) => seg.length > 0.05);
+  if (segs.length < 3) return [];
+  const n = segs.length;
+  const turns = segs.map((seg, index) => wrapPi(seg.angle - segs[(index - 1 + n) % n].angle));
+  const mark = [0];
+  for (const seg of segs) mark.push(mark[mark.length - 1] + seg.length);
+  const total = mark[n] || 1;
+  const headingAt = (distance: number) => {
+    let left = ((distance % total) + total) % total;
+    for (let index = 0; index < n; index += 1) {
+      if (left <= segs[index].length || index === n - 1) return segs[index].angle;
+      left -= segs[index].length;
+    }
+    return segs[0].angle;
+  };
+  const sharpNear = (mid: number) => {
+    for (let index = 0; index < n; index += 1) {
+      const gap = Math.min(Math.abs(mark[index] - mid), total - Math.abs(mark[index] - mid));
+      if (gap <= 3.2 && Math.abs(turns[index]) > 0.42) return true;
+    }
+    return false;
+  };
+  const curvedSeg = segs.map((seg, index) => {
+    const mid = mark[index] + seg.length / 2;
+    if (sharpNear(mid)) return false;
+    return Math.abs(wrapPi(headingAt(mid + 3) - headingAt(mid - 3))) > 0.12;
+  });
+  const runs: FacadeRun[] = [];
+  const push = (length: number, angle: number, curved: boolean) => {
+    runs.push({ length, q: snapQuarter(quarterOf(angle)), curved });
+  };
+  for (let index = 0; index < n; ) {
+    const curved = curvedSeg[index];
+    let length = segs[index].length;
+    let sx = Math.cos(segs[index].angle) * segs[index].length;
+    let sy = Math.sin(segs[index].angle) * segs[index].length;
+    const angle = segs[index].angle;
+    let next = index + 1;
+    while (next < n && curvedSeg[next] === curved && (curved || Math.abs(wrapPi(segs[next].angle - angle)) < 0.14)) {
+      length += segs[next].length;
+      sx += Math.cos(segs[next].angle) * segs[next].length;
+      sy += Math.sin(segs[next].angle) * segs[next].length;
+      next += 1;
+    }
+    push(length, Math.atan2(sy, sx), curved);
+    index = next;
+  }
+  if (runs.length > 1) {
+    const first = runs[0];
+    const last = runs[runs.length - 1];
+    if (first.curved === last.curved && (first.curved || sameQuarter(first.q, last.q))) {
+      first.length += last.length;
+      runs.pop();
+    }
+  }
+  return runs;
+}
+
+function curveShare(ring: Ring) {
+  const runs = facadeRuns(ring);
+  const total = runs.reduce((sum, run) => sum + run.length, 0) || 1;
+  return runs.filter((run) => run.curved).reduce((sum, run) => sum + run.length, 0) / total;
+}
+
+/** True when the facade is a curve, so rooms gather in a core and loose seating may follow the glass. */
+export function curvedPlate(ring: Ring) {
+  return curveShare(ring) > 0.22 || !facadeRuns(ring).some((run) => !run.curved && run.length >= 4.8);
+}
+
+function clearColumn(ring: Ring): Ring {
+  return shapesOf(grow(fromRings([ring]), COLUMN_CLEAR))[0]?.ring ?? ring;
+}
+
 /** How far a lane may stray from the middle of an aisle before it counts against a desk. */
 const LANE_SLACK = 0.15;
 /** The narrowest gap a person walks through at all. */
@@ -632,16 +731,59 @@ class Furnisher {
     return count - left;
   }
 
-  /** Directions worth trying in a room: its own, and those of its longest walls. */
-  private directions(space: Space) {
-    const found: Array<{ q: number; length: number }> = [{ q: ((space.turn % 1) + 1) % 1, length: 3 }];
-    for (const edge of space.edges) {
-      const q = (((Math.atan2(edge.u[1], edge.u[0]) / QUARTER) % 1) + 1) % 1;
-      const same = found.find((item) => Math.min(Math.abs(item.q - q), 1 - Math.abs(item.q - q)) < 0.04);
-      if (same) same.length += edge.length;
-      else found.push({ q, length: edge.length });
+  /** The column grid, when at least three pillars line up. */
+  private columnGrid() {
+    const centres = this.shell.columns.map((ring) => {
+      const box = polygonBox(ring);
+      return [box.x + box.w / 2, box.y + box.d / 2] as Pt;
+    });
+    if (centres.length < 3) return null;
+    const votes = new Map<string, { q: number; n: number }>();
+    for (const [index, at] of centres.entries()) {
+      let best = Infinity;
+      let near: Pt | null = null;
+      for (const [otherIndex, other] of centres.entries()) {
+        if (otherIndex === index) continue;
+        const distance = gap(at, other);
+        if (distance < best) [best, near] = [distance, other];
+      }
+      if (!near || best > 12) continue;
+      const q = snapQuarter(quarterOf(Math.atan2(near[1] - at[1], near[0] - at[0])));
+      const key = q.toFixed(2);
+      const vote = votes.get(key) ?? { q, n: 0 };
+      vote.n += 1;
+      votes.set(key, vote);
     }
-    return found.sort((left, right) => right.length - left.length).slice(0, 3).map((item) => item.q);
+    const winner = [...votes.values()].sort((left, right) => right.n - left.n)[0];
+    return winner && winner.n >= 2 ? winner.q : null;
+  }
+
+  /**
+   * Directions for desks and room furniture. Long straight walls and the column grid come first.
+   * Curve chords are left out. A round plate with no straight wall keeps one principal axis.
+   * `loose` also returns the next straight walls, used only when the aligned grid cannot seat the brief.
+   */
+  private directions(space: Space, loose = false) {
+    const found: Array<{ q: number; length: number }> = [];
+    const add = (q: number, length: number) => {
+      const key = snapQuarter(q);
+      const same = found.find((item) => sameQuarter(item.q, key));
+      if (same) same.length += length;
+      else found.push({ q: key, length });
+    };
+    const rings = space.room.wall === "open" && this.shell.outline[0] ? [space.ring, this.shell.outline[0]] : [space.ring];
+    for (const ring of rings) for (const run of facadeRuns(ring)) if (!run.curved && run.length >= 2.2) add(run.q, run.length);
+    const grid = this.columnGrid();
+    if (grid !== null) add(grid, 8);
+    if (!found.length) {
+      const box = orientedBox(space.ring);
+      const q = snapQuarter(box.angle / QUARTER);
+      return [box.long / Math.max(box.short, 0.1) < 1.2 ? ((Math.round(q) % 1) + 1) % 1 : q];
+    }
+    found.sort((left, right) => right.length - left.length);
+    if (loose) return found.slice(0, 3).map((item) => item.q);
+    const best = found[0].length;
+    return found.filter((item) => best - item.length < 0.15).slice(0, 3).map((item) => item.q);
   }
 
   /** The room's extent along a direction. */
@@ -1073,7 +1215,8 @@ class Furnisher {
     const around = polygonBox(space.ring);
     return [
       ...shell.walls,
-      ...[...shell.columns, ...shell.glass, ...shell.fixtures.map((item) => item.ring), ...shell.stairs.map((item) => item.ring), ...shell.doors.flatMap(doorSpace)].map((ring) => ({ ring })),
+      ...shell.columns.map((ring) => ({ ring: clearColumn(ring) })),
+      ...[...shell.glass, ...shell.fixtures.map((item) => item.ring), ...shell.stairs.map((item) => item.ring), ...shell.doors.flatMap(doorSpace)].map((ring) => ({ ring })),
       ...shell.rooms.filter((room) => room.kind === "lift" || room.kind === "shaft").map((room) => ({ ring: room.ring })),
       ...this.keep,
       ...this.inner.filter((other) => other.room !== space.room).map((other) => {
@@ -1112,7 +1255,7 @@ class Furnisher {
    * and the walking lanes are led through the aisles. The arrangement that seats the people asked for with
    * the most generous spacing wins. Rows at right angles to the windows are preferred, so nobody faces the glare.
    */
-  private arrange(space: Space, want: number, least: number, levels = this.spacings()) {
+  private arrange(space: Space, want: number, least: number, levels = this.spacings(), loose = false) {
     const obstacles = this.blockers(space);
     const windows = this.windows(space);
     const glass = windows.reduce((sum, edge) => sum + edge.length, 0);
@@ -1120,7 +1263,7 @@ class Furnisher {
       const [ux, uy] = turn(1, 0, q);
       return glass ? windows.reduce((sum, edge) => sum + edge.length * Math.abs(edge.n[0] * ux + edge.n[1] * uy), 0) / glass : 0.5;
     };
-    const floors = this.directions(space).flatMap((q) => [q, q + 1]).map((q) => ({ floor: this.floorOf(space, obstacles, q), bonus: (Number.isFinite(want) ? want : 0) * 0.08 * across(q) }));
+    const floors = this.directions(space, loose).flatMap((q) => [q, q + 1]).map((q) => ({ floor: this.floorOf(space, obstacles, q), bonus: (Number.isFinite(want) ? want : 0) * 0.08 * across(q) }));
     const base = Math.max(3, Math.min(6, Math.round(this.scheme.cluster)));
     const runs = space.area < 60 ? [2, 3, 4, 6] : [...new Set([base, base + 1, base + 2])];
     let winner = null as { plan: DeskPlan; desks: DeskSpot[]; lane: Uint8Array; value: number } | null;
@@ -1158,8 +1301,12 @@ class Furnisher {
   }
 
   /** Stands the best arrangement on the floor, and returns how many desks it added. */
-  blocks(space: Space, want: number, least: number, levels?: ReturnType<Furnisher["spacings"]>) {
-    const winner = want < 1 ? null : this.arrange(space, want, least, levels);
+  blocks(space: Space, want: number, least: number, levels?: ReturnType<Furnisher["spacings"]>, fallback = true) {
+    let winner = want < 1 ? null : this.arrange(space, want, least, levels);
+    if (fallback && want > 0 && (!winner || winner.desks.length < want)) {
+      const other = this.arrange(space, want, least, levels, true);
+      if (other && (!winner || other.desks.length > winner.desks.length)) winner = other;
+    }
     if (!winner) return 0;
     this.lane = winner.lane;
     const start = this.seats;
@@ -1199,7 +1346,7 @@ class Furnisher {
     for (let index = drawnBooths + this.out.filter((item) => item.k === "booth").length; index < Math.min(this.brief.booth || 0, Math.floor(space.area / 60)); index += 1) this.wall(space, "booth");
     this.blocks(space, want, space.area > 90 ? 4 : 2);
     // The ends and corners the main direction could not use may still take a small block.
-    if (this.seats > start && this.seats - start < want) this.blocks(space, want - (this.seats - start), 2);
+    if (this.seats > start && this.seats - start < want) this.blocks(space, want - (this.seats - start), 2, undefined, false);
     const spare = space.area - (this.seats - start) * AREA_PER_DESK;
     const corners = Math.max(0, Math.min(this.option === "A" ? 3 : 6, Math.floor(spare / (this.option === "C" ? 35 : 50))));
     for (let index = 0; index < corners; index += 1) {
@@ -1400,22 +1547,29 @@ class Furnisher {
     return spare.room;
   }
 
-  /** True when no wall is long enough to build a room against, so rooms gather in a core. */
+  /** True when the facade is a curve, so rooms gather in a core and loose seating may follow the glass. */
   private curved(space: Space) {
-    return !space.edges.some((edge) => edge.length >= 4.8);
+    return curvedPlate(this.shell.outline[0] ?? space.ring);
   }
 
   /** Places lounge groups on the leftover curve, turned with the facade and kept off the desks. */
   private curveSeats(space: Space) {
     const centre = labelPoint(space);
     const taken = this.out.filter((item) => item.k === "desk" || item.k === "sofa");
+    const desk = this.out.find((item) => item.k === "desk");
+    const grid = desk ? snapQuarter((((desk.r % 1) + 1) % 1)) : 0;
     const spots = space.edges
       .map((edge) => {
         const along = edge.length / 2;
         const inset = 1.7;
         return { x: edge.a[0] + edge.u[0] * along + edge.n[0] * inset, y: edge.a[1] + edge.u[1] * along + edge.n[1] * inset, r: Math.atan2(-edge.n[0], edge.n[1]) / QUARTER, edge };
       })
-      .filter((spot) => pointInPolygon([spot.x, spot.y], space.ring))
+      .filter((spot) => {
+        if (!pointInPolygon([spot.x, spot.y], space.ring)) return false;
+        const q = snapQuarter(quarterOf(Math.atan2(spot.edge.u[1], spot.edge.u[0])));
+        const across = snapQuarter(grid + 0.5);
+        return !sameQuarter(q, grid) && !sameQuarter(q, across);
+      })
       .sort((left, right) => {
         const room = (spot: { x: number; y: number }) => Math.min(12, ...taken.map((item) => gap([item.x, item.y], [spot.x, spot.y])), gap([spot.x, spot.y], [centre.x, centre.y]));
         return room(right) - room(left);
@@ -1728,7 +1882,7 @@ function furnishOnce(source: LayoutDoc, brief: Brief, option: OptionId, variatio
     `Furnished ${furnished} rooms by the names on the drawing. The drawn walls, columns, doors, and rooms were not changed.`,
     ...(seats ? [`Planned ${seats} workstations on ${Math.round(shell.net * SQFT_PER_M2).toLocaleString("en-IN")} sq ft of carpet area, which is ${Math.round((shell.net * SQFT_PER_M2) / seats)} sq ft each${brief.density ? `, against ${brief.density} in the brief` : ""}.`] : []),
     ...(main ? [`Desks in ${main.space.room.name || "the open floor"} stand in ${main.blocks} team ${main.blocks > 1 ? "blocks" : "block"} of ${main.spacing.width} m desks, with ${(main.spacing.gap + CHAIRS).toFixed(1)} m between worktops and ${main.spacing.cross.toFixed(1)} m cross aisles.${main.across ? " The rows run at right angles to the windows, so screens stay free of glare." : ""}`] : []),
-    ...(work.cored ? ["Curved floor: rooms sit in a central core, desks keep the ring of daylight, and the leftover curve is used for seating."] : []),
+    ...(work.cored && curvedPlate(shell.outline[0] ?? []) ? ["Curved floor: rooms sit in a central core, desks keep the ring of daylight, and the leftover curve is used for seating."] : []),
     ...(work.added.length ? [`Added ${work.added.length} rooms inside the open floor: ${list(work.added.map((room) => room.name!))}.`] : []),
     ...(seats < brief.ws ? [`This floor takes ${seats} workstations, against ${brief.ws} in the brief. ${!work.open ? "The drawing has no open work area." : option === "C" ? "Premium keeps its 1.4 m desks and wide aisles instead of squeezing in the rest. Optimized and Balanced use closer spacing and may seat more." : "The rest do not fit with clear aisles."}`] : []),
     ...(unknown.length ? [`Left empty because the drawing does not say what they are for: ${list([...new Set(unknown)].slice(0, 8))}. Rename a room and generate again to furnish it.`] : []),
