@@ -1,4 +1,4 @@
-import { LIMITS, SQFT_PER_M2 } from "./catalog";
+import { generateBlockReason, LIMITS, SQFT_PER_M2 } from "./catalog";
 import { studioFloorFromArea } from "@/lib/api";
 import { FLOOR_SHAPES, floorShapeOf, shapeFill } from "./viditShapes";
 
@@ -63,6 +63,65 @@ export function floorFromLaunch(launch: Pick<StudioLaunch, "areaSqft" | "lengthF
 export function capacityOf(areaSqft: number, density: number) {
   if (!(areaSqft > 0) || !(density > 0)) return 0;
   return Math.floor(areaSqft / density + 1e-6);
+}
+
+export type LayoutFeasibility = {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+};
+
+export type FeasibilityInput = {
+  areaSqft: number;
+  seats: number;
+  density: number;
+  lengthFt?: number;
+  widthFt?: number;
+  drawnWidthM?: number;
+  drawnDepthM?: number;
+};
+
+function rawFloorSize(input: FeasibilityInput) {
+  if (input.drawnWidthM && input.drawnDepthM) return { width: input.drawnWidthM, depth: input.drawnDepthM };
+  if (input.lengthFt && input.widthFt) return { width: input.lengthFt * 0.3048, depth: input.widthFt * 0.3048 };
+  const squareMetres = Math.max(0.01, input.areaSqft) * 0.09290304;
+  const ratio = 30 / 18;
+  const width = Math.sqrt(squareMetres * ratio);
+  return { width, depth: squareMetres / width };
+}
+
+/** Cheap checks that can run while the brief is being typed, before a layout is planned. */
+export function checkLayoutFeasibility(input: FeasibilityInput): LayoutFeasibility {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const drawn = Boolean(input.drawnWidthM && input.drawnDepthM);
+  if (!drawn && !(input.areaSqft > 0) && !(input.lengthFt && input.widthFt)) {
+    errors.push("Enter a carpet area, or both length and width, before generating layouts.");
+  }
+  if (!(input.seats > 0)) errors.push("Enter the number of people before generating layouts.");
+  else if (input.seats < LIMITS.ws[0] || input.seats > LIMITS.ws[1]) {
+    errors.push(`People must be between ${LIMITS.ws[0]} and ${LIMITS.ws[1]} before generating layouts.`);
+  }
+  if (!(input.density > 0)) errors.push("Enter the density before generating layouts.");
+  else if (input.density < LIMITS.density[0] || input.density > LIMITS.density[1]) {
+    errors.push(`Density must be between ${LIMITS.density[0]} and ${LIMITS.density[1]} sq ft per person.`);
+  }
+  const size = rawFloorSize(input);
+  if (drawn || input.areaSqft > 0 || (input.lengthFt && input.widthFt)) {
+    const blocked = generateBlockReason(size.width, size.depth);
+    if (blocked) errors.push(blocked);
+  }
+  const holds = capacityOf(input.areaSqft, input.density);
+  if (holds > 0 && input.seats > holds) {
+    warnings.push(
+      `${Math.round(input.seats)} people need ${Math.round(input.seats * input.density).toLocaleString("en-IN")} sq ft at this density, but the floor is ${Math.round(input.areaSqft).toLocaleString("en-IN")} sq ft and holds ${holds}. Generate Layouts will still plan and report what fits.`,
+    );
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+export function feasibilitySummary(report: LayoutFeasibility) {
+  return report.errors[0] || report.warnings[0] || "";
 }
 
 export function blankMeasure(value: number | string | null | undefined) {

@@ -5,7 +5,7 @@ import { activateKnowledge } from "@/knowledge/catalogSync";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import type { RulePack } from "@/compliance/types";
 import { densitySqftOf, seatRange, topo } from "@/knowledge/rules";
-import { generateBlockReason, isRoom, SQFT_PER_M2 } from "./catalog";
+import { isRoom, SQFT_PER_M2 } from "./catalog";
 import { createStudioState, parseProjectFile, slimState } from "./document";
 import { thumbnailSvg } from "./draw";
 import { planDxf } from "./exportPlan";
@@ -15,7 +15,9 @@ import { planSvg, sheetSvg, svgPng } from "./sheet";
 import {
   blankMeasure,
   capacityOf,
+  checkLayoutFeasibility,
   clampLaunch,
+  feasibilitySummary,
   dimsFromCarpet,
   floorFromLaunch,
   PROFILE_ROLES,
@@ -175,11 +177,10 @@ export function ViditStudio({
   const [busy, setBusy] = useState(false);
   const [planNote, setPlanNote] = useState("");
   const [planReady, setPlanReady] = useState<OptionId[]>([]);
-  const [liveBusy, setLiveBusy] = useState(false);
+  const [staleInputs, setStaleInputs] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
   const [topView, setTopView] = useState(false);
-  const [liveSvg, setLiveSvg] = useState("");
   const [heroSvg, setHeroSvg] = useState("");
   const [hero3d, setHero3d] = useState("");
   const [sheetPrint, setSheetPrint] = useState("");
@@ -192,9 +193,6 @@ export function ViditStudio({
   const camFrame = useRef(0);
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const planningRun = useRef<AbortController | null>(null);
-  const regenTimer = useRef(0);
-  const pendingRegen = useRef<StudioState | null>(null);
-  const liveToken = useRef(0);
   const areaDraft = useRef(false);
   const dimTouched = useRef({ len: false, wid: false });
   const history = useRef<string[]>([]);
@@ -217,6 +215,8 @@ export function ViditStudio({
   const densitySqft = units === "m" ? density * SQFT_PER_M2 : density;
   const holds = capacityOf(areaSqft, densitySqft);
   const overCap = seats > holds && holds > 0;
+  const lengthFt = length ? Number(length) * (units === "m" ? 1 / 0.3048 : 1) : 0;
+  const widthFt = width ? Number(width) * (units === "m" ? 1 / 0.3048 : 1) : 0;
   const launch = useMemo(
     () =>
       clampLaunch({
@@ -226,16 +226,26 @@ export function ViditStudio({
         seats,
         density: Math.round(densitySqft),
         space,
-        lengthFt: length ? Number(length) * (units === "m" ? 3.28084 : 1) : undefined,
-        widthFt: width ? Number(width) * (units === "m" ? 3.28084 : 1) : undefined,
+        lengthFt: lengthFt || undefined,
+        widthFt: widthFt || undefined,
       }),
-    [areaSqft, densitySqft, length, profile.name, seats, space, spec.project, state.meta.proj, units, width],
+    [areaSqft, densitySqft, lengthFt, profile.name, seats, space, spec.project, state.meta.proj, widthFt],
   );
   const floor = floorFromLaunch(launch);
   const doc = state.opt[state.cur];
   const vacant = !doc.ents.length && !doc.shell;
   const page = view === "knowledge" || view === "settings";
   const solid = view === "3d" || view === "render";
+  const feasibility = checkLayoutFeasibility({
+    areaSqft: state.under ? areaSqftOf(doc.W, doc.D) : areaSqft,
+    seats,
+    density: densitySqft,
+    lengthFt: lengthFt || undefined,
+    widthFt: widthFt || undefined,
+    drawnWidthM: state.under ? doc.W : undefined,
+    drawnDepthM: state.under ? doc.D : undefined,
+  });
+  const liveSvg = `<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`;
 
   const applyTheme = useCallback((next: Theme) => {
     setTheme(next);
@@ -350,6 +360,7 @@ export function ViditStudio({
       if (control.signal.aborted) return null;
       const done = { ...next, opt };
       commit(done);
+      setStaleInputs(false);
       setStatus("Options A, B, and C are ready.");
       return done;
     } catch (error) {
@@ -436,19 +447,26 @@ export function ViditStudio({
       setDensity(units === "m" ? Number((filled.density / SQFT_PER_M2).toFixed(1)) : Math.round(filled.density));
       setSeats(filled.seats);
     }
+    const report = checkLayoutFeasibility({
+      areaSqft: filled?.areaSqft ?? areaSqft,
+      seats: filled?.seats ?? seats,
+      density: filled?.density ?? densitySqft,
+      lengthFt: filled?.lengthFt ?? (lengthFt || undefined),
+      widthFt: filled?.widthFt ?? (widthFt || undefined),
+    });
+    if (!report.ok) {
+      setStatus(report.errors[0]);
+      return false;
+    }
     const brief = briefFromInputs(
       filled
         ? clampLaunch({ ...launch, areaSqft: filled.areaSqft, seats: filled.seats, density: Math.round(filled.density), lengthFt: filled.lengthFt, widthFt: filled.widthFt })
         : launch,
     );
-    const blocked = generateBlockReason(brief.W, brief.D);
-    if (blocked) {
-      setStatus(blocked);
-      return false;
-    }
+    const planNote = report.warnings[0] ? `${report.warnings[0]} Planning options A, B, and C.` : "Planning options A, B, and C";
     setBusy(true);
-    setPlanNote("Planning options A, B, and C");
-    setStatus("Planning options A, B, and C");
+    setPlanNote(planNote);
+    setStatus(planNote);
     try {
       const next: StudioState = {
         ...state,
@@ -517,54 +535,6 @@ export function ViditStudio({
       window.clearTimeout(timer);
     };
   }, [compliancePacks, knowledge, state.look]);
-
-  useEffect(() => {
-    if (screen !== "requirements") return;
-    const token = ++liveToken.current;
-    const control = new AbortController();
-    const timer = window.setTimeout(() => {
-      setLiveBusy(true);
-      const fallback = `<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`;
-      if (file) {
-        if (token === liveToken.current) {
-          setLiveSvg(fallback);
-          setLiveBusy(false);
-        }
-        return;
-      }
-      try {
-        const brief = briefFromInputs(launch);
-        if (generateBlockReason(brief.W, brief.D)) {
-          if (token === liveToken.current) {
-            setLiveSvg(fallback);
-            setLiveBusy(false);
-          }
-          return;
-        }
-        void previewStudioLayoutAsync(brief, { look: state.look, rates: state.rates, building: state.building ?? studioBuilding() }, control.signal, knowledge, compliancePacks, shape)
-          .then((layout) => {
-            if (token === liveToken.current) {
-              setLiveSvg(planSvg(layout, state.look));
-              setLiveBusy(false);
-            }
-          })
-          .catch(() => {
-            if (control.signal.aborted || token !== liveToken.current) return;
-            setLiveSvg(fallback);
-            setLiveBusy(false);
-          });
-      } catch {
-        if (token === liveToken.current) {
-          setLiveSvg(fallback);
-          setLiveBusy(false);
-        }
-      }
-    }, 480);
-    return () => {
-      control.abort();
-      window.clearTimeout(timer);
-    };
-  }, [compliancePacks, file, knowledge, launch, screen, shape, state.building, state.look, state.rates]);
 
   useEffect(() => {
     if (!userOpen && !exportOpen) return;
@@ -666,11 +636,26 @@ export function ViditStudio({
     persistSettings({ ...settings, units: next });
   };
 
+  const reportFeasibility = (next: { areaSqft: number; seats: number; density: number; lengthFt?: number; widthFt?: number } = { areaSqft, seats, density: densitySqft, lengthFt, widthFt }) => {
+    const report = checkLayoutFeasibility({
+      areaSqft: state.under ? areaSqftOf(doc.W, doc.D) : next.areaSqft,
+      seats: next.seats,
+      density: next.density,
+      lengthFt: next.lengthFt || undefined,
+      widthFt: next.widthFt || undefined,
+      drawnWidthM: state.under ? doc.W : undefined,
+      drawnDepthM: state.under ? doc.D : undefined,
+    });
+    const summary = feasibilitySummary(report);
+    if (summary) setStatus(summary);
+    else if (screen === "studio") setStatus("Inputs updated. Click Generate Layouts to plan the floor.");
+    return report;
+  };
+
   const applyFloor = (
     source: FloorSyncSource,
     patch: Partial<{ areaSqft: number; lengthFt: number; widthFt: number; density: number; seats: number; shape: string }> = {},
     spaceId = space,
-    regenerate = screen === "studio",
   ) => {
     const next = syncFloorInputs(
       { areaSqft, lengthFt: feetOf(length), widthFt: feetOf(width), density: densitySqft, seats, shape },
@@ -690,95 +675,40 @@ export function ViditStudio({
     setWidth(showFeet(next.widthFt));
     areaDraft.current = blankMeasure(next.areaSqft);
     if (!areaDraft.current) dimTouched.current = { len: false, wid: false };
-    if (!regenerate) return;
-    if (state.under) {
-      if (source !== "density" && source !== "seats") return;
-      const drawn = state.opt[state.cur];
-      const brief = {
-        ...state.brief,
-        W: drawn.W,
-        D: drawn.D,
-        ws: clampStudioNumber(next.seats, "ws"),
-        density: clampStudioNumber(next.density, "density"),
-        typed: true,
-      };
-      const studio = { ...state, brief };
-      setState(studio);
-      regenerateSoon(studio);
-      return;
-    }
-    const brief = briefFromInputs(
-      clampLaunch({
-        ...launch,
-        areaSqft: next.areaSqft,
-        seats: next.seats,
-        density: Math.round(next.density),
-        lengthFt: next.lengthFt,
-        widthFt: next.widthFt,
-      }),
-    );
-    const studio = { ...state, brief };
-    setState(studio);
-    regenerateSoon(studio);
+    if (screen === "studio") setStaleInputs(true);
+    reportFeasibility({ areaSqft: next.areaSqft, seats: next.seats, density: next.density, lengthFt: next.lengthFt, widthFt: next.widthFt });
   };
 
   const pickSpace = (id: string) => {
     const next = spaceById(id);
     setSpace(id);
-    if (state.under) applyFloor("density", { density: densityDefaultFor(id) }, id, screen === "studio");
-    else applyFloor("area", { areaSqft }, id, screen === "studio");
+    if (state.under) applyFloor("density", { density: densityDefaultFor(id) }, id);
+    else applyFloor("area", { areaSqft }, id);
     setState((current) => ({ ...current, meta: { ...current.meta, proj: next.project } }));
   };
 
-  const runPendingRegen = () => {
-    const nextState = pendingRegen.current;
-    pendingRegen.current = null;
-    window.clearTimeout(regenTimer.current);
-    regenTimer.current = 0;
-    if (!nextState) return;
-    if (nextState.under) {
-      const source = nextState.opt[nextState.cur];
-      void planLayouts({ ...nextState, brief: { ...nextState.brief, W: source.W, D: source.D } }, source, "Updating options A, B, and C", null, false);
-      return;
-    }
-    const floorShape = shapeRef.current || null;
-    const source = boxShape(floorShape || "") ? null : shapedFloor(nextState.brief, floorShape);
-    void planLayouts(nextState, source, "Updating options A, B, and C", floorShape, false);
-  };
-
-  const regenerateSoon = (nextState: StudioState, wait = 720) => {
-    pendingRegen.current = nextState;
-    window.clearTimeout(regenTimer.current);
-    regenTimer.current = window.setTimeout(runPendingRegen, wait);
-  };
-
-  const flushRegen = () => {
-    if (!pendingRegen.current) return;
-    runPendingRegen();
-  };
-
   const generateNextLayouts = () => {
-    pendingRegen.current = null;
-    window.clearTimeout(regenTimer.current);
+    const report = reportFeasibility();
+    if (!report.ok) return;
     if (state.under) {
       const source = state.opt[state.cur];
       void planLayouts(
         { ...state, brief: { ...state.brief, W: source.W, D: source.D, ws: clampStudioNumber(seats, "ws"), density: clampStudioNumber(densitySqft, "density"), typed: true } },
         source,
-        "Planning the next three architect layouts",
+        report.warnings[0] ? `${report.warnings[0]} Planning the next three architect layouts.` : "Planning the next three architect layouts",
         null,
       );
       return;
     }
     const brief = briefFromInputs(launch);
-    const blocked = generateBlockReason(brief.W, brief.D);
-    if (blocked) {
-      setStatus(blocked);
-      return;
-    }
     const floorShape = shapeRef.current || null;
     const source = boxShape(floorShape || "") ? null : shapedFloor(brief, floorShape);
-    void planLayouts({ ...state, brief }, source, "Planning the next three architect layouts", floorShape);
+    void planLayouts(
+      { ...state, brief },
+      source,
+      report.warnings[0] ? `${report.warnings[0]} Planning the next three architect layouts.` : "Planning the next three architect layouts",
+      floorShape,
+    );
   };
 
   const updateInputs = (patch: { areaSqft?: number; seats?: number; density?: number; lengthFt?: number; widthFt?: number; name?: string; by?: string }) => {
@@ -806,7 +736,8 @@ export function ViditStudio({
       commit(next);
       return;
     }
-    regenerateSoon(next);
+    setStaleInputs(true);
+    reportFeasibility({ areaSqft: nextLaunch.areaSqft, seats: nextLaunch.seats, density: nextLaunch.density, lengthFt: nextLaunch.lengthFt, widthFt: nextLaunch.widthFt });
   };
 
   const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look) : sheetSvg(layout, state.look, state.meta, state.cur));
@@ -1054,7 +985,7 @@ export function ViditStudio({
               Plan your space
               <i className="dim" aria-hidden="true" />
             </h2>
-            <p>Pick a space type, enter three numbers, and watch the floor plan draw itself. You can change everything later in the studio.</p>
+            <p>Pick a space type and enter the brief. Create Layouts plans the floor after the numbers are checked. You can change everything later in the studio.</p>
           </div>
           <div className="types" id="types" role="radiogroup" aria-label="Space type">
             {SPACE_TYPES.map((item) => (
@@ -1258,7 +1189,7 @@ export function ViditStudio({
                 </button>
               </div>
             </form>
-            <aside className={`live${overCap ? " over" : ""}${liveSvg ? "" : " sample"}${liveBusy || busy ? " planning" : ""}`}>
+            <aside className={`live${overCap || !feasibility.ok ? " over" : ""}${liveSvg ? "" : " sample"}${busy ? " planning" : ""}`}>
               <div className="live-head">
                 <b id="liveTitle">{file ? "Uploaded drawing" : liveSvg ? "Your floor" : "Sample floor"}</b>
                 <span id="liveSize">
@@ -1278,11 +1209,13 @@ export function ViditStudio({
               <p id="capacity" role="status">
                 {file
                   ? "The uploaded drawing will be converted and planned as options A, B, and C."
-                  : overCap
-                    ? `${seats - holds} more than this density allows. The studio will still plan from your brief and report what fits.`
-                    : holds === seats
-                      ? "Everything fits, with no room to grow."
-                      : `Everything fits, with room for ${Math.max(0, holds - seats)} more.`}
+                  : feasibility.errors[0] ||
+                    feasibility.warnings[0] ||
+                    (overCap
+                      ? `${seats - holds} more than this density allows. The studio will still plan from your brief and report what fits.`
+                      : holds === seats
+                        ? "Everything fits, with no room to grow."
+                        : `Everything fits, with room for ${Math.max(0, holds - seats)} more.`)}
               </p>
             </aside>
           </div>
@@ -1368,7 +1301,7 @@ export function ViditStudio({
               <h3>Edit Inputs</h3>
               {state.under ? (
                 <p className="note" id="drawingInputs">
-                  Floor size and outline stay with the uploaded drawing. Density, capacity, and space type can still replan the interiors.
+                  Floor size and outline stay with the uploaded drawing. Density, capacity, and space type update the brief. Click Generate Layouts to plan the interiors.
                 </p>
               ) : null}
               <label className="field">
@@ -1399,20 +1332,20 @@ export function ViditStudio({
                     </button>
                   </span>
                 </span>
-                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => flushRegen()} />
+                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
               </label>
               <div className="pair">
                 <label className="field">
                   <span>
                     Length (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); flushRegen(); }} />
+                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
                 </label>
                 <label className="field">
                   <span>
                     Width (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); flushRegen(); }} />
+                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
                 </label>
               </div>
               <div className="pair">
@@ -1420,11 +1353,11 @@ export function ViditStudio({
                   <span>
                     <span className="u">{units === "m" ? "sq m" : "sq ft"}</span> each
                   </span>
-                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => flushRegen()} />
+                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
                 </label>
                 <label className="field">
                   {spec.field}
-                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} onBlur={() => flushRegen()} />
+                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} onBlur={() => reportFeasibility()} />
                 </label>
               </div>
               <label className="field">
@@ -1441,10 +1374,21 @@ export function ViditStudio({
                   </select>
                 </span>
               </label>
+              <div id="feasibility" className={`feasibility${feasibility.ok ? "" : " bad"}`} role="status">
+                {feasibility.errors.map((item) => (
+                  <p key={item}>{item}</p>
+                ))}
+                {feasibility.warnings.map((item) => (
+                  <p key={item} className="warn">
+                    {item}
+                  </p>
+                ))}
+                {feasibility.ok && staleInputs ? <p>Inputs updated. Click Generate Layouts to plan the floor.</p> : null}
+              </div>
               <button type="button" className="primary go" id="genInputs" disabled={busy} onClick={() => generateNextLayouts()}>
                 {busy ? "Planning…" : "Generate Layouts"}
               </button>
-              <p className="note">Each click plans the next three layouts with a different architect scheme and structure.</p>
+              <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p>
             </aside>
             <main className={`viewport${full ? " fs" : ""}`}>
               <div className="stagebar">

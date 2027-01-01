@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { SPACE_TYPES, capacityOf, clampLaunch, dimsFromCarpet, floorFromLaunch, seatsFromEngine, syncFloorInputs } from "../src/studio/studioOnboard";
+import { SPACE_TYPES, capacityOf, checkLayoutFeasibility, clampLaunch, dimsFromCarpet, floorFromLaunch, seatsFromEngine, syncFloorInputs } from "../src/studio/studioOnboard";
 import { shapeFill } from "../src/studio/viditShapes";
 
 describe("studio onboarding brief", () => {
@@ -14,6 +14,27 @@ describe("studio onboarding brief", () => {
   test("capacity follows carpet area and density", () => {
     assert.equal(capacityOf(14000, 100), 140);
     assert.equal(capacityOf(0, 100), 0);
+  });
+
+  test("accepts a brief that can be planned", () => {
+    const report = checkLayoutFeasibility({ areaSqft: 14000, seats: 130, density: 100, lengthFt: 150, widthFt: 90 });
+    assert.equal(report.ok, true);
+    assert.deepEqual(report.errors, []);
+    assert.deepEqual(report.warnings, []);
+  });
+
+  test("warns when seats exceed the floor capacity", () => {
+    const report = checkLayoutFeasibility({ areaSqft: 4000, seats: 80, density: 100 });
+    assert.equal(report.ok, true);
+    assert.equal(report.warnings.length, 1);
+    assert.match(report.warnings[0], /holds 40/);
+  });
+
+  test("blocks a brief that cannot be planned", () => {
+    assert.equal(checkLayoutFeasibility({ areaSqft: 0, seats: 40, density: 100 }).ok, false);
+    assert.match(checkLayoutFeasibility({ areaSqft: 14000, seats: 2, density: 100 }).errors[0], /between 4 and 800/);
+    assert.match(checkLayoutFeasibility({ areaSqft: 14000, seats: 40, density: 10 }).errors[0], /Density must be between/);
+    assert.match(checkLayoutFeasibility({ areaSqft: 14000, seats: 40, density: 100, lengthFt: 12, widthFt: 10 }).errors[0], /at least 6 × 5 m/);
   });
 
   test("length and width become a studio floor in metres", () => {
