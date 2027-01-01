@@ -32,6 +32,7 @@ import { boxShape, shapedFloor } from "./shapeShell";
 import { FLOOR_SHAPE_IDS, FLOOR_SHAPES, floorShapeOf, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
 import {
   activateStudioCore,
+  areaSqftOf,
   briefFromInputs,
   generateStudioLayoutsAsync,
   layoutsFromDrawing,
@@ -311,7 +312,7 @@ export function ViditStudio({
     next: StudioState,
     source?: LayoutDoc | null,
     note = "Planning options A, B, and C",
-    floorShape = shapeRef.current,
+    floorShape: FloorShapeId | string | null = shapeRef.current,
   ) => {
     const control = new AbortController();
     planningRun.current?.abort();
@@ -366,6 +367,40 @@ export function ViditStudio({
   };
 
   const generateFromInputs = async (sourceFile?: File | null) => {
+    if (sourceFile) {
+      setBusy(true);
+      setPlanNote("Reading the drawing and planning the floor");
+      setStatus("Reading the drawing and planning the floor");
+      try {
+        const next: StudioState = {
+          ...state,
+          building: state.building ?? studioBuilding(project?.city),
+          meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
+        };
+        const imported = await layoutsFromDrawing(sourceFile, densityDefaultFor(space), next);
+        const drawn = { ...next, brief: imported.brief, under: imported.under };
+        const drawingArea = areaSqftOf(imported.brief.W, imported.brief.D);
+        setArea(units === "m" ? Number((drawingArea / SQFT_PER_M2).toFixed(1)) : drawingArea);
+        setDensity(units === "m" ? Number((imported.brief.density / SQFT_PER_M2).toFixed(1)) : imported.brief.density);
+        setSeats(imported.brief.ws);
+        setLength(showFeet(imported.brief.W / 0.3048));
+        setWidth(showFeet(imported.brief.D / 0.3048));
+        setStatus("Planning layouts from the uploaded drawing.");
+        const done = await planLayouts(drawn, imported.planDoc, "Planning the uploaded floor", null);
+        if (!done) return false;
+        setStatus("Layouts were planned from the uploaded drawing.");
+        setView(settings.start);
+        setShowSource(false);
+        resetCam();
+        setScreen("studio");
+        return true;
+      } catch (error) {
+        setBusy(false);
+        setPlanNote("");
+        setStatus(error instanceof Error ? error.message : "The drawing could not be planned.");
+        return false;
+      }
+    }
     const filled =
       blankMeasure(areaSqft) && length && width
         ? syncFloorInputs(
@@ -386,32 +421,24 @@ export function ViditStudio({
         : launch,
     );
     const blocked = generateBlockReason(brief.W, brief.D);
-    if (blocked && !sourceFile) {
+    if (blocked) {
       setStatus(blocked);
       return false;
     }
     setBusy(true);
-    setPlanNote(sourceFile ? "Reading the drawing and planning the floor" : "Planning options A, B, and C");
-    setStatus(sourceFile ? "Reading the drawing and planning the floor" : "Planning options A, B, and C");
+    setPlanNote("Planning options A, B, and C");
+    setStatus("Planning options A, B, and C");
     try {
-      let next: StudioState = {
+      const next: StudioState = {
         ...state,
         brief,
+        under: null,
         building: state.building ?? studioBuilding(project?.city),
         meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
       };
-      let source: LayoutDoc | null = null;
-      if (sourceFile) {
-        const imported = await layoutsFromDrawing(sourceFile, brief, next);
-        next = { ...next, brief: imported.brief, under: imported.under };
-        source = imported.planDoc;
-        setStatus(imported.traced ? "Planning layouts from the uploaded drawing." : "Reference drawing attached. Planning from the numbers.");
-      } else {
-        next = { ...next, under: null };
-      }
-      const done = await planLayouts(next, source, sourceFile ? "Planning the uploaded floor" : "Planning options A, B, and C", shapeRef.current);
+      const done = await planLayouts(next, null, "Planning options A, B, and C", shapeRef.current);
       if (!done) return false;
-      setStatus(sourceFile ? (source ? "Layouts were planned from the uploaded drawing." : "Reference drawing attached. Layouts were planned from the numbers.") : "Options A, B, and C are ready.");
+      setStatus("Options A, B, and C are ready.");
       setView(settings.start);
       setShowSource(false);
       resetCam();
@@ -473,6 +500,13 @@ export function ViditStudio({
     const timer = window.setTimeout(() => {
       setLiveBusy(true);
       const fallback = `<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`;
+      if (file) {
+        if (token === liveToken.current) {
+          setLiveSvg(fallback);
+          setLiveBusy(false);
+        }
+        return;
+      }
       try {
         const brief = briefFromInputs(launch);
         if (generateBlockReason(brief.W, brief.D)) {
@@ -505,7 +539,7 @@ export function ViditStudio({
       control.abort();
       window.clearTimeout(timer);
     };
-  }, [compliancePacks, knowledge, launch, screen, shape, state.building, state.look, state.rates]);
+  }, [compliancePacks, file, knowledge, launch, screen, shape, state.building, state.look, state.rates]);
 
   useEffect(() => {
     if (!userOpen && !exportOpen) return;
@@ -630,7 +664,7 @@ export function ViditStudio({
     setWidth(showFeet(next.widthFt));
     areaDraft.current = blankMeasure(next.areaSqft);
     if (!areaDraft.current) dimTouched.current = { len: false, wid: false };
-    if (!regenerate) return;
+    if (!regenerate || state.under) return;
     const brief = briefFromInputs(
       clampLaunch({
         ...launch,
@@ -656,8 +690,13 @@ export function ViditStudio({
   const regenerateSoon = (nextState: StudioState) => {
     window.clearTimeout(regenTimer.current);
     regenTimer.current = window.setTimeout(() => {
+      if (nextState.under) {
+        const source = nextState.opt[nextState.cur];
+        void planLayouts({ ...nextState, brief: { ...nextState.brief, W: source.W, D: source.D } }, source, "Updating options A, B, and C", null);
+        return;
+      }
       const floorShape = shapeRef.current;
-      const source = nextState.under ? nextState.opt[nextState.cur] : boxShape(floorShape) ? null : shapedFloor(nextState.brief, floorShape);
+      const source = boxShape(floorShape) ? null : shapedFloor(nextState.brief, floorShape);
       void planLayouts(nextState, source, "Updating options A, B, and C", floorShape);
     }, 280);
   };
@@ -957,7 +996,7 @@ export function ViditStudio({
                 void generateFromInputs(file);
               }}
             >
-              <div className="nums">
+              <div className={`nums${file ? " from-drawing" : ""}`}>
                 <label className="num" htmlFor="area">
                   <svg viewBox="0 0 24 24">
                     <path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6" />
@@ -968,16 +1007,16 @@ export function ViditStudio({
                       Usable floor inside the walls
                     </span>
                     <span className="units" role="group" aria-label="Area unit">
-                      <button type="button" data-u="ft" aria-pressed={units === "ft"} onClick={() => switchUnits("ft")}>
+                      <button type="button" data-u="ft" aria-pressed={units === "ft"} disabled={Boolean(file)} onClick={() => switchUnits("ft")}>
                         sq ft
                       </button>
-                      <button type="button" data-u="m" aria-pressed={units === "m"} onClick={() => switchUnits("m")}>
+                      <button type="button" data-u="m" aria-pressed={units === "m"} disabled={Boolean(file)} onClick={() => switchUnits("m")}>
                         sq m
                       </button>
                     </span>
                   </span>
                   <span className="unit">
-                    <input type="number" min={units === "m" ? 10 : 100} max={1000000} step="any" inputMode="decimal" id="area" required={Boolean(length && width) ? false : true} value={area || ""} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                    <input type="number" min={units === "m" ? 10 : 100} max={1000000} step="any" inputMode="decimal" id="area" required={!file && !(length && width)} disabled={Boolean(file)} value={area || ""} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                     <em className="u">{units === "m" ? "sq m" : "sq ft"}</em>
                   </span>
                 </label>
@@ -1001,6 +1040,7 @@ export function ViditStudio({
                         inputMode="decimal"
                         id="len"
                         aria-label="Length"
+                        disabled={Boolean(file)}
                         value={length}
                         onChange={(event) => {
                           const next = event.target.value;
@@ -1025,6 +1065,7 @@ export function ViditStudio({
                         inputMode="decimal"
                         id="wid"
                         aria-label="Width"
+                        disabled={Boolean(file)}
                         value={width}
                         onChange={(event) => {
                           const next = event.target.value;
@@ -1051,7 +1092,7 @@ export function ViditStudio({
                     <span id="densHelp">{spec.dens}</span>
                   </span>
                   <span className="unit">
-                    <input type="number" min={1} step="any" inputMode="decimal" id="density" required value={density || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                    <input type="number" min={1} step="any" inputMode="decimal" id="density" required={!file} disabled={Boolean(file)} value={density || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                     <em className="u">{units === "m" ? "sq m" : "sq ft"}</em>
                   </span>
                 </label>
@@ -1064,7 +1105,7 @@ export function ViditStudio({
                     <span id="unitHelp">{spec.help}</span>
                   </span>
                   <span className="unit">
-                    <input type="number" min={1} max={5000} step={1} inputMode="numeric" id="seats" required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
+                    <input type="number" min={1} max={5000} step={1} inputMode="numeric" id="seats" required={!file} disabled={Boolean(file)} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
                     <em id="unitEm">{spec.unit}</em>
                   </span>
                 </label>
@@ -1076,7 +1117,7 @@ export function ViditStudio({
                     </b>
                     Outline of your floor
                   </span>
-                  <select id="r_shape" className="shapes" value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
+                  <select id="r_shape" className="shapes" disabled={Boolean(file)} value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
                         {FLOOR_SHAPES[id].name}
@@ -1105,7 +1146,7 @@ export function ViditStudio({
                 </svg>
                 <div className="file-copy">
                   <b id="fileName">{file ? file.name : "Upload drawings / plans"}</b>
-                  <p>Optional. PDF, image, DWG or DXF</p>
+                  <p>{file ? "This drawing will be read and planned as three layouts." : "Optional. PDF, image, DWG or DXF"}</p>
                 </div>
                 {file ? (
                   <button type="button" className="ghost" id="removeFile" onClick={() => setFile(null)}>
@@ -1117,6 +1158,11 @@ export function ViditStudio({
                 </button>
                 <input ref={fileRef} type="file" id="file" hidden accept=".dwg,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
               </div>
+              {file ? (
+                <div className="note" id="fileNote" role="status">
+                  The drawing is the priority. Floor shape, carpet area, length, width, density and capacity are not used.
+                </div>
+              ) : null}
               <div className="actions">
                 <button type="button" className="ghost" id="backProfile" onClick={() => setScreen("profile")}>
                   Back
@@ -1128,9 +1174,9 @@ export function ViditStudio({
             </form>
             <aside className={`live${overCap ? " over" : ""}${liveSvg ? "" : " sample"}${liveBusy || busy ? " planning" : ""}`}>
               <div className="live-head">
-                <b id="liveTitle">{liveSvg ? "Your floor" : "Sample floor"}</b>
+                <b id="liveTitle">{file ? "Uploaded drawing" : liveSvg ? "Your floor" : "Sample floor"}</b>
                 <span id="liveSize">
-                  {units === "m" ? `${floor.width.toFixed(1)} × ${floor.depth.toFixed(1)} m` : `${(floor.width / 0.3048).toFixed(0)} × ${(floor.depth / 0.3048).toFixed(0)} ft`}
+                  {file ? "Read on Create Layouts" : units === "m" ? `${floor.width.toFixed(1)} × ${floor.depth.toFixed(1)} m` : `${(floor.width / 0.3048).toFixed(0)} × ${(floor.depth / 0.3048).toFixed(0)} ft`}
                 </span>
               </div>
               <div id="livePlan" aria-hidden="true" dangerouslySetInnerHTML={{ __html: liveSvg }} />
@@ -1144,11 +1190,13 @@ export function ViditStudio({
                 <span id="meterCap">Holds {holds}</span>
               </div>
               <p id="capacity" role="status">
-                {overCap
-                  ? `${seats - holds} more than this density allows. The studio will still plan from your brief and report what fits.`
-                  : holds === seats
-                    ? "Everything fits, with no room to grow."
-                    : `Everything fits, with room for ${Math.max(0, holds - seats)} more.`}
+                {file
+                  ? "The uploaded drawing will be converted and planned as options A, B, and C."
+                  : overCap
+                    ? `${seats - holds} more than this density allows. The studio will still plan from your brief and report what fits.`
+                    : holds === seats
+                      ? "Everything fits, with no room to grow."
+                      : `Everything fits, with room for ${Math.max(0, holds - seats)} more.`}
               </p>
             </aside>
           </div>
@@ -1257,20 +1305,20 @@ export function ViditStudio({
                     </button>
                   </span>
                 </span>
-                <input type="number" id="s_area" min={100} max={1000000} step="any" required={Boolean(length && width) ? false : true} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
               </label>
               <div className="pair">
                 <label className="field">
                   <span>
                     Length (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_len" min={1} max={5000} step="any" value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
+                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
                 </label>
                 <label className="field">
                   <span>
                     Width (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_wid" min={1} max={5000} step="any" value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
+                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => commitBlankArea()} />
                 </label>
               </div>
               <div className="pair">
@@ -1278,18 +1326,18 @@ export function ViditStudio({
                   <span>
                     <span className="u">{units === "m" ? "sq m" : "sq ft"}</span> each
                   </span>
-                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                  <input type="number" id="s_density" min={1} step="any" required={!state.under} disabled={Boolean(state.under)} value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                 </label>
                 <label className="field">
                   {spec.field}
-                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
+                  <input type="number" id="s_seats" min={1} max={5000} step={1} required={!state.under} disabled={Boolean(state.under)} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
                 </label>
               </div>
               <label className="field">
                 Floor shape
                 <span className="shape-pick">
                   <i className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeIconSvg(shape) }} />
-                  <select id="shape" className="shapes" value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
+                  <select id="shape" className="shapes" disabled={Boolean(state.under)} value={shape} onChange={(event) => applyFloor("shape", { shape: floorShapeOf(event.target.value) })}>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
                         {FLOOR_SHAPES[id].name}

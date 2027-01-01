@@ -159,6 +159,8 @@
 .option { transition: border-color .18s ease, background-color .18s ease, transform .18s ease; }
 .option:hover { transform: translateY(-1px); }
 .drawing-host svg { transition: opacity .22s ease; }
+.nums.from-drawing { opacity: .55; }
+.nums.from-drawing input, .nums.from-drawing select, .nums.from-drawing button { cursor: not-allowed; }
 
 .vidit-boot { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; background: #0c121b; color: #edf3f8; font: 15px/1.5 'Hanken Grotesk', Inter, system-ui, sans-serif; }
 .vidit-boot svg { width: 48px; height: 48px; animation: in-zoom .7s cubic-bezier(.16,1,.3,1) both; }

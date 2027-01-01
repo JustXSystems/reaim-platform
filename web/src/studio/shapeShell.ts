@@ -270,3 +270,8 @@ export function floorSource(brief: Pick<Brief, "W" | "D">, source: LayoutDoc | n
   if (source && (source.shell || hasPlanGeometry(source) || source.ents.some(isRoom))) return source;
   return shapedFloor(brief, shape);
 }
+
+/** True when a converted drawing, not a chosen floor shape, should drive planning. */
+export function drawingOwnsFloor(source: LayoutDoc | null | undefined) {
+  return Boolean(source && (source.shell || hasPlanGeometry(source) || source.ents.some(isRoom)));
+}

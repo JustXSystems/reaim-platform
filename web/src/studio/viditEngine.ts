@@ -7,18 +7,20 @@ import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantP
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
-import { completeBrief, createStudioState, planBrief } from "./document";
+import { completeBrief, createStudioState, shellBrief } from "./document";
 import { hasPlanGeometry } from "./layout";
 import { fitAll, fitFor, fitOut } from "./outfit";
 import { planStudioFloor } from "./planFile";
 import { rememberStudioIds } from "./ids";
-import { readFloorPlan } from "./importPlan";
+import { readFloorPlan, type CropBox } from "./importPlan";
 import { convertUnderlay } from "./tracePlan";
 import { designReview } from "./review";
 import { metrics } from "./analysis";
-import { floorFromLaunch, type StudioLaunch } from "./studioOnboard";
+import { capacityOf, floorFromLaunch, type StudioLaunch } from "./studioOnboard";
+import { peopleAt } from "./spaceProgram";
 import { floorSource, shapedFloor } from "./shapeShell";
 import type { Brief, LayoutDoc, Look, OptionId, StudioState, Underlay } from "./types";
+import type { Shell } from "./shell";
 
 export const VIDIT_OPTIONS = {
   A: { name: "Efficient", color: "#84b9a6" },
@@ -42,6 +44,15 @@ export function briefFromInputs(launch: Pick<StudioLaunch, "areaSqft" | "seats" 
   });
 }
 
+const drawnFloor = (doc?: LayoutDoc | null) => Boolean(doc && (doc.shell || hasPlanGeometry(doc) || doc.ents.some(isRoom)));
+
+/** An uploaded drawing keeps its own size, even if the form still holds carpet area. */
+function briefForDrawnFloor(brief: Brief, drawn: LayoutDoc | null | undefined): Brief {
+  if (!drawnFloor(drawn) || !drawn) return brief;
+  if (Math.abs(drawn.W - brief.W) < 0.05 && Math.abs(drawn.D - brief.D) < 0.05) return brief;
+  return { ...brief, W: drawn.W, D: drawn.D };
+}
+
 export function generateStudioLayouts(
   brief: Brief,
   state: Pick<StudioState, "look" | "rates"> & { building?: StudioState["building"] },
@@ -49,17 +60,17 @@ export function generateStudioLayouts(
   source?: LayoutDoc | null,
   shape?: string | null,
 ): Record<OptionId, LayoutDoc> {
-  const drawn = floorSource(brief, source, shape);
-  const blocked = generateBlockReason(brief.W, brief.D);
-  if (blocked && !(drawn && (drawn.shell || hasPlanGeometry(drawn)))) {
+  const drawn = floorSource(brief, source, source ? null : shape);
+  const planBrief = briefForDrawnFloor(brief, drawn);
+  const blocked = generateBlockReason(planBrief.W, planBrief.D);
+  if (blocked && !drawnFloor(drawn)) {
     throw new Error(blocked);
   }
   const building = state.building ?? defaultContext();
-  const planned =
-    drawn && (drawn.shell || hasPlanGeometry(drawn) || drawn.ents.some(isRoom))
-      ? compliantOptionsFromPlan(brief, { ...drawn, W: brief.W, D: brief.D }, variation, building)
-      : compliantOptions(brief, variation, building);
-  return fitAll(planned, fitFor({ brief, look: state.look, rates: state.rates, building }));
+  const planned = drawnFloor(drawn) && drawn
+    ? compliantOptionsFromPlan(planBrief, { ...drawn, W: drawn.W, D: drawn.D }, variation, building)
+    : compliantOptions(planBrief, variation, building);
+  return fitAll(planned, fitFor({ brief: planBrief, look: state.look, rates: state.rates, building }));
 }
 
 export function previewStudioLayout(
@@ -112,9 +123,10 @@ export async function generateStudioLayoutsAsync(
   packs?: RulePack[] | null,
   shape?: string | null,
 ): Promise<Record<OptionId, LayoutDoc>> {
-  const drawn = floorSource(brief, source, shape);
-  const blocked = generateBlockReason(brief.W, brief.D);
-  if (blocked && !(drawn && (drawn.shell || hasPlanGeometry(drawn)))) {
+  const drawn = floorSource(brief, source, source ? null : shape);
+  const planBrief = briefForDrawnFloor(brief, drawn);
+  const blocked = generateBlockReason(planBrief.W, planBrief.D);
+  if (blocked && !drawnFloor(drawn)) {
     throw new Error(blocked);
   }
   const building = state.building ?? defaultContext();
@@ -122,12 +134,12 @@ export async function generateStudioLayoutsAsync(
   const ids = drawn ? drawn.ents.map((entity) => entity.id) : [];
   rememberStudioIds(drawn ? [drawn] : []);
   await planStudioFloor(
-    brief,
+    planBrief,
     drawn,
     variation,
     building,
     ids,
-    fitFor({ brief, look: state.look, rates: state.rates, building }),
+    fitFor({ brief: planBrief, look: state.look, rates: state.rates, building }),
     knowledge,
     packs,
     ["A", "B", "C"],
@@ -140,22 +152,55 @@ export async function generateStudioLayoutsAsync(
   return planned;
 }
 
+const clampFloor = (value: number, min: number) => Math.min(200, Math.max(min, value));
+
+/** Size of an uploaded drawing. Form carpet area and length are never used. */
+export function drawingFloorSize(plan: { suggestedWidth?: number; suggestedDepth?: number; crop: CropBox }) {
+  const crop = plan.crop;
+  const readWidth = plan.suggestedWidth && plan.suggestedWidth >= 2 ? plan.suggestedWidth : 0;
+  const readDepth = plan.suggestedDepth && plan.suggestedDepth >= 2 ? plan.suggestedDepth : 0;
+  if (readWidth && readDepth) {
+    return { width: clampFloor(readWidth, 2), depth: clampFloor(readDepth, 2) };
+  }
+  if (readWidth) {
+    const scale = readWidth / Math.max(crop[2], 1);
+    return { width: clampFloor(readWidth, 2), depth: clampFloor(crop[3] * scale, 2) };
+  }
+  if (readDepth) {
+    const scale = readDepth / Math.max(crop[3], 1);
+    return { width: clampFloor(crop[2] * scale, 2), depth: clampFloor(readDepth, 2) };
+  }
+  const longest = Math.max(crop[2], crop[3], 1);
+  const scale = 30 / longest;
+  return { width: clampFloor(crop[2] * scale, 2), depth: clampFloor(crop[3] * scale, 2) };
+}
+
+/** Headcount and floor size come from the drawing, not from the numbers typed beside it. */
+export function briefFromDrawing(width: number, depth: number, density: number, shell?: Shell | null): Brief {
+  const densitySqft = Math.max(1, Math.round(density) || 100);
+  if (shell) {
+    return shellBrief(shell, completeBrief({ W: shell.W || width, D: shell.D || depth, density: densitySqft, ws: peopleAt(shell.net, densitySqft), typed: false }));
+  }
+  const areaSqft = Math.round(width * depth * SQFT_PER_M2);
+  const seats = Math.max(1, capacityOf(areaSqft, densitySqft));
+  return completeBrief({ W: width, D: depth, ws: seats, density: densitySqft, typed: false });
+}
+
 export async function layoutsFromDrawing(
   file: File,
-  brief: Brief,
+  density: number,
   state: Pick<StudioState, "cur">,
-): Promise<{ planDoc: LayoutDoc | null; under: Underlay; brief: Brief; traced: boolean }> {
+): Promise<{ planDoc: LayoutDoc; under: Underlay; brief: Brief; traced: true }> {
   const imported = await readFloorPlan(file);
-  const width = Math.min(200, Math.max(2, imported.suggestedWidth || brief.W));
+  const size = drawingFloorSize(imported);
   const crop = imported.crop;
-  const scale = width / Math.max(crop[2], 1);
-  const height = Math.min(200, Math.max(2, imported.suggestedDepth || crop[3] * scale));
+  const scale = size.width / Math.max(crop[2], 1);
   const under: Underlay = {
     src: imported.src,
     name: imported.name,
     o: state.cur,
-    W: width,
-    D: height,
+    W: size.width,
+    D: size.depth,
     x: -crop[0] * scale,
     y: -crop[1] * scale,
     w: imported.width * scale,
@@ -166,24 +211,26 @@ export async function layoutsFromDrawing(
     imageHeight: imported.height,
     cad: imported.cad,
   };
-  const nextBrief = planBrief(width, height, brief);
+  let traced;
   try {
-    const traced = await convertUnderlay(under);
-    const planDoc: LayoutDoc = {
-      W: width,
-      D: height,
-      ents: traced.entities,
-      fin: "signature",
-      notes: [`Converted from ${under.name}. Rooms keep drawing labels where they were read.`, ...(traced.shell?.issues ?? [])],
-      ...(traced.shell ? { shell: traced.shell } : {}),
-    };
-    if (planDoc.shell || hasPlanGeometry(planDoc) || planDoc.ents.some(isRoom)) {
-      return { planDoc, under, brief: nextBrief, traced: true };
-    }
-  } catch {
-    // The drawing stays as a reference if the engine cannot read walls from it.
+    traced = await convertUnderlay(under);
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : `${file.name} could not be read as a floor plan.`);
   }
-  return { planDoc: null, under, brief, traced: false };
+  const width = traced.shell?.W || size.width;
+  const depth = traced.shell?.D || size.depth;
+  const planDoc: LayoutDoc = {
+    W: width,
+    D: depth,
+    ents: traced.entities,
+    fin: "signature",
+    notes: [`Converted from ${under.name}. Rooms keep drawing labels where they were read.`, ...(traced.shell?.issues ?? [])],
+    ...(traced.shell ? { shell: traced.shell } : {}),
+  };
+  if (!drawnFloor(planDoc)) {
+    throw new Error(`${file.name} could not be read as a floor. Use a clearer DWG, DXF, PDF or image of the plan.`);
+  }
+  return { planDoc, under: { ...under, W: width, D: depth }, brief: briefFromDrawing(width, depth, density, planDoc.shell), traced: true };
 }
 
 export function optionSummary(doc: LayoutDoc, look: Look, rates: Record<string, number>, budget: number) {

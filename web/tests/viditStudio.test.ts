@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { briefFromInputs, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
+import { briefFromDrawing, briefFromInputs, drawingFloorSize, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
+import { drawingOwnsFloor, shapedFloor } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
 import { FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
 import { runPlanJob } from "../src/studio/planJob";
@@ -67,6 +68,39 @@ describe("html studio wiring", () => {
     assert.ok(preview.shell);
     assert.ok(preview.ents.length > 0);
     assert.ok(preview.ents.filter((entity) => entity.k !== "other").every((entity) => inOutline(preview.shell!, [entity.x, entity.y])));
+  });
+
+  test("sizes an uploaded drawing without using the form carpet area", () => {
+    const sized = drawingFloorSize({ suggestedWidth: 12, suggestedDepth: 8, crop: [0, 0, 1200, 800] });
+    assert.equal(sized.width, 12);
+    assert.equal(sized.depth, 8);
+    const guessed = drawingFloorSize({ crop: [0, 0, 600, 400] });
+    assert.equal(guessed.width, 30);
+    assert.equal(guessed.depth, 20);
+  });
+
+  test("builds the brief from the drawing, not from typed seats", () => {
+    const brief = briefFromDrawing(12, 8, 100);
+    assert.equal(brief.W, 12);
+    assert.equal(brief.D, 8);
+    assert.ok(brief.ws > 0);
+    assert.equal(brief.typed, false);
+  });
+
+  test("plans three layouts from a drawn floor and ignores a chosen L shape", () => {
+    const form = briefFromInputs({ areaSqft: 14000, seats: 130, density: 100, lengthFt: 150, widthFt: 90 });
+    const drawing = briefFromDrawing(12, 8, 100);
+    const source = shapedFloor(drawing, "U");
+    assert.ok(source);
+    assert.equal(drawingOwnsFloor(source), true);
+    const look = defaultLook();
+    const planned = generateStudioLayouts(form, { look, rates: {}, building: undefined }, 0, source, "L");
+    for (const option of ["A", "B", "C"] as const) {
+      assert.equal(planned[option].W, source!.W);
+      assert.equal(planned[option].D, source!.D);
+      assert.ok(planned[option].ents.length > 0);
+      assert.ok(planned[option].shell);
+    }
   });
 });
 

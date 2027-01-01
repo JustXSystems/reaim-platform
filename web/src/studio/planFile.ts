@@ -126,6 +126,6 @@ export async function planStudioFloor(
   signal?: AbortSignal,
 ) {
   const drawn = hasDrawnFloor(source);
-  const doc = drawn && source ? { ...source, W: brief.W, D: brief.D } : emptyPlanDoc(brief);
+  const doc = drawn && source ? { ...source, W: source.W, D: source.D } : emptyPlanDoc(brief);
   await planDrawnFloor(brief, doc, variation, context, ids, fit, knowledge, packs, options, onReady, signal, !drawn);
 }
