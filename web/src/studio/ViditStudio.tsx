@@ -15,6 +15,7 @@ import { formatPlanArea, formatPlanSpan, type PlanUnits } from "./planUnits";
 import { planSvg, sheetSvg, svgPng } from "./sheet";
 import { ViditSlider, type ViditSliderHandle } from "./ViditSliderView";
 import { previousSliderLayout } from "./viditSlider";
+import { readPanelOpen, writePanelOpen } from "./studioPanel";
 import { useViditFeatures } from "./ViditFeature";
 import { ViditIntelReport } from "./ViditIntel";
 import { ViditSettingsPane } from "./ViditSettingsPane";
@@ -234,6 +235,7 @@ export function ViditStudio({
   const [staleInputs, setStaleInputs] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(readPanelOpen);
   const [topView, setTopView] = useState(false);
   const [heroSvg, setHeroSvg] = useState("");
   const [hero3d, setHero3d] = useState("");
@@ -270,6 +272,7 @@ export function ViditStudio({
   const setView = setViewPick;
   const cur = firstVisibleOption(features, state.cur);
   const doc = state.opt[cur];
+  const panelShut = show("studio.panel") && show("studio.panelToggle") && on("studio.panelToggle") && !panelOpen;
 
   const spec = spaceById(space);
   const areaSqft = units === "m" ? area * SQFT_PER_M2 : area;
@@ -326,6 +329,10 @@ export function ViditStudio({
   const persistSettings = (next: ViditSettings) => {
     setSettings(next);
     window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  };
+
+  const setPanel = (open: boolean) => {
+    setPanelOpen(writePanelOpen(open));
   };
 
   const remember = (next: StudioState) => {
@@ -761,7 +768,10 @@ export function ViditStudio({
       } else if ((key === "+" || key === "=") && featureOn(features, "keys.zoom")) zoomCam(1.3);
       else if (key === "-" && featureOn(features, "keys.zoom")) zoomCam(1 / 1.3);
       else if (key === "0" && featureOn(features, "keys.zoom")) resetCam();
-      else if (view === "slider" && featureOn(features, "slider.keys") && !(event.target as HTMLElement).closest(".vidit-slider-handle")) {
+      else if (key === "[" && featureOn(features, "studio.panel") && featureOn(features, "studio.panelToggle")) {
+        event.preventDefault();
+        setPanel(!panelOpen);
+      } else if (view === "slider" && featureOn(features, "slider.keys") && !(event.target as HTMLElement).closest(".vidit-slider-handle")) {
         if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
           event.preventDefault();
           sliderRef.current?.nudge(event.key, event.shiftKey);
@@ -1602,10 +1612,44 @@ export function ViditStudio({
             </div>
           </header>
           ) : null}
-          <div className={`studio-grid${show("studio.panel") ? "" : " no-panel"}`} id="grid">
+          <div className={`studio-grid${show("studio.panel") ? "" : " no-panel"}${panelShut ? " panel-shut" : ""}`} id="grid">
             {show("studio.panel") ? (
-            <aside className="project" id="panel">
-              <h3>Project</h3>
+            <aside className={`project${panelShut ? " shut" : ""}`} id="panel">
+              <div className="project-head">
+                {show("studio.panelToggle") ? (
+                  <button
+                    type="button"
+                    className="project-toggle"
+                    aria-expanded={!panelShut}
+                    aria-controls="panelBody"
+                    disabled={!on("studio.panelToggle")}
+                    title={panelShut ? "Open project panel ([)" : "Collapse project panel ([)"}
+                    onClick={() => setPanel(panelShut)}
+                  >
+                    {panelShut ? "›" : "‹"}
+                    <span className="sr-only">{panelShut ? "Open project panel" : "Collapse project panel"}</span>
+                  </button>
+                ) : null}
+                {panelShut ? (
+                  <button type="button" className="project-rail" onClick={() => setPanel(true)} disabled={!on("studio.panelToggle")}>
+                    Inputs
+                  </button>
+                ) : (
+                  <h3>Project</h3>
+                )}
+              </div>
+              {panelShut ? (
+                <div className="project-rail-body">
+                  {state.meta.proj ? <p className="project-rail-name">{state.meta.proj}</p> : null}
+                  {!feasibility.ok ? <i className="project-rail-warn" title="Inputs need attention" /> : staleInputs ? <i className="project-rail-stale" title="Inputs updated" /> : null}
+                  {show("studio.generateInputs") ? (
+                    <button type="button" className="primary go" id="genInputs" disabled={busy || !on("studio.generateInputs")} onClick={() => generateNextLayouts()}>
+                      {busy ? "…" : "Plan"}
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+              <div className="project-body" id="panelBody">
               {show("studio.projectName") ? (
               <label className="field">
                 Project name
@@ -1619,12 +1663,15 @@ export function ViditStudio({
               </label>
               ) : null}
               {!vacant && currentSummary && intelHere("project") ? (
-                <ViditIntelReport summary={currentSummary} features={features} page="project" compact />
+                <details className="project-intel">
+                  <summary>Intelligence</summary>
+                  <ViditIntelReport summary={currentSummary} features={features} page="project" compact />
+                </details>
               ) : null}
               {show("studio.editInputs") ? <h3>Edit Inputs</h3> : null}
               {show("studio.drawingInputs") && state.under ? (
                 <p className="note" id="drawingInputs">
-                  Floor size and outline stay with the uploaded drawing. Density, capacity, and space type update the brief. Click Generate Layouts to plan the interiors.
+                  Floor size stays with the uploaded drawing.
                 </p>
               ) : null}
               {show("studio.space") ? (
@@ -1718,7 +1765,7 @@ export function ViditStudio({
                 </span>
               </label>
               ) : null}
-              {show("studio.feasibility") ? (
+              {show("studio.feasibility") && (!feasibility.ok || feasibility.warnings.length || staleInputs) ? (
               <div id="feasibility" className={`feasibility${feasibility.ok ? "" : " bad"}`} role="status">
                 {feasibility.errors.map((item) => (
                   <p key={item}>{item}</p>
@@ -1743,14 +1790,8 @@ export function ViditStudio({
                 )}
               </button>
               ) : null}
-              {show("studio.planNote") ? <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p> : null}
-              {show("studio.drawingNotes") && doc.notes.length ? (
-                <div className="note" id="drawingNotes">
-                  {doc.notes.map((item) => (
-                    <p key={item}>{item}</p>
-                  ))}
-                </div>
-              ) : null}
+              </div>
+              )}
             </aside>
             ) : null}
             <main className={`viewport${full ? " fs" : ""}`}>
@@ -1946,7 +1987,7 @@ export function ViditStudio({
           ) : null}
           {show("studio.statusbar") ? (
           <footer className="statusbar">
-            <span>Keys: 1 to 6 views · A B C options · + − 0 zoom</span>
+            <span>Keys: 1 to 6 views · A B C options · + − 0 zoom · [ panel</span>
             <span id="status" role="status">
               {busy ? `${planNote || "Planning…"}${planDetail ? ` · ${planDetail}` : ""}` : status}
             </span>

@@ -115,8 +115,7 @@ export type FeatureId =
   | "studio.drawingInputs"
   | "studio.feasibility"
   | "studio.generateInputs"
-  | "studio.planNote"
-  | "studio.drawingNotes"
+  | "studio.panelToggle"
   | "studio.stagebar"
   | "studio.fsViews"
   | "studio.source"
@@ -176,7 +175,7 @@ export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }
   { id: "profile", label: "Profile page", hint: "Introduction, hero, and the Get started form." },
   { id: "requirements", label: "Plan your space", hint: "Space types, brief fields, drawing upload, and the live preview." },
   { id: "studio", label: "Studio chrome", hint: "Header, toolbar, export, save, and generate." },
-  { id: "project", label: "Project panel", hint: "Edit Inputs, drawing notes, feasibility, and Generate Layouts." },
+  { id: "project", label: "Project panel", hint: "Project details, Edit Inputs, feasibility, Generate Layouts, and collapse." },
   { id: "stage", label: "Canvas tools", hint: "Zoom, fit, uploaded plan, labels, dimensions, and full screen." },
   { id: "options", label: "Layout options", hint: "Efficient, Balanced, and Premium cards." },
   { id: "slider", label: "Slider", hint: "Comparison tools, side pickers, play, swap, and labels." },
@@ -292,8 +291,7 @@ export const FEATURES: FeatureDef[] = [
   feature("studio.drawingInputs", "project", "Uploaded drawing note", "Explain that floor size stays with the uploaded drawing.", "section"),
   feature("studio.feasibility", "project", "Feasibility", "Input checks before Generate Layouts.", "section"),
   feature("studio.generateInputs", "project", "Generate in Project panel", "Second Generate Layouts button.", "button"),
-  feature("studio.planNote", "project", "Planning note", "Each click plans the next three layouts.", "section"),
-  feature("studio.drawingNotes", "project", "Drawing conversion notes", "Notes listed after a floor plan is converted.", "section"),
+  feature("studio.panelToggle", "project", "Collapse project panel", "Close the left panel to a slim rail, or open it again.", "button"),
   feature("studio.stagebar", "stage", "Canvas toolbar", "Views, zoom, and full screen above the drawing.", "section"),
   feature("studio.fsViews", "stage", "Full-screen views", "Blueprint to Slider while the canvas is full.", "section"),
   feature("studio.source", "stage", "Uploaded plan", "Show the original drawing.", "button"),
