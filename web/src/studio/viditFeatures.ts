@@ -190,7 +190,7 @@ export type ViditFeatureMap = Record<FeatureId, FeatureState>;
 
 export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }[] = [
   { id: "pages", label: "Pages", hint: "Profile, Plan your space, Studio, the knowledge base, and Settings." },
-  { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, Slider, Knowledge, and Settings." },
+  { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, Slider, and Settings." },
   { id: "intelligence", label: "Intelligence", hint: "Master switch and each planning check." },
   { id: "intelPages", label: "Intelligence by page", hint: "Choose which pages show the Intelligence report." },
   { id: "prefs", label: "Preferences", hint: "Appearance, measurements, labels, quality, first view, and opening animation." },
@@ -221,14 +221,14 @@ export const FEATURES: FeatureDef[] = [
   feature("page.profile", "pages", "Profile page", "Get started with name, company, and role.", "page"),
   feature("page.requirements", "pages", "Plan your space", "Enter the brief or upload a drawing.", "page"),
   feature("page.studio", "pages", "Studio page", "Review and export the planned floor.", "page"),
-  feature("page.knowledgeBase", "pages", "Knowledge base page", "Open /knowledge to edit planning values.", "page"),
+  feature("page.knowledgeBase", "pages", "Knowledge base page", "Edit planning values in Settings → Knowledge.", "page", false),
   feature("page.settingsRoute", "pages", "Settings page", "Keep /settings available so every control can be restored.", "page", true, true, true),
   feature("view.blueprint", "views", "Blueprint", "A3 sheet of the current layout.", "view"),
   feature("view.2d", "views", "2D", "Floor plan of the current layout.", "view"),
   feature("view.3d", "views", "3D", "Orbit view of the furnished floor.", "view"),
   feature("view.render", "views", "Render", "Live interior preview.", "view"),
   feature("view.slider", "views", "Slider", "Wipe between 2D and 3D.", "view"),
-  feature("view.knowledge", "views", "Knowledge view", "Planning notes, Intelligence, and sizes.", "view"),
+  feature("view.knowledge", "views", "Knowledge view", "Planning notes, Intelligence, and sizes.", "view", false),
   feature("view.settings", "views", "Settings view", "Open Settings inside the studio.", "view", true, true, true),
   feature("intel.master", "intelligence", "Intelligence", "Master switch for every Intelligence report.", "intel"),
   feature("intel.adjacency", "intelligence", "Adjacency", "How well rooms keep the planned distances.", "intel"),
@@ -361,9 +361,9 @@ export const FEATURES: FeatureDef[] = [
   feature("kb.revert", "knowledgeBase", "Revert revision", "Restore a previous knowledge revision.", "button"),
   feature("header.projects", "header", "Projects link", "Open Layout Studio from the app header.", "button"),
   feature("header.studio", "header", "Studio link", "Open the studio from the app header.", "button"),
-  feature("header.knowledge", "header", "Knowledge link", "Open the knowledge base from the app header.", "button"),
+  feature("header.knowledge", "header", "Knowledge link", "Open the knowledge base from the app header.", "button", false),
   feature("header.settings", "header", "Settings link", "Open Settings from the app header.", "button", true, true, true),
-  feature("keys.views", "keys", "View keys", "1 to 7 switch views.", "function"),
+  feature("keys.views", "keys", "View keys", "1 to 6 switch views.", "function"),
   feature("keys.options", "keys", "Option keys", "A, B, and C choose a layout.", "function"),
   feature("keys.zoom", "keys", "Zoom keys", "+, −, and 0 zoom and fit.", "function"),
   feature("keys.undo", "keys", "Undo keys", "Ctrl+Z and Ctrl+Y.", "function"),
@@ -431,6 +431,24 @@ export function mergeViditFeatures(raw: unknown): ViditFeatureMap {
   return keepViditUsable(next);
 }
 
+const SIMPLE_CHROME_KEY = "vidit-simple-chrome";
+
+/** One-time hide of the old Knowledge buttons now that Settings holds the knowledge base. */
+function simplifyKnowledgeChrome(features: ViditFeatureMap): { features: ViditFeatureMap; migrated: boolean } {
+  if (typeof window === "undefined") return { features, migrated: false };
+  if (window.localStorage.getItem(SIMPLE_CHROME_KEY)) return { features, migrated: false };
+  window.localStorage.setItem(SIMPLE_CHROME_KEY, "1");
+  return {
+    migrated: true,
+    features: keepViditUsable({
+      ...features,
+      "view.knowledge": { ...features["view.knowledge"], visible: false },
+      "header.knowledge": { ...features["header.knowledge"], visible: false },
+      "page.knowledgeBase": { ...features["page.knowledgeBase"], visible: false },
+    }),
+  };
+}
+
 export function keepViditUsable(features: ViditFeatureMap): ViditFeatureMap {
   const next = { ...features };
   for (const id of LOCKED) next[id] = { visible: true, enabled: true };
@@ -487,7 +505,12 @@ export function readViditFeatures(): ViditFeatureMap {
     const raw = window.localStorage.getItem(FEATURE_KEY);
     if (raw === cachedRaw) return cachedFeatures;
     cachedRaw = raw;
-    cachedFeatures = mergeViditFeatures(raw ? JSON.parse(raw) : null);
+    const simplified = simplifyKnowledgeChrome(mergeViditFeatures(raw ? JSON.parse(raw) : null));
+    cachedFeatures = simplified.features;
+    if (simplified.migrated) {
+      window.localStorage.setItem(FEATURE_KEY, JSON.stringify(cachedFeatures));
+      cachedRaw = window.localStorage.getItem(FEATURE_KEY);
+    }
     return cachedFeatures;
   } catch {
     return SERVER_FEATURES;

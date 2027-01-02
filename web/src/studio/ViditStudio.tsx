@@ -748,8 +748,8 @@ export function ViditStudio({
       if (event.ctrlKey || event.metaKey || event.altKey || /INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement).tagName)) return;
       const key = event.key.toLowerCase();
       if ("1234567".includes(key) && featureOn(features, "keys.views")) {
-        const next = VIEWS[Number(key) - 1];
-        if (next && featureShown(features, VIEW_FEATURE[next.id])) setView(next.id);
+        const next = VIEWS.filter((item) => featureShown(features, VIEW_FEATURE[item.id]))[Number(key) - 1];
+        if (next) setView(next.id);
       } else if ("abc".includes(key) && featureOn(features, "keys.options")) {
         const option = key.toUpperCase() as OptionId;
         if (featureShown(features, OPTION_FEATURE[option])) commit({ ...state, cur: option }, false);
@@ -1928,7 +1928,7 @@ export function ViditStudio({
                         <table className="two">
                           <tbody>
                             {[
-                              ["1 to 7", "Switch view"],
+                              ["1 to 6", "Switch view"],
                               ["A, B, C", "Choose an option"],
                               ["+ and −", "Zoom"],
                               ["0", "Fit to screen"],
@@ -2079,7 +2079,7 @@ export function ViditStudio({
           ) : null}
           {show("studio.statusbar") ? (
           <footer className="statusbar">
-            <span>Keys: 1 to 7 views · A B C options · + − 0 zoom</span>
+            <span>Keys: 1 to 6 views · A B C options · + − 0 zoom</span>
             <span id="status" role="status">
               {busy ? `${planNote || "Planning…"}${planDetail ? ` · ${planDetail}` : ""}` : status}
             </span>

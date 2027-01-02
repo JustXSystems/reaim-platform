@@ -43,7 +43,7 @@ export function ViditKnowledgePane() {
   return (
     <section className="vidit-settings-knowledge" aria-label="Knowledge base">
       {note ? <p className="fine">{note} Saving needs the knowledge service.</p> : null}
-      <KnowledgeEditor initial={base} initialRevisions={revisions} />
+      <KnowledgeEditor initial={base} initialRevisions={revisions} embedded />
     </section>
   );
 }

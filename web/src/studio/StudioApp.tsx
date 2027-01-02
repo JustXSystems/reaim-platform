@@ -1581,7 +1581,7 @@ export function StudioApp({
               <section className="studio-knowledge" aria-label="Planning program">
                 <div className="studio-metric">
                   <strong>Planning program · {planned.program.name}</strong>
-                  {featureShown(features, "brief.knowledge") ? <Link href="/knowledge">Knowledge</Link> : null}
+                  {featureShown(features, "brief.knowledge") ? <Link href="/settings?tab=knowledge">Knowledge</Link> : null}
                 </div>
                 <p className="studio-muted">
                   {knowledge ? `Derived from knowledge base revision ${knowledge.revision}.` : "Knowledge base offline; using built-in defaults."}

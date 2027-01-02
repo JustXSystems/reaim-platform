@@ -35,6 +35,7 @@ describe("studio features", () => {
     assert.equal(features["toolbar.settings"].visible, true);
     assert.equal(features["toolbar.settings"].enabled, true);
     assert.equal(features["view.boq"].visible, false);
+    assert.equal(features["view.knowledge"].visible, false);
     assert.equal(features["view.sheet"].visible, true);
   });
 

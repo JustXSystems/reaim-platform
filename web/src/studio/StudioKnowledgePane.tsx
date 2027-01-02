@@ -45,7 +45,7 @@ export function StudioKnowledgePane() {
   }
   return (
     <div className="studio-page-host studio-page-knowledge">
-      <KnowledgeEditor initial={base} initialRevisions={revisions} />
+      <KnowledgeEditor initial={base} initialRevisions={revisions} embedded />
     </div>
   );
 }

@@ -12,7 +12,15 @@ import type { KnowledgeBase, KnowledgeChange, KnowledgeParameter, KnowledgeRevis
 
 const pathOf = (domain: string, entry: string, key: string) => `${domain}/${entry}/${key}`;
 
-export function KnowledgeEditor({ initial, initialRevisions }: { initial: KnowledgeBase; initialRevisions: KnowledgeRevision[] }) {
+export function KnowledgeEditor({
+  initial,
+  initialRevisions,
+  embedded = false,
+}: {
+  initial: KnowledgeBase;
+  initialRevisions: KnowledgeRevision[];
+  embedded?: boolean;
+}) {
   const [base, setBase] = useState(initial);
   const [revisions, setRevisions] = useState(initialRevisions);
   const [domainKey, setDomainKey] = useState(initial.domains[0]?.key ?? "");
@@ -103,7 +111,7 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
   );
   const refined = [...params.values()].filter(({ param }) => param.refined).length;
 
-  if (!show("page.knowledgeBase")) {
+  if (!embedded && !show("page.knowledgeBase")) {
     return (
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-6 py-16">
         <h1 className="text-2xl font-semibold">Knowledge base is hidden</h1>
