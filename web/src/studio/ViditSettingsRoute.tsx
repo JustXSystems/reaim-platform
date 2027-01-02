@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ViditSettingsPane } from "./ViditSettingsPane";
+import { ViditSettingsPane, type SettingsTab } from "./ViditSettingsPane";
 import type { PlanUnits } from "./planUnits";
 
 type Theme = "dark" | "light";
@@ -33,9 +33,10 @@ function readSettings(): ViditSettings {
   }
 }
 
-export function ViditSettingsRoute() {
+export function ViditSettingsRoute({ initialTab = "studio" }: { initialTab?: SettingsTab }) {
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [settings, setSettings] = useState<ViditSettings>(readSettings);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
 
   const persistSettings = (next: ViditSettings) => {
     setSettings(next);
@@ -51,6 +52,14 @@ export function ViditSettingsRoute() {
   return (
     <div className="vidit-app vidit-settings-route" data-theme={theme}>
       <ViditSettingsPane
+        tab={tab}
+        onTab={(next) => {
+          setTab(next);
+          const url = new URL(window.location.href);
+          if (next === "studio") url.searchParams.delete("tab");
+          else url.searchParams.set("tab", next);
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        }}
         prefs={[
           ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
           ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],

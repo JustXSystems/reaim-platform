@@ -5,6 +5,7 @@ import { defaultLook } from "@/knowledge/rules";
 import { defaultContext } from "@/compliance/context";
 import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
+import { activateRuleState } from "@/compliance/ruleState";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { furnitureSpec, generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
 import { completeBrief, createStudioState, shellBrief } from "./document";
@@ -33,6 +34,7 @@ export const VIDIT_OPTIONS = {
 export function activateStudioCore(knowledge?: KnowledgeSnapshot | null, packs?: RulePack[] | null) {
   activateKnowledge(knowledge ?? null);
   activatePacks(packs ?? null);
+  activateRuleState();
 }
 
 export { warmPlanWorkers };

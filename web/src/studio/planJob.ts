@@ -1,5 +1,6 @@
 import { compliantLayout, compliantPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
+import { activateRuleState, type RuleState } from "@/compliance/ruleState";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { activateKnowledge } from "@/knowledge/catalogSync";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
@@ -19,6 +20,7 @@ export type PlanRequest = {
   startId: number;
   knowledge?: KnowledgeSnapshot | null;
   packs?: RulePack[] | null;
+  rules?: RuleState | null;
   fit: FitOptions;
   /** Plan from the brief alone, with no drawn walls. */
   fromBrief?: boolean;
@@ -36,6 +38,7 @@ export function runPlanJob(request: PlanRequest, onStep?: PlanStepListener): Lay
   return withPlanProgress(onStep ?? null, () => {
     activateKnowledge(request.knowledge);
     activatePacks(request.packs);
+    activateRuleState(request.rules);
     rememberIds(request.ids);
     resetIds(Math.max(request.startId, 1));
     const planned = request.fromBrief

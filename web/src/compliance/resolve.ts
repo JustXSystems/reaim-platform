@@ -1,4 +1,5 @@
 import bundled from "./packs.json";
+import { readRuleState, ruleOn } from "./ruleState";
 import type { BuildingContext, ComplianceRule, Condition, Limit, ResolvedRule, RulePack, RuleSet } from "./types";
 
 export const BUNDLED_PACKS = (bundled as { packs: RulePack[] }).packs;
@@ -124,8 +125,10 @@ export function packChain(jurisdiction: string, packs: RulePack[] = active, on?:
 export function resolveRules(scope: Scope, packs: RulePack[] = active, on?: string): RuleSet {
   const chain = packChain(scope.context.jurisdiction, packs, on);
   const merged = new Map<string, ResolvedRule>();
+  const flags = readRuleState();
   for (const pack of chain) {
     for (const rule of pack.rules) {
+      if (!ruleOn(pack.id, rule.topic, flags)) continue;
       const next: ResolvedRule = { ...rule, packId: pack.id, packVersion: pack.version, alsoCited: [] };
       const current = merged.get(rule.topic);
       if (!current) {

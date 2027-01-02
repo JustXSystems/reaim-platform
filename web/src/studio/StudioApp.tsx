@@ -63,6 +63,7 @@ import { evaluateCompliance, failures, snapshotReport } from "@/compliance/evalu
 import { complianceCsv } from "@/compliance/export";
 import { applyAndRebuild, compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan, fixAllLayouts, fixEachGuideline, repairCompliant, type FixOutcome } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
+import { RULE_STATE_EVENT, activateRuleState } from "@/compliance/ruleState";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import { DEFAULT_VERIFY_VIEWS, verifyMarks, type VerifyViews } from "@/compliance/verifyOverlay";
 import { hasPlanGeometry, makeLibraryItem } from "./layout";
@@ -151,6 +152,7 @@ export function StudioApp({
 }) {
   activateKnowledge(knowledge);
   activatePacks(compliancePacks);
+  activateRuleState();
   const planFinish = project ? finishFromProject(project.finish_level) : "signature";
   const planBrief = (W: number, D: number, current: Brief, shell?: LayoutDoc["shell"] | null) => (shell ? shellBrief(shell, current, planFinish) : keepBrief(W, D, current, planFinish));
   const [state, setState] = useState<StudioState>(() => createStudioState(project, initialDocument));
@@ -235,7 +237,20 @@ export function StudioApp({
   const review = useMemo(() => designReview(doc, intelligence), [doc, intelligence]);
   const building = useMemo(() => withPlanningHeadcount(state.building ?? defaultContext(project?.city), state.brief.ws), [state.building, project?.city, state.brief.ws]);
   const checkedDoc = useDeferredValue(doc);
-  const compliance = useMemo(() => evaluateCompliance(checkedDoc, building), [checkedDoc, building]);
+  const [ruleTick, setRuleTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setRuleTick((current) => current + 1);
+    window.addEventListener(RULE_STATE_EVENT, bump);
+    window.addEventListener("storage", bump);
+    return () => {
+      window.removeEventListener(RULE_STATE_EVENT, bump);
+      window.removeEventListener("storage", bump);
+    };
+  }, []);
+  const compliance = useMemo(() => {
+    void ruleTick;
+    return evaluateCompliance(checkedDoc, building);
+  }, [checkedDoc, building, ruleTick]);
   const exits = useMemo(() => effectiveExits(building, checkedDoc), [building, checkedDoc]);
   const sheetCompliance = useMemo(() => ({ report: compliance, exits }), [compliance, exits]);
   const complianceLayer = useMemo(

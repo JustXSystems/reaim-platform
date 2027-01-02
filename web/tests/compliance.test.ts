@@ -26,6 +26,7 @@ import { countFixtures, fixtureForBlock, fixtureName } from "../src/studio/fixtu
 import { applyPlanLabels, classifyLabel, drawingFixtures } from "../src/studio/planLabels";
 import { urinalsFor } from "../src/compliance/measures/interior";
 import { activatePacks, activePacks, usablePacks } from "../src/compliance/resolve";
+import { resetRuleState, setRuleOn } from "../src/compliance/ruleState";
 import { BUNDLED_PACKS, jurisdictionForCity, limitValue, packChain, resolveRules, validatePacks, type Scope } from "../src/compliance/resolve";
 import type { BuildingContext, ExitPoint, RulePack } from "../src/compliance/types";
 
@@ -89,6 +90,19 @@ describe("compliance rule packs", () => {
     assert.equal(deadEnd.alsoCited[0].clause, "5.2.4.3(2)");
     const capacity = rules.rules.find((rule) => rule.topic === "egress.exit.capacity")!;
     assert.equal(capacity.packId, "in-ka");
+  });
+
+  test("a disabled pack rule falls back to the parent pack", () => {
+    resetRuleState();
+    try {
+      setRuleOn("in-ka", "egress.exit.capacity", false);
+      const capacity = resolveRules(scope()).rules.find((rule) => rule.topic === "egress.exit.capacity")!;
+      assert.equal(capacity.packId, "in");
+      setRuleOn("in", "egress.exit.capacity", false);
+      assert.equal(resolveRules(scope()).rules.some((rule) => rule.topic === "egress.exit.capacity"), false);
+    } finally {
+      resetRuleState();
+    }
   });
 
   test("an override replaces the parent rule", () => {

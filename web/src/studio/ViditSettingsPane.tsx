@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { resetRuleState } from "@/compliance/ruleState";
 import { useViditFeatures } from "./ViditFeature";
+import { ViditRulesPane } from "./ViditRulesPane";
 import {
   FEATURES,
   FEATURE_GROUPS,
@@ -13,6 +15,8 @@ import {
   type FeatureDef,
   type FeatureGroupId,
 } from "./viditFeatures";
+
+export type SettingsTab = "studio" | "rules" | "knowledge";
 
 type PrefChoice = string | boolean;
 type PrefRow = [string, string, string, Array<[PrefChoice, string]>];
@@ -28,15 +32,25 @@ export function ViditSettingsPane({
   values,
   onPref,
   onResetPrefs,
+  tab: tabPick,
+  onTab,
 }: {
   prefs: PrefRow[];
   values: Record<string, PrefChoice>;
   onPref: (key: string, choice: PrefChoice) => void;
   onResetPrefs: () => void;
+  tab?: SettingsTab;
+  onTab?: (tab: SettingsTab) => void;
 }) {
   const features = useViditFeatures();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<FeatureGroupId | "all">("all");
+  const [tabState, setTabState] = useState<SettingsTab>(tabPick ?? "studio");
+  const tab = tabPick ?? tabState;
+  const setTab = (next: SettingsTab) => {
+    setTabState(next);
+    onTab?.(next);
+  };
 
   const items = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -55,8 +69,25 @@ export function ViditSettingsPane({
   return (
     <div className="page sett vidit-settings">
       <h2>Settings</h2>
-      <p className="lead">Choose which pages, views, sections, buttons, functions, and Intelligence checks stay on. Saved in this browser.</p>
+      <p className="lead">Studio controls, NBC Karnataka Bengaluru rules, and the planning knowledge base. Saved in this browser and the knowledge service.</p>
 
+      <div className="vidit-settings-tabs" role="tablist" aria-label="Settings sections">
+        {(
+          [
+            ["studio", "Studio"],
+            ["rules", "Rules"],
+          ] as Array<[SettingsTab, string]>
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "rules" ? <ViditRulesPane /> : null}
+
+      {tab === "studio" ? (
+      <>
       <div className="vidit-settings-stats" aria-label="Control totals">
         <div>
           <strong>{FEATURES.length}</strong>
@@ -187,10 +218,13 @@ export function ViditSettingsPane({
           onClick={() => {
             onResetPrefs();
             resetViditFeatures();
+            resetRuleState();
           }}
         >
           Reset settings
         </button>
+      ) : null}
+      </>
       ) : null}
     </div>
   );

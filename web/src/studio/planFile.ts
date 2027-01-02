@@ -1,3 +1,4 @@
+import { readRuleState } from "@/compliance/ruleState";
 import type { BuildingContext, RulePack } from "@/compliance/types";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { isRoom } from "./catalog";
@@ -52,7 +53,7 @@ function requestOf(
   packs: RulePack[] | null | undefined,
   fromBrief = false,
 ): PlanRequest {
-  return { brief, doc, option, variation, context, ids, startId, fit, knowledge, packs, fromBrief };
+  return { brief, doc, option, variation, context, ids, startId, fit, knowledge, packs, rules: readRuleState(), fromBrief };
 }
 
 async function planOnPage(request: PlanRequest, signal?: AbortSignal, onStep?: PlanStepListener) {

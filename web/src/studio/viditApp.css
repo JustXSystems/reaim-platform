@@ -206,9 +206,15 @@
 .vidit-settings-tools { display: grid; gap: 12px; margin: 16px 0; }
 .vidit-settings-tools label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .vidit-settings-tools input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--deep); color: var(--ink); }
+.vidit-settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
+.vidit-settings-tabs button { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--deep); color: var(--ink); }
+.vidit-settings-tabs button[aria-selected=true] { background: var(--amb); color: #121821; border-color: #d4923a; font-weight: 600; }
+.vidit-settings-rules h3 { font-size: 22px; margin-bottom: 8px; }
+.vidit-settings-rules .vidit-settings-nav { margin: 0 0 12px; }
+.vidit-settings-rules .vidit-settings-nav small { display: block; font-size: 11px; opacity: .78; }
 .vidit-settings-nav, .vidit-settings-group-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .vidit-settings-nav button, .vidit-settings-group-actions button { padding: 7px 11px; font-size: 13px; }
-.vidit-settings-nav button[aria-pressed=true] { background: var(--amb); color: #121821; border-color: #d4923a; }
+.vidit-settings-nav button[aria-pressed=true], .vidit-settings-nav button[aria-selected=true] { background: var(--amb); color: #121821; border-color: #d4923a; }
 .vidit-settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .vidit-settings-card { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); }
 .vidit-settings-card.is-hidden { opacity: .62; }

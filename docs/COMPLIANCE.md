@@ -4,6 +4,8 @@ Layout Studio plans and checks every layout against building guidelines. Open **
 
 ## Using the Compliance panel
 
+Open **Settings → Rules** to turn NBC 2016, Karnataka, and Bengaluru guidelines on or off. A city or state rule that is off falls back to its parent pack. The saved flags apply to planning and to the Compliance panel.
+
 1. Choose the ruleset at the top of the Compliance panel, then enter occupancy, construction type, height, floor level, sprinklers, ceiling height, and tenant staircase count. Turn on Free space, Walking paths, Room sizes, and Clear widths to check those layers on the 2D plan.
 2. Place the real exits on the 2D plan, or keep the assumed exits. Add fixed core areas and columns that layouts must avoid. Tenant staircases are checked at about 150 persons each; assumed door exits are not counted as stairs.
 3. Select a guideline to see its measured and required values, its clause, and the affected rooms or route on the plan. On a building read from a drawing, an open guideline also says whether it comes from the building, the layout, or missing information.
@@ -52,7 +54,8 @@ The studio still counts WC, EWC, wash-basin, and accessible-toilet labels across
 ## How the engine works
 
 - `web/src/compliance/packs.json` holds the rules as data. Each rule names a topic, a source clause, a measure, and a limit.
-- `resolve.ts` chains the packs for a jurisdiction and merges rules that share a topic.
+- `resolve.ts` chains the packs for a jurisdiction, skips rules turned off in Settings, and merges rules that share a topic.
+- `ruleState.ts` stores which NBC, Karnataka, and Bengaluru rules stay on. Planning workers receive the same flags.
 - `facts.ts` measures the layout once: occupants, exits, doors, and walking distances on a grid.
 - `measures/` turns those facts into one value per rule, and `evaluate.ts` builds the report.
 - `cause.ts` compares an open guideline on a drawn building with the same building standing empty, and records whether the building, the layout, or missing information is the reason.
