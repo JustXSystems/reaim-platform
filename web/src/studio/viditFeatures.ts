@@ -18,13 +18,13 @@ export type FeatureGroupId =
   | "knowledgeBase"
   | "header"
   | "keys"
-  | "prefs";
+  | "prefs"
+  | "settings";
 
 export type FeatureId =
   | "page.profile"
   | "page.requirements"
   | "page.studio"
-  | "page.knowledgeBase"
   | "page.settingsRoute"
   | "view.blueprint"
   | "view.2d"
@@ -52,10 +52,6 @@ export type FeatureId =
   | "intel.page.profile"
   | "pref.theme"
   | "pref.units"
-  | "pref.names"
-  | "pref.areas"
-  | "pref.grid"
-  | "pref.quality"
   | "pref.start"
   | "pref.intro"
   | "profile.header"
@@ -95,6 +91,7 @@ export type FeatureId =
   | "req.theme"
   | "req.account"
   | "studio.header"
+  | "studio.brand"
   | "studio.views"
   | "studio.undo"
   | "studio.redo"
@@ -132,6 +129,10 @@ export type FeatureId =
   | "studio.viewLabel"
   | "studio.fullscreen"
   | "studio.hint"
+  | "studio.labels"
+  | "studio.dimensions"
+  | "studio.sliderLabels"
+  | "studio.drawingNotes"
   | "studio.options"
   | "studio.statusbar"
   | "studio.progress"
@@ -164,8 +165,9 @@ export type FeatureId =
   | "kb.revert"
   | "header.projects"
   | "header.studio"
-  | "header.knowledge"
   | "header.settings"
+  | "settings.rules"
+  | "settings.knowledge"
   | "keys.views"
   | "keys.options"
   | "keys.zoom"
@@ -189,11 +191,11 @@ export type FeatureState = { visible: boolean; enabled: boolean };
 export type ViditFeatureMap = Record<FeatureId, FeatureState>;
 
 export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }[] = [
-  { id: "pages", label: "Pages", hint: "Profile, Plan your space, Studio, the knowledge base, and Settings." },
+  { id: "pages", label: "Pages", hint: "Profile, Plan your space, Studio, and Settings." },
   { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, Slider, and Settings." },
   { id: "intelligence", label: "Intelligence", hint: "Master switch and each planning check." },
   { id: "intelPages", label: "Intelligence by page", hint: "Choose which pages show the Intelligence report." },
-  { id: "prefs", label: "Preferences", hint: "Appearance, measurements, labels, quality, first view, and opening animation." },
+  { id: "prefs", label: "Preferences", hint: "Appearance, measurements, first view, and opening animation." },
   { id: "profile", label: "Profile page", hint: "Introduction, hero, and the Get started form." },
   { id: "requirements", label: "Plan your space", hint: "Space types, brief fields, drawing upload, and the live preview." },
   { id: "studio", label: "Studio chrome", hint: "Header, toolbar, export, save, and generate." },
@@ -202,7 +204,8 @@ export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }
   { id: "options", label: "Layout options", hint: "Efficient, Balanced, and Premium cards." },
   { id: "knowledge", label: "Knowledge view", hint: "Every Knowledge section in the studio." },
   { id: "knowledgeBase", label: "Knowledge base", hint: "Domains, search, refinement, preview, and history." },
-  { id: "header", label: "App header", hint: "Projects, Studio, Knowledge, and Settings links." },
+  { id: "header", label: "App header", hint: "Projects, Studio, and Settings links." },
+  { id: "settings", label: "Settings tabs", hint: "Rules and Knowledge tabs on the Settings page." },
   { id: "keys", label: "Keyboard", hint: "View, option, zoom, undo, and Escape shortcuts." },
 ];
 
@@ -221,7 +224,6 @@ export const FEATURES: FeatureDef[] = [
   feature("page.profile", "pages", "Profile page", "Get started with name, company, and role.", "page"),
   feature("page.requirements", "pages", "Plan your space", "Enter the brief or upload a drawing.", "page"),
   feature("page.studio", "pages", "Studio page", "Review and export the planned floor.", "page"),
-  feature("page.knowledgeBase", "pages", "Knowledge base page", "Edit planning values in Settings → Knowledge.", "page", false),
   feature("page.settingsRoute", "pages", "Settings page", "Keep /settings available so every control can be restored.", "page", true, true, true),
   feature("view.blueprint", "views", "Blueprint", "A3 sheet of the current layout.", "view"),
   feature("view.2d", "views", "2D", "Floor plan of the current layout.", "view"),
@@ -249,10 +251,6 @@ export const FEATURES: FeatureDef[] = [
   feature("intel.page.profile", "intelPages", "Intelligence on Profile", "Show a short Intelligence note on Get started.", "intel", false, false),
   feature("pref.theme", "prefs", "Appearance", "Switch Dark and Light.", "function"),
   feature("pref.units", "prefs", "Measurements", "Feet or metres for drawings and summaries.", "function"),
-  feature("pref.names", "prefs", "Room names on plans", "Show or hide room names.", "function"),
-  feature("pref.areas", "prefs", "Room areas on plans", "Show or hide room areas.", "function"),
-  feature("pref.grid", "prefs", "Blueprint grid", "Show or hide the sheet grid.", "function"),
-  feature("pref.quality", "prefs", "Render quality", "Fast, Standard, or High.", "function"),
   feature("pref.start", "prefs", "First view when layouts open", "Blueprint, 2D, 3D, or Render.", "function"),
   feature("pref.intro", "prefs", "Opening animation", "Show or skip the splash.", "function"),
   feature("profile.header", "profile", "Profile header", "Brand on Get started.", "section"),
@@ -292,6 +290,7 @@ export const FEATURES: FeatureDef[] = [
   feature("req.theme", "requirements", "Requirements appearance", "Light or Dark on Plan your space.", "button"),
   feature("req.account", "requirements", "Requirements profile menu", "Account card on Plan your space.", "button"),
   feature("studio.header", "studio", "Studio header", "Brand, views, and toolbar.", "section"),
+  feature("studio.brand", "studio", "Studio brand", "ViDiT mark in the studio header.", "section"),
   feature("studio.views", "studio", "View switcher", "Blueprint through Settings.", "section"),
   feature("studio.undo", "studio", "Undo", "Step back through layout edits.", "button"),
   feature("studio.redo", "studio", "Redo", "Step forward through layout edits.", "button"),
@@ -329,6 +328,10 @@ export const FEATURES: FeatureDef[] = [
   feature("studio.viewLabel", "stage", "View label", "Option, floor, and size above the canvas.", "section"),
   feature("studio.fullscreen", "stage", "Full screen", "Enter or leave the full-screen canvas.", "button"),
   feature("studio.hint", "stage", "Canvas hint", "Drag, orbit, and compare hints.", "section"),
+  feature("studio.labels", "stage", "Room labels", "Room names and areas on plans, 3D, and exports.", "function"),
+  feature("studio.dimensions", "stage", "Floor dimensions", "Overall and room dimensions on plans and sheets.", "function"),
+  feature("studio.sliderLabels", "stage", "Slider labels", "2D and 3D labels on the comparison wipe.", "section"),
+  feature("studio.drawingNotes", "project", "Drawing conversion notes", "Notes listed after a floor plan is converted.", "section"),
   feature("studio.options", "options", "Option cards", "A, B, and C under the canvas.", "section"),
   feature("studio.statusbar", "studio", "Status bar", "Keyboard hint and live status.", "section"),
   feature("studio.progress", "studio", "Studio planning progress", "Live steps while layouts are generated.", "section"),
@@ -361,8 +364,9 @@ export const FEATURES: FeatureDef[] = [
   feature("kb.revert", "knowledgeBase", "Revert revision", "Restore a previous knowledge revision.", "button"),
   feature("header.projects", "header", "Projects link", "Open Layout Studio from the app header.", "button"),
   feature("header.studio", "header", "Studio link", "Open the studio from the app header.", "button"),
-  feature("header.knowledge", "header", "Knowledge link", "Open the knowledge base from the app header.", "button", false),
   feature("header.settings", "header", "Settings link", "Open Settings from the app header.", "button", true, true, true),
+  feature("settings.rules", "settings", "Rules tab", "Turn NBC, Karnataka, and Bengaluru rules on or off.", "section"),
+  feature("settings.knowledge", "settings", "Knowledge tab", "Browse and refine planning values.", "section"),
   feature("keys.views", "keys", "View keys", "1 to 6 switch views.", "function"),
   feature("keys.options", "keys", "Option keys", "A, B, and C choose a layout.", "function"),
   feature("keys.zoom", "keys", "Zoom keys", "+, −, and 0 zoom and fit.", "function"),
@@ -443,8 +447,6 @@ function simplifyKnowledgeChrome(features: ViditFeatureMap): { features: ViditFe
     features: keepViditUsable({
       ...features,
       "view.knowledge": { ...features["view.knowledge"], visible: false },
-      "header.knowledge": { ...features["header.knowledge"], visible: false },
-      "page.knowledgeBase": { ...features["page.knowledgeBase"], visible: false },
     }),
   };
 }

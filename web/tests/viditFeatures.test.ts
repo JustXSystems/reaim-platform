@@ -17,7 +17,9 @@ describe("vidit studio features", () => {
     assert.equal(FEATURES.length, Object.keys(features).length);
     assert.equal(features["view.settings"].visible, true);
     assert.equal(features["view.knowledge"].visible, false);
-    assert.equal(features["header.knowledge"].visible, false);
+    assert.equal(features["settings.knowledge"].visible, true);
+    assert.equal(features["studio.labels"].visible, true);
+    assert.equal(FEATURES.some((item) => String(item.id) === "pref.names"), false);
     assert.equal(features["intel.page.knowledge"].enabled, true);
     assert.equal(features["intel.page.blueprint"].visible, false);
     assert.ok(FEATURES.some((item) => item.id === "intel.adjacency"));

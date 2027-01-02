@@ -94,7 +94,7 @@ function sheetRooms(doc: LayoutDoc): SheetRoom[] {
 }
 
 /** The building itself on a blueprint: floor and cores below the furniture, walls and names above it. */
-function sheetShell(shell: Shell, rooms: SheetRoom[], white: boolean, k: number, units?: PlanUnits) {
+function sheetShell(shell: Shell, rooms: SheetRoom[], white: boolean, k: number, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean }) {
   const ink = sheetInk(white);
   const numbers = new Map(rooms.flatMap((room, index) => (room.drawn ? [[room.drawn, { mark: String(index + 1), name: room.name }] as const] : [])));
   const name = (room: ShellRoom) => numbers.get(room)?.name ?? (room.kind === "shaft" ? room.name : null);
@@ -102,7 +102,10 @@ function sheetShell(shell: Shell, rooms: SheetRoom[], white: boolean, k: number,
   const style = { key: `${k} ${units ?? ""} ${shell.rooms.map((room) => `${numbers.get(room)?.mark ?? ""}${name(room)}`).join("|")}`, max: 3.2 / k, min: 2 / k, name, number: (room: ShellRoom) => numbers.get(room)?.mark, units };
   return {
     below: floorMarkup(shell, ink) + coreMarkup(shell, ink, 0.13 / k),
-    above: structureMarkup(shell, ink, 0.13 / k) + labelMarkup(shell, ink, style, 2.6 / k) + dimensionMarkup(shell, white ? "#8a5208" : "#f0b66c", ink.halo, 2.3 / k, units === "ft" ? "ft" : "mm"),
+    above:
+      structureMarkup(shell, ink, 0.13 / k) +
+      (view?.labels === false ? "" : labelMarkup(shell, ink, style, 2.6 / k)) +
+      (view?.dimensions === false ? "" : dimensionMarkup(shell, white ? "#8a5208" : "#f0b66c", ink.halo, 2.3 / k, units === "ft" ? "ft" : "mm")),
   };
 }
 
@@ -137,7 +140,7 @@ function structureKey(shell: Shell, ink: string, muted: string, paper: string) {
     .join("");
 }
 
-export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance, units?: PlanUnits) {
+export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean }) {
   void look;
   const paper = white ? "#ffffff" : "#143254";
   const ink = white ? "#101722" : "#edf0f2";
@@ -200,10 +203,10 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     return markup;
   };
   const topRooms = rooms.map(rect).filter((box) => box.y < 0.15 && box.x > -0.1 && box.x + box.w < doc.W + 0.1);
-  let dims = shell ? chain([0, doc.W], oy - 9, false) + chain([0, doc.D], ox - 9, true) : chain(gx, oy - 13, false) + chain([0, doc.W], oy - 20, false) + chain(gy, ox - 8, true) + chain([0, doc.D], ox - 15, true);
-  if (!shell && topRooms.length) dims += chain([0, doc.W, ...topRooms.flatMap((box) => [box.x, box.x + box.w])], oy - 6, false);
+  let dims = view?.dimensions === false ? "" : shell ? chain([0, doc.W], oy - 9, false) + chain([0, doc.D], ox - 9, true) : chain(gx, oy - 13, false) + chain([0, doc.W], oy - 20, false) + chain(gy, ox - 8, true) + chain([0, doc.D], ox - 15, true);
+  if (view?.dimensions !== false && !shell && topRooms.length) dims += chain([0, doc.W, ...topRooms.flatMap((box) => [box.x, box.x + box.w])], oy - 6, false);
 
-  const building = shell && sheetShell(shell, listed, white, k, units);
+  const building = shell && sheetShell(shell, listed, white, k, units, view);
   let drawing = building ? building.below : "";
   for (const { entity: room, drawn } of listed) {
     if (!room || drawn) continue;
@@ -221,7 +224,7 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
 
   let labels = "";
   listed.forEach(({ entity: room, drawn }, index) => {
-    if (!room || drawn) return;
+    if (!room || drawn || view?.labels === false) return;
     const box = rect(room);
     labels += `<text x="${X(box.x) + 1.8}" y="${Y(box.y) + 4.6}" font-size="3.3" fill="${ink}" font-weight="600">${index + 1}  ${escapeHtml(room.name || "Room")}</text>`;
     labels += `<text x="${X(box.x) + 1.8}" y="${Y(box.y) + 8.2}" font-size="2.7" fill="${ink}">${sheetSize(box.w, box.d, units)}</text>`;
@@ -370,8 +373,8 @@ export async function sheetPdf(svg: string) {
   );
 }
 
-export function planSvg(doc: LayoutDoc, look: Look, layers?: PlanLayers, units?: PlanUnits) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: true, layers, units })}</svg>`;
+export function planSvg(doc: LayoutDoc, look: Look, layers?: PlanLayers, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: view?.dimensions !== false, layers, units, labels: view?.labels })}</svg>`;
 }
 
 export async function svgPng(svg: string, width: number, height: number) {

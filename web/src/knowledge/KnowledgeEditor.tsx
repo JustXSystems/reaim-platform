@@ -112,7 +112,7 @@ export function KnowledgeEditor({
   );
   const refined = [...params.values()].filter(({ param }) => param.refined).length;
 
-  if (!embedded && !show("page.knowledgeBase")) {
+  if (!embedded && !show("settings.knowledge")) {
     return (
       <main className="vidit-knowledge">
         <h1>Knowledge base is hidden</h1>

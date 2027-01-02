@@ -198,6 +198,8 @@ export function drawPlan(
     passive?: boolean;
     /** Display units for room areas and floor dimensions. */
     units?: PlanUnits;
+    /** Room names and areas. Defaults to shown. */
+    labels?: boolean;
   } = {},
 ) {
   const clashIds = new Set(options.clashes || []);
@@ -290,7 +292,7 @@ export function drawPlan(
         : `<path d="M${door.x} ${door.y - half}V${door.y + half}" stroke="${ROOMS[entity.k].c}" stroke-width=".2"/>${arc ? "" : `<path d="M${door.x} ${door.y - half}h${swing * leaf}A${leaf} ${leaf} 0 0 ${swing > 0 ? 1 : 0} ${door.x} ${door.y + half}" fill="none" stroke="#2c3945" stroke-width=".04"/>`}`;
       if (door.tilt) markup += "</g>";
     }
-    if (!options.thumbnail) {
+    if (!options.thumbnail && options.labels !== false) {
       markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${options.units ? formatPlanArea(roomArea(entity), options.units) : `${round1(roomArea(entity))} m²`}</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${options.units ? formatPlanSize(entity.w!, entity.d!, options.units) : `${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m`}</text>`;
     }
     if (selected || bad) {
@@ -336,7 +338,7 @@ export function drawPlan(
     if (options.thumbnail) return markup;
     const names = new Map([...drawn].map(([id, room]) => [room, doc.ents.find((entity) => entity.id === id)?.name || room.name]));
     const name = (room: ShellRoom) => names.get(room) ?? (room.kind === "lift" || room.kind === "shaft" || room.kind === "ramp" ? room.name : null);
-    return markup + labelMarkup(shell, PLAN_INK, { key: `${shell.rooms.map(name).join("|")} ${options.units ?? ""}`, max: 0.55, min: 0.15, name, units: options.units });
+    return markup + (options.labels === false ? "" : labelMarkup(shell, PLAN_INK, { key: `${shell.rooms.map(name).join("|")} ${options.units ?? ""}`, max: 0.55, min: 0.15, name, units: options.units }));
   }
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
   if (!options.thumbnail) {

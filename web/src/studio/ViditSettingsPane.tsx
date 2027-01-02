@@ -47,7 +47,13 @@ export function ViditSettingsPane({
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<FeatureGroupId | "all">("all");
   const [tabState, setTabState] = useState<SettingsTab>(tabPick ?? "studio");
-  const tab = tabPick ?? tabState;
+  const requested = tabPick ?? tabState;
+  const tab =
+    requested === "rules" && !featureShown(features, "settings.rules")
+      ? "studio"
+      : requested === "knowledge" && !featureShown(features, "settings.knowledge")
+        ? "studio"
+        : requested;
   const setTab = (next: SettingsTab) => {
     setTabState(next);
     onTab?.(next);
@@ -56,7 +62,7 @@ export function ViditSettingsPane({
   const items = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return FEATURES.filter((item) => {
-      if (item.id === "settings.controls") return false;
+      if (item.id === "settings.controls" || item.group === "prefs") return false;
       if (group !== "all" && item.group !== group) return false;
       if (!words.length) return true;
       const text = `${item.label} ${item.hint} ${item.id}`.toLowerCase();
@@ -64,8 +70,17 @@ export function ViditSettingsPane({
     });
   }, [group, query]);
 
+  const tabs = (
+    [
+      ["studio", "Studio", true],
+      ["rules", "Rules", featureShown(features, "settings.rules")],
+      ["knowledge", "Knowledge", featureShown(features, "settings.knowledge")],
+    ] as Array<[SettingsTab, string, boolean]>
+  ).filter((item) => item[2]);
+
   const shown = FEATURES.filter((item) => featureShown(features, item.id)).length;
   const live = FEATURES.filter((item) => featureOn(features, item.id)).length;
+  const catalogGroups = FEATURE_GROUPS.filter((item) => item.id !== "prefs");
 
   return (
     <div className={`page sett vidit-settings${tab === "knowledge" ? " is-knowledge" : ""}`} data-tab={tab}>
@@ -75,21 +90,22 @@ export function ViditSettingsPane({
       </div>
 
       <div className="vidit-settings-tabs" role="tablist" aria-label="Settings sections">
-        {(
-          [
-            ["studio", "Studio"],
-            ["rules", "Rules"],
-            ["knowledge", "Knowledge"],
-          ] as Array<[SettingsTab, string]>
-        ).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            disabled={id === "rules" ? !featureOn(features, "settings.rules") : id === "knowledge" ? !featureOn(features, "settings.knowledge") : false}
+            onClick={() => setTab(id)}
+          >
             {label}
           </button>
         ))}
       </div>
 
-      {tab === "rules" ? <ViditRulesPane /> : null}
-      {tab === "knowledge" ? <ViditKnowledgePane /> : null}
+      {tab === "rules" && featureShown(features, "settings.rules") ? <ViditRulesPane /> : null}
+      {tab === "knowledge" && featureShown(features, "settings.knowledge") ? <ViditKnowledgePane /> : null}
 
       {tab === "studio" ? (
       <>
@@ -112,106 +128,115 @@ export function ViditSettingsPane({
         </div>
       </div>
 
-      {prefs
-        .filter(([key]) => featureShown(features, `pref.${key}` as FeatureDef["id"]))
-        .map(([key, label, help, choices]) => {
-          const enabled = featureOn(features, `pref.${key}` as FeatureDef["id"]);
-          const value = values[key];
-          return (
-            <div className="set" key={key}>
-              <div id={`l_${key}`}>
-                <b>{label}</b>
-                {help}
-              </div>
-              <div className="seg" role="radiogroup" aria-labelledby={`l_${key}`}>
-                {choices.map(([choice, text]) => (
-                  <button
-                    key={String(choice)}
-                    type="button"
-                    role="radio"
-                    aria-checked={value === choice}
-                    disabled={!enabled}
-                    onClick={() => onPref(key, choice)}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            </div>
-          );
-        })}
+      <section className="vidit-settings-prefs" aria-label="Studio preferences">
+        <h3>Studio preferences</h3>
+        <div className="vidit-settings-pref-grid">
+          {prefs
+            .filter(([key]) => featureShown(features, `pref.${key}` as FeatureDef["id"]))
+            .map(([key, label, help, choices]) => {
+              const enabled = featureOn(features, `pref.${key}` as FeatureDef["id"]);
+              const value = values[key];
+              return (
+                <div className="set" key={key}>
+                  <div id={`l_${key}`}>
+                    <b>{label}</b>
+                    {help}
+                  </div>
+                  <div className="seg" role="radiogroup" aria-labelledby={`l_${key}`}>
+                    {choices.map(([choice, text]) => (
+                      <button
+                        key={String(choice)}
+                        type="button"
+                        role="radio"
+                        aria-checked={value === choice}
+                        disabled={!enabled}
+                        onClick={() => onPref(key, choice)}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      </section>
 
       <section className="vidit-settings-catalog" aria-label="Studio controls">
         <h3>Studio controls</h3>
         <p>Show or hide a control, or leave it visible and turn it off. Intelligence can be switched on for each page.</p>
-        <div className="vidit-settings-tools">
-          <label>
-            Search
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a page, button, or Intelligence check" />
-          </label>
-          <div className="vidit-settings-nav" role="tablist" aria-label="Control groups">
+        <div className="vidit-settings-studio">
+          <aside className="vidit-settings-groups" aria-label="Control groups">
             <button type="button" aria-pressed={group === "all"} onClick={() => setGroup("all")}>
-              All
+              All controls
             </button>
-            {FEATURE_GROUPS.map((item) => (
+            {catalogGroups.map((item) => (
               <button key={item.id} type="button" aria-pressed={group === item.id} onClick={() => setGroup(item.id)}>
                 {item.label}
               </button>
             ))}
-          </div>
-          {group !== "all" ? (
-            <div className="vidit-settings-group-actions">
-              <button type="button" onClick={() => setGroupFeatures(group, { visible: true, enabled: true })}>
-                Turn group on
-              </button>
-              <button type="button" onClick={() => setGroupFeatures(group, { enabled: false })}>
-                Disable group
-              </button>
-              <button type="button" onClick={() => setGroupFeatures(group, { visible: false })}>
-                Hide group
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <p className="fine">{group === "all" ? "Every page, function, button, section, view, and action is listed here." : FEATURE_GROUPS.find((item) => item.id === group)?.hint}</p>
-        <div className="vidit-settings-grid">
-          {items.map((item) => {
-            const state = features[item.id];
-            const locked = Boolean(item.locked);
-            return (
-              <article key={item.id} className={`vidit-settings-card${state.visible ? "" : " is-hidden"}`}>
-                <header>
-                  <div>
-                    <h4>{item.label}</h4>
-                    <p>{item.hint}</p>
-                  </div>
-                  <span>{statusOf(features, item)}</span>
-                </header>
-                <div className="vidit-settings-toggles">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={state.visible}
-                      disabled={locked}
-                      onChange={(event) => patchViditFeature(item.id, { visible: event.target.checked })}
-                    />
-                    Show
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={state.enabled}
-                      disabled={locked}
-                      onChange={(event) => patchViditFeature(item.id, { enabled: event.target.checked })}
-                    />
-                    Enable
-                  </label>
+          </aside>
+          <div className="vidit-settings-catalog-main">
+            <div className="vidit-settings-tools">
+              <label>
+                Search
+                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a page, button, or Intelligence check" />
+              </label>
+              {group !== "all" ? (
+                <div className="vidit-settings-group-actions">
+                  <button type="button" onClick={() => setGroupFeatures(group, { visible: true, enabled: true })}>
+                    Turn group on
+                  </button>
+                  <button type="button" onClick={() => setGroupFeatures(group, { enabled: false })}>
+                    Disable group
+                  </button>
+                  <button type="button" onClick={() => setGroupFeatures(group, { visible: false })}>
+                    Hide group
+                  </button>
                 </div>
-              </article>
-            );
-          })}
+              ) : null}
+            </div>
+            <p className="fine">{group === "all" ? "Every live studio control is listed here. Preferences stay in the cards above." : FEATURE_GROUPS.find((item) => item.id === group)?.hint}</p>
+            <div className="vidit-settings-grid">
+              {items.map((item) => {
+                const state = features[item.id];
+                const locked = Boolean(item.locked);
+                return (
+                  <article key={item.id} className={`vidit-settings-card${state.visible ? "" : " is-hidden"}`}>
+                    <header>
+                      <div>
+                        <h4>{item.label}</h4>
+                        <p>{item.hint}</p>
+                      </div>
+                      <span>{statusOf(features, item)}</span>
+                    </header>
+                    <div className="vidit-settings-toggles">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={state.visible}
+                          disabled={locked}
+                          onChange={(event) => patchViditFeature(item.id, { visible: event.target.checked })}
+                        />
+                        Show
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={state.enabled}
+                          disabled={locked}
+                          onChange={(event) => patchViditFeature(item.id, { enabled: event.target.checked })}
+                        />
+                        Enable
+                      </label>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {!items.length ? <p className="fine">No control matches that search.</p> : null}
+          </div>
         </div>
-        {!items.length ? <p className="fine">No control matches that search.</p> : null}
       </section>
 
       {featureShown(features, "settings.reset") ? (

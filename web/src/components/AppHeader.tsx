@@ -17,7 +17,6 @@ export function AppHeader({
   const links = [
     { id: "header.projects" as const, href: "/", label: "Projects", key: "projects" as const, show: featureShown(features, "header.projects") },
     { id: "header.studio" as const, href: studioHref, label: "Studio", key: "studio" as const, show: featureShown(features, "header.studio") },
-    { id: "header.knowledge" as const, href: "/settings?tab=knowledge", label: "Knowledge", key: "knowledge" as const, show: featureShown(features, "header.knowledge") },
     { id: "header.settings" as const, href: settingsHref, label: "Settings", key: "settings" as const, show: true },
   ];
   return (

@@ -78,16 +78,12 @@ type Theme = "dark" | "light";
 
 type ViditSettings = {
   units: Units;
-  names: boolean;
-  areas: boolean;
-  grid: boolean;
-  quality: "fast" | "std" | "high";
   start: Exclude<ViewId, "slider" | "knowledge" | "settings">;
   intro: boolean;
 };
 
 const SETTINGS_KEY = "vidit-studio-settings";
-const DEFAULT_SETTINGS: ViditSettings = { units: "ft", names: true, areas: true, grid: true, quality: "std", start: "blueprint", intro: true };
+const DEFAULT_SETTINGS: ViditSettings = { units: "ft", start: "blueprint", intro: true };
 const VIEWS: Array<{ id: ViewId; name: string }> = [
   { id: "blueprint", name: "Blueprint" },
   { id: "2d", name: "2D" },
@@ -899,7 +895,8 @@ export function ViditStudio({
     reportFeasibility({ areaSqft: nextLaunch.areaSqft, seats: nextLaunch.seats, density: nextLaunch.density, lengthFt: nextLaunch.lengthFt, widthFt: nextLaunch.widthFt });
   };
 
-  const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look, undefined, units) : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units));
+  const planView = { labels: show("studio.labels"), dimensions: show("studio.dimensions") };
+  const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look, undefined, units, planView) : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units, planView));
   const glances = useMemo(
     () => Object.fromEntries(OPTION_IDS.map((option) => [option, optionGlance(state.opt[option])])) as Record<OptionId, ReturnType<typeof optionGlance>>,
     [state.opt],
@@ -924,7 +921,7 @@ export function ViditStudio({
       setStatus(`${name}.dxf downloaded`);
       return;
     }
-    const svg = view === "2d" ? planSvg(doc, state.look, undefined, units) : sheetSvg(doc, state.look, state.meta, cur, false, undefined, units);
+    const svg = view === "2d" ? planSvg(doc, state.look, undefined, units, planView) : sheetSvg(doc, state.look, state.meta, cur, false, undefined, units, planView);
     if (kind === "svg") {
       download(`${name}.svg`, svg, "image/svg+xml");
       setStatus(`${name}.svg downloaded`);
@@ -1492,7 +1489,7 @@ export function ViditStudio({
         <section id="studio" className="studio">
           {show("studio.header") ? (
           <header className="studio-header">
-            <Brand />
+            {show("studio.brand") ? <Brand /> : <span />}
             {show("studio.views") ? (
             <nav className="views" aria-label="Drawing view">
               {VIEWS.filter((item) => show(VIEW_FEATURE[item.id])).map((item) => (
@@ -1726,6 +1723,13 @@ export function ViditStudio({
               </button>
               ) : null}
               {show("studio.planNote") ? <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p> : null}
+              {show("studio.drawingNotes") && doc.notes.length ? (
+                <div className="note" id="drawingNotes">
+                  {doc.notes.map((item) => (
+                    <p key={item}>{item}</p>
+                  ))}
+                </div>
+              ) : null}
             </aside>
             ) : null}
             <main className={`viewport${full ? " fs" : ""}`}>
@@ -1952,20 +1956,12 @@ export function ViditStudio({
                       prefs={[
                         ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
                         ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],
-                        ["names", "Room names on plans", "Blueprint, 2D and exported plans.", [[true, "Show"], [false, "Hide"]]],
-                        ["areas", "Room areas on plans", "Shown under the room name where there is space.", [[true, "Show"], [false, "Hide"]]],
-                        ["grid", "Blueprint grid", "", [[true, "Show"], [false, "Hide"]]],
-                        ["quality", "Render quality", "Higher is smoother and takes longer.", [["fast", "Fast"], ["std", "Standard"], ["high", "High"]]],
                         ["start", "First view when layouts open", "", [["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
                         ["intro", "Opening animation", "", [[true, "Show"], [false, "Skip"]]],
                       ]}
                       values={{
                         theme,
                         units: settings.units,
-                        names: settings.names,
-                        areas: settings.areas,
-                        grid: settings.grid,
-                        quality: settings.quality,
                         start: settings.start,
                         intro: settings.intro,
                       }}
@@ -1995,9 +1991,9 @@ export function ViditStudio({
                   ) : null
                 ) : view === "slider" ? (
                   <>
-                    <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look, undefined, units) }} />
+                    <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look, undefined, units, planView) }} />
                     <div className="drawing-host slider-3d">
-                      <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" units={units} labels />
+                      <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" units={units} labels={show("studio.labels")} />
                     </div>
                     <div className="split-bar">
                       <i>
@@ -2013,12 +2009,16 @@ export function ViditStudio({
                         drawingRef.current?.style.setProperty("--cut", `${Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100))}%`);
                       }}
                     />
-                    <span className="side l">2D</span>
-                    <span className="side r">3D</span>
+                    {show("studio.sliderLabels") ? (
+                      <>
+                        <span className="side l">2D</span>
+                        <span className="side r">3D</span>
+                      </>
+                    ) : null}
                   </>
                 ) : solid ? (
                   <div className="drawing-host">
-                    <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} units={units} labels />
+                    <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} units={units} labels={show("studio.labels")} />
                   </div>
                 ) : (
                   <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />

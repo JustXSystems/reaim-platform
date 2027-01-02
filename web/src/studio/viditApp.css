@@ -218,8 +218,16 @@
 .vidit-settings-stats div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); }
 .vidit-settings-stats strong { display: block; font-size: 22px; }
 .vidit-settings-stats span { color: var(--muted); font-size: 12px; }
-.vidit-settings-catalog { margin-top: 28px; }
-.vidit-settings-catalog h3 { font-size: 22px; margin-bottom: 8px; }
+.vidit-settings-prefs { margin: 0 0 28px; }
+.vidit-settings-prefs h3, .vidit-settings-catalog h3 { font-size: 22px; margin-bottom: 8px; }
+.vidit-settings-pref-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.vidit-settings-pref-grid .set { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); align-items: flex-start; }
+.vidit-settings-catalog { margin-top: 8px; }
+.vidit-settings-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: start; }
+.vidit-settings-groups { position: sticky; top: 12px; display: grid; gap: 6px; }
+.vidit-settings-groups button { width: 100%; text-align: left; padding: 8px 12px; font-size: 13px; }
+.vidit-settings-groups button[aria-pressed=true] { background: var(--amb); color: #121821; border-color: #d4923a; }
+.vidit-settings-catalog-main { min-width: 0; }
 .vidit-settings-tools { display: grid; gap: 12px; margin: 16px 0; }
 .vidit-settings-tools label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .vidit-settings-tools input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--deep); color: var(--ink); }
@@ -256,3 +264,7 @@
 .live .vidit-intel { margin: 10px 14px 0; }
 .studio-grid.no-panel { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 720px) { .vidit-settings-stats { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) {
+  .vidit-settings-studio { grid-template-columns: 1fr; }
+  .vidit-settings-groups { position: static; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
