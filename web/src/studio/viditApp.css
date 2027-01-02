@@ -262,6 +262,7 @@
 .option .vidit-intel { margin-top: 8px; }
 .option .vidit-intel table td, .option .vidit-intel table th { padding: 4px 8px 4px 0; font-size: 12px; }
 .live .vidit-intel { margin: 10px 14px 0; }
+.project .vidit-intel { margin: 12px 0 16px; padding: 10px 0 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .studio-grid.no-panel { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 720px) { .vidit-settings-stats { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) {

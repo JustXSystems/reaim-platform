@@ -11,7 +11,7 @@ import { thumbnailSvg } from "./draw";
 import { planDxf } from "./exportPlan";
 import { readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView, type SceneViewHandle } from "./SceneView";
-import { formatBriefArea, formatPlanArea, formatPlanLength, formatPlanSpan, type PlanUnits } from "./planUnits";
+import { formatPlanArea, formatPlanSpan, type PlanUnits } from "./planUnits";
 import { planSvg, sheetSvg, svgPng } from "./sheet";
 import { useViditFeatures } from "./ViditFeature";
 import { ViditIntelReport } from "./ViditIntel";
@@ -24,7 +24,6 @@ import {
   firstVisibleOption,
   firstVisibleScreen,
   firstVisibleView,
-  intelCheckOn,
   intelOnPage,
   readViditFeatures,
   type FeatureId,
@@ -72,13 +71,13 @@ import type { LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay } fr
 import "./viditApp.css";
 
 type Screen = "profile" | "requirements" | "studio";
-type ViewId = "blueprint" | "2d" | "3d" | "render" | "slider" | "knowledge" | "settings";
+type ViewId = "blueprint" | "2d" | "3d" | "render" | "slider" | "settings";
 type Units = PlanUnits;
 type Theme = "dark" | "light";
 
 type ViditSettings = {
   units: Units;
-  start: Exclude<ViewId, "slider" | "knowledge" | "settings">;
+  start: Exclude<ViewId, "slider" | "settings">;
   intro: boolean;
 };
 
@@ -90,7 +89,6 @@ const VIEWS: Array<{ id: ViewId; name: string }> = [
   { id: "3d", name: "3D" },
   { id: "render", name: "Render" },
   { id: "slider", name: "Slider" },
-  { id: "knowledge", name: "Knowledge" },
   { id: "settings", name: "Settings" },
 ];
 const SPACE_ICONS: Record<string, string> = {
@@ -293,17 +291,16 @@ export function ViditStudio({
   );
   const floor = floorFromLaunch(launch);
   const vacant = !doc.ents.length && !doc.shell;
-  const page = view === "knowledge" || view === "settings";
+  const page = view === "settings";
   const needIntel =
-    intelHere("knowledge") ||
+    intelHere("project") ||
     intelHere("blueprint") ||
     intelHere("2d") ||
     intelHere("3d") ||
     intelHere("render") ||
     intelHere("slider") ||
     intelHere("requirements") ||
-    intelHere("options") ||
-    intelHere("profile");
+    intelHere("options");
   const solid = view === "3d" || view === "render";
   const feasibility = checkLayoutFeasibility({
     areaSqft: state.under ? areaSqftOf(doc.W, doc.D) : areaSqft,
@@ -903,13 +900,13 @@ export function ViditStudio({
   );
   const summaries = useMemo(
     () =>
-      firstVisibleView(features, viewPick) === "knowledge" || needIntel
+      needIntel
         ? (Object.fromEntries(OPTION_IDS.map((option) => [option, optionSummary(state.opt[option], state.look, state.rates, state.brief.budget)])) as Record<
             OptionId,
             ReturnType<typeof optionSummary>
           >)
         : null,
-    [features, needIntel, state.brief.budget, state.look, state.opt, state.rates, viewPick],
+    [needIntel, state.brief.budget, state.look, state.opt, state.rates],
   );
   const currentSummary = summaries?.[cur];
 
@@ -1085,7 +1082,6 @@ export function ViditStudio({
                 ) : null}
               </div>
               {show("profile.viewsLine") ? <p className="views-line">View each one as a blueprint, 2D plan or 3D model. Export to PDF, PNG or CAD.</p> : null}
-              {currentSummary && intelHere("profile") ? <ViditIntelReport summary={currentSummary} features={features} page="profile" compact /> : null}
             </div>
             {show("profile.form") ? (
             <form
@@ -1600,8 +1596,11 @@ export function ViditStudio({
                 <input id="drawnBy" disabled={!on("studio.drawnBy")} value={state.meta.by} onChange={(event) => updateInputs({ by: event.target.value })} />
               </label>
               ) : null}
+              {!vacant && currentSummary && intelHere("project") ? (
+                <ViditIntelReport summary={currentSummary} features={features} page="project" compact />
+              ) : null}
               {show("studio.editInputs") ? <h3>Edit Inputs</h3> : null}
-              {show("studio.editInputs") && state.under ? (
+              {show("studio.drawingInputs") && state.under ? (
                 <p className="note" id="drawingInputs">
                   Floor size and outline stay with the uploaded drawing. Density, capacity, and space type update the brief. Click Generate Layouts to plan the interiors.
                 </p>
@@ -1816,142 +1815,6 @@ export function ViditStudio({
                 }}
               >
                 {page ? (
-                  view === "knowledge" && currentSummary && summaries ? (
-                    <article className="page know">
-                      <h2>Knowledge</h2>
-                      {show("know.lead") ? <p className="lead">How the studio plans a floor, the sizes the library uses, and what the intelligence report checks before you build.</p> : null}
-                      {show("know.layout") ? (
-                      <section>
-                        <h3>This layout</h3>
-                        <p>
-                          {VIDIT_OPTIONS[cur].name} gives <b>{currentSummary.stats.ws} workstations</b> on {formatPlanArea(currentSummary.stats.A, units)}
-                          {currentSummary.stats.ws ? (
-                            <>
-                              , or <b>{formatPlanArea(currentSummary.stats.per, units)}</b> for each
-                            </>
-                          ) : null}
-                          {intelCheckOn(features, "intel.review") ? `. Review score ${currentSummary.review.score.toFixed(1)} / 10` : ""}
-                          {intelCheckOn(features, "intel.circulation") ? `. Circulation is ${(currentSummary.intelligence.circulation.share * 100).toFixed(0)}% of the floor` : ""}
-                          .
-                        </p>
-                      </section>
-                      ) : null}
-                      {show("know.intelligence") && currentSummary ? <ViditIntelReport summary={currentSummary} features={features} page="knowledge" /> : null}
-                      {show("know.options") ? (
-                      <section>
-                        <h3>The three options</h3>
-                        <table>
-                          <tbody>
-                            {OPTION_IDS.filter((option) => show(OPTION_FEATURE[option])).map((option) => (
-                              <tr key={option}>
-                                <th scope="row">
-                                  <span className="letter" style={{ background: VIDIT_OPTIONS[option].color }}>
-                                    {option}
-                                  </span>
-                                  {VIDIT_OPTIONS[option].name}
-                                </th>
-                                <td>{summaries[option].stats.ws} workstations</td>
-                                <td>{summaries[option].rooms} rooms</td>
-                                <td>Score {summaries[option].review.score.toFixed(1)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </section>
-                      ) : null}
-                      {show("know.density") ? (
-                      <section>
-                        <h3>Usual density by space type</h3>
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Space</th>
-                              <th>Area for each</th>
-                              <th>Counted as</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {SPACE_TYPES.map((item) => (
-                              <tr key={item.id}>
-                                <th scope="row">{item.name}</th>
-                                <td>{formatBriefArea(item.def[1], units)}</td>
-                                <td>{item.unit}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        <p className="fine">A lower figure fits more people and leaves less room for circulation and shared rooms.</p>
-                      </section>
-                      ) : null}
-                      {show("know.library") ? (
-                      <section>
-                        <h3>Library room sizes</h3>
-                        <table className="two">
-                          <tbody>
-                            {doc.ents.filter(isRoom).slice(0, 12).map((room) => (
-                              <tr key={room.id}>
-                                <th scope="row">{room.name || room.k}</th>
-                                <td>
-                                  {formatPlanLength(room.w, units)} × {formatPlanLength(room.d, units)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        <p className="fine">Sizes come from the studio library and the generated layout.</p>
-                      </section>
-                      ) : null}
-                      {show("know.areas") ? (
-                      <section>
-                        <h3>Area terms</h3>
-                        <dl>
-                          <dt>Carpet area</dt>
-                          <dd>The usable floor inside the walls. This is the figure to enter here.</dd>
-                          <dt>Built-up area</dt>
-                          <dd>Carpet area plus the thickness of walls, and balconies where there are any.</dd>
-                          <dt>Super built-up area</dt>
-                          <dd>Built-up area plus a share of common areas such as lobbies, lifts and stairs. Ask for the carpet area if this is all you have been given.</dd>
-                        </dl>
-                      </section>
-                      ) : null}
-                      {show("know.build") ? (
-                      <section>
-                        <h3>Check before you build</h3>
-                        <ul>
-                          <li>Columns, lifts, stairs and ducts from an uploaded drawing are kept when the engine can read them.</li>
-                          <li>Fire exits, travel distances and corridor widths must follow your local building code.</li>
-                          <li>Accessible routes, doors and toilets need their own check.</li>
-                          <li>Kitchens, clinics and server rooms need drainage, ventilation and power designed by a specialist.</li>
-                          <li>All sizes here are planning figures from the studio library, not legal minimums.</li>
-                        </ul>
-                      </section>
-                      ) : null}
-                      {show("know.keys") ? (
-                      <section>
-                        <h3>Keyboard shortcuts</h3>
-                        <table className="two">
-                          <tbody>
-                            {[
-                              ["1 to 6", "Switch view"],
-                              ["A, B, C", "Choose an option"],
-                              ["+ and −", "Zoom"],
-                              ["0", "Fit to screen"],
-                              ["Ctrl + Z", "Undo"],
-                              ["Ctrl + Y", "Redo"],
-                            ].map((row) => (
-                              <tr key={row[0]}>
-                                <th scope="row">
-                                  <kbd>{row[0]}</kbd>
-                                </th>
-                                <td>{row[1]}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </section>
-                      ) : null}
-                    </article>
-                  ) : (
                     <ViditSettingsPane
                       prefs={[
                         ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
@@ -1976,7 +1839,6 @@ export function ViditStudio({
                         applyTheme("dark");
                       }}
                     />
-                  )
                 ) : showSource && state.under ? (
                   <img src={state.under.src} alt={state.under.name} />
                 ) : vacant ? (

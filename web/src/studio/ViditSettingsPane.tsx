@@ -78,8 +78,9 @@ export function ViditSettingsPane({
     ] as Array<[SettingsTab, string, boolean]>
   ).filter((item) => item[2]);
 
-  const shown = FEATURES.filter((item) => featureShown(features, item.id)).length;
-  const live = FEATURES.filter((item) => featureOn(features, item.id)).length;
+  const catalog = FEATURES.filter((item) => item.id !== "settings.controls" && item.group !== "prefs");
+  const shown = catalog.filter((item) => featureShown(features, item.id)).length;
+  const live = catalog.filter((item) => featureOn(features, item.id)).length;
   const catalogGroups = FEATURE_GROUPS.filter((item) => item.id !== "prefs");
 
   return (
@@ -111,7 +112,7 @@ export function ViditSettingsPane({
       <>
       <div className="vidit-settings-stats" aria-label="Control totals">
         <div>
-          <strong>{FEATURES.length}</strong>
+          <strong>{catalog.length}</strong>
           <span>Controls</span>
         </div>
         <div>
@@ -123,7 +124,7 @@ export function ViditSettingsPane({
           <span>On</span>
         </div>
         <div>
-          <strong>{FEATURES.length - shown}</strong>
+          <strong>{catalog.length - shown}</strong>
           <span>Hidden</span>
         </div>
       </div>
@@ -164,7 +165,7 @@ export function ViditSettingsPane({
 
       <section className="vidit-settings-catalog" aria-label="Studio controls">
         <h3>Studio controls</h3>
-        <p>Show or hide a control, or leave it visible and turn it off. Intelligence can be switched on for each page.</p>
+        <p>Show or hide a live studio control, or leave it visible and turn it off. Knowledge editing stays on the Knowledge tab.</p>
         <div className="vidit-settings-studio">
           <aside className="vidit-settings-groups" aria-label="Control groups">
             <button type="button" aria-pressed={group === "all"} onClick={() => setGroup("all")}>
