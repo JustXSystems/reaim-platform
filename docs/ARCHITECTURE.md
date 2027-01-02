@@ -359,7 +359,7 @@ Rooms drawn by hand are kept when layouts are generated again.
 | `/projects/{id}/studio` | Read, save, and clear the studio document |
 | `/knowledge` | Planning parameters and their revisions |
 | `/compliance/rules` | Rule packs |
-| `/settings` | Show, hide, enable, and disable studio views, panels, buttons, and shortcuts |
+| `/settings` | Show, hide, enable, and disable every Layout Studio page, view, section, button, function, action, and Intelligence check. Each page can turn Intelligence on or off. |
 
 Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor can use the whole window. The project toolbar peeks from the top, and options A, B, and C peek from the bottom, so they stay available without reserving a strip of the drawing. Hover an edge, tap Tools or A B C, or press T and O. Pin keeps a dock open. Double-click the drawing, press F, or use Full screen to enter or leave. A drag, a room-corner double-click, sketching, or a tool click does not toggle the mode, even if that corner is removed by the same double-click. Double-clicking the Slider handle still toggles full screen, because a drag of that handle does not. Esc closes an open dock, then leaves full screen when nothing is selected. The last choice is kept. Settings can turn that full-screen layout off.
 
@@ -369,6 +369,8 @@ Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor 
 - **Access.** The API has no sign-in of its own. Pre-production is protected by a password at nginx.
 
 The Copilot tab understands simple typed requests such as "60 seats, 4 cabins, premium" by matching patterns, and updates the brief. It does not use a language model.
+
+Settings lists every live page, view, section, button, function, and action. Each control can be shown or hidden, and left visible while disabled. Planning Intelligence has a master switch, one switch for each check, and a placement switch for each page so Knowledge, Blueprint, 2D, 3D, Render, Slider, Plan your space, option cards, and Profile can show or hide the report independently. Settings itself stays available so a hidden control can be restored.
 
 ## 14. Module map
 

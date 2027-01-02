@@ -2,9 +2,11 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
-import { clamp } from "./catalog";
-import { pointInPolygon } from "./roomShape";
+import { clamp, isRoom } from "./catalog";
+import { formatPlanArea, type PlanUnits } from "./planUnits";
+import { pointInPolygon, roomArea } from "./roomShape";
 import { applyStudioRenderer, disposeStudioScene, makeStudioEnvironment, populateStudioScene, studioExposure } from "./sceneGraph";
+import { shellRoomOf } from "./shell";
 import type { LayoutDoc, Look } from "./types";
 
 type CameraId = "desk" | "rec" | "meet" | "cabin" | "pantry" | "lounge" | "air";
@@ -45,6 +47,22 @@ function placeCamera(camera: THREE.PerspectiveCamera, preset: CameraId, current:
   }
   camera.position.set(current.x, current.y, current.z);
   camera.rotation.set(current.pitch, current.yaw, 0, "YXZ");
+}
+
+function sceneRooms(doc: LayoutDoc) {
+  if (doc.shell) {
+    return doc.shell.rooms
+      .filter((room) => room.kind !== "shaft")
+      .map((room) => {
+        const entity = doc.ents.find((item) => isRoom(item) && shellRoomOf(doc.shell, item) === room);
+        return { name: entity?.name || room.name, area: room.area, at: room.at };
+      });
+  }
+  return doc.ents.filter(isRoom).map((entity) => ({
+    name: entity.name || "Room",
+    area: roomArea(entity),
+    at: [entity.x + (entity.w ?? 0) / 2, entity.y + (entity.d ?? 0) / 2] as [number, number],
+  }));
 }
 
 function frameCamera(doc: LayoutDoc, preset: CameraId, current: OrbitState, aspect: number) {
@@ -114,9 +132,14 @@ export const SceneView = forwardRef<
     mode?: "3d" | "render";
     camera?: CameraId;
     canvasRef?: { current: HTMLCanvasElement | null };
+    units?: PlanUnits;
+    labels?: boolean;
   }
->(function SceneView({ doc, look, mode = "3d", camera: preset = "air", canvasRef }, ref) {
+>(function SceneView({ doc, look, mode = "3d", camera: preset = "air", canvasRef, units = "m", labels = false }, ref) {
   const host = useRef<HTMLDivElement>(null);
+  const tagsRef = useRef<HTMLDivElement>(null);
+  const labelState = useRef({ doc, units, labels });
+  labelState.current = { doc, units, labels };
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -168,9 +191,44 @@ export const SceneView = forwardRef<
     envRef.current = makeStudioEnvironment(renderer);
 
     let frame = 0;
+    const paintTags = () => {
+      const overlay = tagsRef.current;
+      const camera = cameraRef.current;
+      const { doc: currentDoc, units: currentUnits, labels: showLabels } = labelState.current;
+      if (!overlay) return;
+      if (!showLabels || !camera) {
+        overlay.replaceChildren();
+        return;
+      }
+      const width = overlay.clientWidth;
+      const height = overlay.clientHeight;
+      if (!width || !height) return;
+      const used: Array<[number, number, number]> = [];
+      const nodes: HTMLSpanElement[] = [];
+      for (const room of [...sceneRooms(currentDoc)].sort((left, right) => right.area - left.area)) {
+        const point = new THREE.Vector3(room.at[0] - currentDoc.W / 2, 2.6, room.at[1] - currentDoc.D / 2);
+        point.project(camera);
+        if (point.z < -1 || point.z > 1) continue;
+        const x = ((point.x + 1) / 2) * width;
+        const y = ((1 - point.y) / 2) * height;
+        const text = `${room.name} · ${formatPlanArea(room.area, currentUnits)}`;
+        const bw = text.length * 6.4 + 18;
+        if (x < bw / 2 || y < 10 || x > width - bw / 2 || y > height - 10) continue;
+        if (used.some((item) => Math.abs(item[0] - x) < (item[2] + bw) / 2 && Math.abs(item[1] - y) < 20)) continue;
+        used.push([x, y, bw]);
+        const tag = document.createElement("span");
+        tag.textContent = text;
+        tag.style.left = `${x | 0}px`;
+        tag.style.top = `${y | 0}px`;
+        nodes.push(tag);
+        if (used.length > 45) break;
+      }
+      overlay.replaceChildren(...nodes);
+    };
     const draw = () => {
       frame = requestAnimationFrame(draw);
       if (sceneRef.current && cameraRef.current) renderer.render(sceneRef.current, cameraRef.current);
+      paintTags();
     };
     draw();
 
@@ -288,5 +346,11 @@ export const SceneView = forwardRef<
     placeCamera(camera, preset, current, node.clientWidth, node.clientHeight);
   }, [doc, look, mode, preset, resetCount]);
 
-  return <div ref={host} style={{ width: "100%", height: "100%" }} />;
+  if (!labels) return <div ref={host} style={{ width: "100%", height: "100%" }} />;
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div ref={host} style={{ width: "100%", height: "100%" }} />
+      <div ref={tagsRef} className="tags" aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }} />
+    </div>
+  );
 });

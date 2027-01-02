@@ -1,5 +1,6 @@
 import { generateBlockReason, LIMITS, SQFT_PER_M2 } from "./catalog";
 import { studioFloorFromArea } from "@/lib/api";
+import { formatBriefArea, formatBriefDensity, type PlanUnits } from "./planUnits";
 import { FLOOR_SHAPES, floorShapeOf, shapeFill } from "./viditShapes";
 
 export const PROFILE_KEY = "vidit-studio-profile";
@@ -79,6 +80,7 @@ export type FeasibilityInput = {
   widthFt?: number;
   drawnWidthM?: number;
   drawnDepthM?: number;
+  units?: PlanUnits;
 };
 
 function rawFloorSize(input: FeasibilityInput) {
@@ -104,7 +106,7 @@ export function checkLayoutFeasibility(input: FeasibilityInput): LayoutFeasibili
   }
   if (!(input.density > 0)) errors.push("Enter the density before generating layouts.");
   else if (input.density < LIMITS.density[0] || input.density > LIMITS.density[1]) {
-    errors.push(`Density must be between ${LIMITS.density[0]} and ${LIMITS.density[1]} sq ft per person.`);
+    errors.push(`Density must be between ${formatBriefDensity(LIMITS.density[0], input.units ?? "ft")} and ${formatBriefDensity(LIMITS.density[1], input.units ?? "ft")} per person.`);
   }
   const size = rawFloorSize(input);
   if (drawn || input.areaSqft > 0 || (input.lengthFt && input.widthFt)) {
@@ -114,7 +116,7 @@ export function checkLayoutFeasibility(input: FeasibilityInput): LayoutFeasibili
   const holds = capacityOf(input.areaSqft, input.density);
   if (holds > 0 && input.seats > holds) {
     warnings.push(
-      `${Math.round(input.seats)} people need ${Math.round(input.seats * input.density).toLocaleString("en-IN")} sq ft at this density, but the floor is ${Math.round(input.areaSqft).toLocaleString("en-IN")} sq ft and holds ${holds}. Generate Layouts will still plan and report what fits.`,
+      `${Math.round(input.seats)} people need ${formatBriefArea(input.seats * input.density, input.units ?? "ft")} at this density, but the floor is ${formatBriefArea(input.areaSqft, input.units ?? "ft")} and holds ${holds}. Generate Layouts will still plan and report what fits.`,
     );
   }
   return { ok: errors.length === 0, errors, warnings };

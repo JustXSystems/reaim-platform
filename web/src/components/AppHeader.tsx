@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useViditFeatures } from "@/studio/ViditFeature";
+import { featureOn, featureShown } from "@/studio/viditFeatures";
 
 export function AppHeader({
   current,
@@ -7,8 +11,15 @@ export function AppHeader({
   current: "projects" | "studio" | "knowledge" | "settings";
   projectId?: string;
 }) {
+  const features = useViditFeatures();
   const studioHref = projectId ? `/studio/${projectId}` : "/";
   const settingsHref = `/settings?return=${encodeURIComponent(studioHref)}`;
+  const links = [
+    { id: "header.projects" as const, href: "/", label: "Projects", key: "projects" as const, show: featureShown(features, "header.projects") },
+    { id: "header.studio" as const, href: studioHref, label: "Studio", key: "studio" as const, show: featureShown(features, "header.studio") },
+    { id: "header.knowledge" as const, href: "/knowledge", label: "Knowledge", key: "knowledge" as const, show: featureShown(features, "header.knowledge") && featureShown(features, "page.knowledgeBase") },
+    { id: "header.settings" as const, href: settingsHref, label: "Settings", key: "settings" as const, show: true },
+  ];
   return (
     <header className="border-b border-white/10 bg-slate">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
@@ -22,30 +33,22 @@ export function AppHeader({
           </span>
         </Link>
         <nav className="flex items-center gap-1 text-sm sm:gap-2">
-          <Link
-            href="/"
-            className={`rounded-md px-3 py-2 ${current === "projects" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
-          >
-            Projects
-          </Link>
-          <Link
-            href={studioHref}
-            className={`rounded-md px-3 py-2 ${current === "studio" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
-          >
-            Studio
-          </Link>
-          <Link
-            href="/knowledge"
-            className={`rounded-md px-3 py-2 ${current === "knowledge" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
-          >
-            Knowledge
-          </Link>
-          <Link
-            href={settingsHref}
-            className={`rounded-md px-3 py-2 ${current === "settings" ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`}
-          >
-            Settings
-          </Link>
+          {links.filter((item) => item.show).map((item) => {
+            const enabled = featureOn(features, item.id);
+            const className = `rounded-md px-3 py-2 ${current === item.key ? "bg-amber text-midnight" : "text-platinum/80 hover:bg-white/5"}`;
+            if (!enabled) {
+              return (
+                <span key={item.id} className={`${className} opacity-40`} aria-disabled="true">
+                  {item.label}
+                </span>
+              );
+            }
+            return (
+              <Link key={item.id} href={item.href} className={className}>
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </header>

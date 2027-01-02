@@ -1,5 +1,6 @@
 import type { Ring } from "./roomShape";
 import type { Shell, ShellRoom, ShellSpaceKind } from "./shell";
+import { formatPlanFeetInches } from "./planUnits";
 import { doorMarks, LINE_STEP, NOTE_SCALE, outlineDimensions, shellLabels, type LabelStyle } from "./shellLabels";
 
 type Pt = [number, number];
@@ -140,7 +141,7 @@ const words = (x: number, y: number, size: number, fill: string, halo: string, w
 
 /** Room names with area and size, then the ENTRY and EXIT marks. */
 export function labelMarkup(shell: Shell, ink: ShellInk, style: LabelStyle & { key: string }, markSize = 0.42) {
-  return once(shell, `labels ${ink.id} ${style.key}`, () => {
+  return once(shell, `labels ${ink.id} ${style.key} ${style.units ?? ""}`, () => {
     let markup = "";
     for (const { x, y, size, lines } of shellLabels(shell, style)) {
       lines.forEach((line, index) => {
@@ -160,11 +161,11 @@ export function labelMarkup(shell: Shell, ink: ShellInk, style: LabelStyle & { k
 }
 
 /** Lengths of the outer face, drawn along the sides they measure. */
-export function dimensionMarkup(shell: Shell, color: string, halo: string, size: number, unit: "m" | "mm") {
+export function dimensionMarkup(shell: Shell, color: string, halo: string, size: number, unit: "m" | "mm" | "ft") {
   return once(shell, `dimensions ${color} ${n3(size)} ${unit}`, () => {
     let markup = "";
     for (const { a, b, text, angle, metres, curved } of outlineDimensions(shell, size * 1.9)) {
-      const value = unit === "m" ? `${metres.toFixed(2)} m` : Math.round(metres * 1000).toLocaleString("en-US");
+      const value = unit === "ft" ? formatPlanFeetInches(metres) : unit === "m" ? `${metres.toFixed(2)} m` : Math.round(metres * 1000).toLocaleString("en-US");
       if (value.length * size * 0.56 > metres) continue;
       if (!curved) {
         const [tx, ty] = [Math.cos(angle + Math.PI / 4) * size * 0.4, Math.sin(angle + Math.PI / 4) * size * 0.4];

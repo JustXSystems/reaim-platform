@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { listKnowledgeRevisions, resetKnowledge, revertKnowledgeRevision, updateKnowledge } from "@/lib/api";
+import { useViditFeatures } from "@/studio/ViditFeature";
+import { featureOn, featureShown } from "@/studio/viditFeatures";
 import { AdjacencyMatrix, formatValue, invalidReason, ParameterField, same, Tag, ZoneStrip } from "./fields";
 import { KnowledgePreview } from "./KnowledgePreview";
 import type { KnowledgeBase, KnowledgeChange, KnowledgeParameter, KnowledgeRevision, KnowledgeValue } from "./types";
@@ -20,6 +22,9 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [side, setSide] = useState<"preview" | "history">("preview");
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const features = useViditFeatures();
+  const show = (id: Parameters<typeof featureShown>[1]) => featureShown(features, id);
+  const on = (id: Parameters<typeof featureOn>[1]) => featureOn(features, id);
 
   const domain = base.domains.find((item) => item.key === domainKey) ?? base.domains[0];
   const params = useMemo(() => {
@@ -94,9 +99,20 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
   );
   const refined = [...params.values()].filter(({ param }) => param.refined).length;
 
+  if (!show("page.knowledgeBase")) {
+    return (
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-6 py-16">
+        <h1 className="text-2xl font-semibold">Knowledge base is hidden</h1>
+        <p className="text-platinum/70">Turn the Knowledge base page back on in Settings.</p>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col gap-5 px-6 py-6">
+      {show("kb.header") || show("kb.stats") ? (
       <section className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        {show("kb.header") ? (
         <div>
           <p className="text-sm text-sage">Internal planning intelligence · revision {base.revision ?? 0}</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Architectural knowledge base</h1>
@@ -104,6 +120,8 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
             Layout Studio derives its planning inputs from these values. Refine them here after reviewing generated layouts.
           </p>
         </div>
+        ) : <div />}
+        {show("kb.stats") ? (
         <div className="flex gap-3 text-sm">
           {[
             ["Domains", base.domains.length],
@@ -116,9 +134,12 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
             </div>
           ))}
         </div>
+        ) : null}
       </section>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)_360px]">
+        {show("kb.domains") ? (
         <nav className="flex gap-2 overflow-x-auto lg:sticky lg:top-4 lg:flex-col lg:self-start lg:overflow-visible" aria-label="Knowledge domains">
           {base.domains.map((d, index) => {
             const all = d.entries.flatMap((e) => e.parameters);
@@ -129,6 +150,7 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
               <button
                 key={d.key}
                 type="button"
+                disabled={!on("kb.domains")}
                 onClick={() => {
                   setDomainKey(d.key);
                   setQuery("");
@@ -150,25 +172,31 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
             );
           })}
         </nav>
+        ) : null}
 
         <section className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
+            {show("kb.search") ? (
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search every parameter"
               aria-label="Search parameters"
+              disabled={!on("kb.search")}
               className="min-w-56 flex-1 rounded-md border border-white/10 bg-slate px-3 py-2 text-sm"
             />
+            ) : null}
+            {show("kb.refined") ? (
             <label className="flex items-center gap-2 text-sm text-platinum/70">
-              <input type="checkbox" checked={refinedOnly} onChange={(event) => setRefinedOnly(event.target.checked)} className="accent-amber" />
+              <input type="checkbox" checked={refinedOnly} disabled={!on("kb.refined")} onChange={(event) => setRefinedOnly(event.target.checked)} className="accent-amber" />
               Refined only
             </label>
-            {!searching ? (
+            ) : null}
+            {!searching && show("kb.reset") ? (
               <button
                 type="button"
-                disabled={pending}
+                disabled={pending || !on("kb.reset")}
                 onClick={() => {
                   if (window.confirm(`Reset every ${domain.name} value to its default?`)) {
                     void run(() => resetKnowledge({ domain: domain.key }), `${domain.name} was reset to defaults.`);
@@ -181,7 +209,7 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
             ) : null}
           </div>
 
-          {!searching ? (
+          {!searching && show("kb.domainHead") ? (
             <header className="rounded-xl border border-white/10 bg-gradient-to-br from-slate to-midnight p-5">
               <h2 className="text-xl font-semibold">{domain.name}</h2>
               <p className="mt-1 text-sm text-platinum/70">{domain.summary}</p>
@@ -203,7 +231,7 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
 
           {visible.length === 0 ? <p className="rounded-xl border border-white/10 bg-slate p-6 text-sm text-platinum/60">No parameters match.</p> : null}
 
-          {visible.map(({ d, entry, shown }, index) => {
+          {show("kb.entries") ? visible.map(({ d, entry, shown }, index) => {
             const id = `${d.key}/${entry.key}`;
             const expanded = open[id] ?? (searching || refinedOnly || index === 0);
             const touched = entry.parameters.filter((p) => p.refined).length;
@@ -243,17 +271,21 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
                         param={p}
                         value={valueOf(d.key, entry.key, p)}
                         dirty={Boolean(draft[pathOf(d.key, entry.key, p.key)])}
-                        onChange={(value) => edit(d.key, entry.key, p, value)}
+                        onChange={(value) => {
+                          if (on("kb.entries")) edit(d.key, entry.key, p, value);
+                        }}
                       />
                     ))}
                   </div>
                 ) : null}
               </article>
             );
-          })}
+          }) : null}
         </section>
 
+        {show("kb.refine") || show("kb.preview") || show("kb.history") ? (
         <aside className="flex flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
+          {show("kb.refine") ? (
           <div className="rounded-xl border border-white/10 bg-slate p-4">
             <h2 className="font-semibold">Refinement</h2>
             <p className="mt-1 text-sm text-platinum/60">
@@ -299,22 +331,26 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
               </p>
             ) : null}
             <div className="mt-3 flex gap-2">
+              {show("kb.save") ? (
               <button
                 type="button"
-                disabled={!changes.length || invalid.length > 0 || pending}
+                disabled={!changes.length || invalid.length > 0 || pending || !on("kb.save")}
                 onClick={() => void run(() => updateKnowledge(changes, note), "Refinement saved. New layouts use these values.")}
                 className="flex-1 rounded-md bg-amber px-3 py-2 text-sm font-semibold text-midnight disabled:opacity-50"
               >
                 {pending ? "Saving…" : "Save refinement"}
               </button>
+              ) : null}
+              {show("kb.discard") ? (
               <button
                 type="button"
-                disabled={!changes.length || pending}
+                disabled={!changes.length || pending || !on("kb.discard")}
                 onClick={() => setDraft({})}
                 className="rounded-md border border-white/10 px-3 py-2 text-sm text-platinum/70 disabled:opacity-40"
               >
                 Discard
               </button>
+              ) : null}
             </div>
             {message ? (
               <p role="status" className={`mt-3 text-sm ${message.tone === "ok" ? "text-sage" : "text-red-300"}`}>
@@ -322,10 +358,12 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
               </p>
             ) : null}
           </div>
+          ) : null}
 
+          {show("kb.preview") || show("kb.history") ? (
           <div className="rounded-xl border border-white/10 bg-slate">
             <div className="flex border-b border-white/10 text-sm">
-              {(["preview", "history"] as const).map((tab) => (
+              {(["preview", "history"] as const).filter((tab) => show(tab === "preview" ? "kb.preview" : "kb.history")).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -338,9 +376,9 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
               ))}
             </div>
             <div className="p-4">
-              {side === "preview" ? (
+              {side === "preview" && show("kb.preview") ? (
                 <KnowledgePreview base={previewBase} />
-              ) : revisions.length === 0 ? (
+              ) : !show("kb.history") ? null : revisions.length === 0 ? (
                 <p className="text-sm text-platinum/60">No refinements yet.</p>
               ) : (
                 <ol className="space-y-3">
@@ -348,14 +386,16 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
                     <li key={revision.id} className="rounded-lg border border-white/10 bg-midnight/50 p-3 text-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium">Revision {revision.id}</span>
+                        {show("kb.revert") ? (
                         <button
                           type="button"
-                          disabled={pending}
+                          disabled={pending || !on("kb.revert")}
                           onClick={() => void run(() => revertKnowledgeRevision(revision.id), `Revision ${revision.id} was reverted.`)}
                           className="text-xs text-amber hover:underline disabled:opacity-50"
                         >
                           Revert
                         </button>
+                        ) : null}
                       </div>
                       <p className="text-xs text-platinum/45" suppressHydrationWarning>
                         {new Date(revision.created_at).toLocaleString("en-IN")}
@@ -378,7 +418,9 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
               )}
             </div>
           </div>
+          ) : null}
         </aside>
+        ) : null}
       </div>
     </main>
   );

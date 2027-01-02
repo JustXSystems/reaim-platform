@@ -11,7 +11,25 @@ import { thumbnailSvg } from "./draw";
 import { planDxf } from "./exportPlan";
 import { readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
 import { SceneView, type SceneViewHandle } from "./SceneView";
+import { formatBriefArea, formatPlanArea, formatPlanLength, formatPlanSpan, type PlanUnits } from "./planUnits";
 import { planSvg, sheetSvg, svgPng } from "./sheet";
+import { useViditFeatures } from "./ViditFeature";
+import { ViditIntelReport } from "./ViditIntel";
+import { ViditSettingsPane } from "./ViditSettingsPane";
+import {
+  OPTION_FEATURE,
+  VIEW_FEATURE,
+  featureOn,
+  featureShown,
+  firstVisibleOption,
+  firstVisibleScreen,
+  firstVisibleView,
+  intelCheckOn,
+  intelOnPage,
+  readViditFeatures,
+  type FeatureId,
+  type IntelPageId,
+} from "./viditFeatures";
 import {
   blankMeasure,
   capacityOf,
@@ -55,7 +73,7 @@ import "./viditApp.css";
 
 type Screen = "profile" | "requirements" | "studio";
 type ViewId = "blueprint" | "2d" | "3d" | "render" | "slider" | "knowledge" | "settings";
-type Units = "ft" | "m";
+type Units = PlanUnits;
 type Theme = "dark" | "light";
 
 type ViditSettings = {
@@ -180,10 +198,14 @@ export function ViditStudio({
   activateStudioCore(knowledge, compliancePacks);
   activateKnowledge(knowledge);
 
+  const features = useViditFeatures();
+  const show = (id: FeatureId) => featureShown(features, id);
+  const on = (id: FeatureId) => featureOn(features, id);
+  const intelHere = (page: IntelPageId) => intelOnPage(features, page);
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [settings, setSettings] = useState<ViditSettings>(readSettings);
-  const [splash, setSplash] = useState(!project && readSettings().intro);
-  const [screen, setScreen] = useState<Screen>(project ? "studio" : "profile");
+  const [splash, setSplash] = useState(!project && readSettings().intro && featureOn(readViditFeatures(), "pref.intro"));
+  const [screenPick, setScreenPick] = useState<Screen>(project ? "studio" : firstVisibleScreen(readViditFeatures(), "profile"));
   const [profile, setProfile] = useState<StudioProfile>(() => readProfile() ?? EMPTY_PROFILE);
   const [space, setSpace] = useState("office");
   const [units, setUnits] = useState<Units>(() => readSettings().units);
@@ -206,7 +228,7 @@ export function ViditStudio({
   const [openNote, setOpenNote] = useState("");
   const [userOpen, setUserOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [view, setView] = useState<ViewId>(readSettings().start);
+  const [viewPick, setViewPick] = useState<ViewId>(() => firstVisibleView(readViditFeatures(), readSettings().start));
   const [status, setStatus] = useState("Concept layouts · Not construction drawings");
   const [busy, setBusy] = useState(false);
   const [planNote, setPlanNote] = useState("");
@@ -245,6 +267,12 @@ export function ViditStudio({
     next.building = next.building ?? studioBuilding(project?.city);
     return next;
   });
+  const screen: Screen = project ? (featureShown(features, "page.studio") ? "studio" : firstVisibleScreen(features, "studio")) : firstVisibleScreen(features, screenPick);
+  const setScreen = setScreenPick;
+  const view = firstVisibleView(features, viewPick);
+  const setView = setViewPick;
+  const cur = firstVisibleOption(features, state.cur);
+  const doc = state.opt[cur];
 
   const spec = spaceById(space);
   const areaSqft = units === "m" ? area * SQFT_PER_M2 : area;
@@ -268,9 +296,18 @@ export function ViditStudio({
     [areaSqft, densitySqft, lengthFt, profile.name, seats, space, spec.project, state.meta.proj, widthFt],
   );
   const floor = floorFromLaunch(launch);
-  const doc = state.opt[state.cur];
   const vacant = !doc.ents.length && !doc.shell;
   const page = view === "knowledge" || view === "settings";
+  const needIntel =
+    intelHere("knowledge") ||
+    intelHere("blueprint") ||
+    intelHere("2d") ||
+    intelHere("3d") ||
+    intelHere("render") ||
+    intelHere("slider") ||
+    intelHere("requirements") ||
+    intelHere("options") ||
+    intelHere("profile");
   const solid = view === "3d" || view === "render";
   const feasibility = checkLayoutFeasibility({
     areaSqft: state.under ? areaSqftOf(doc.W, doc.D) : areaSqft,
@@ -280,6 +317,7 @@ export function ViditStudio({
     widthFt: widthFt || undefined,
     drawnWidthM: state.under ? doc.W : undefined,
     drawnDepthM: state.under ? doc.D : undefined,
+    units,
   });
   const liveSvg = `<svg viewBox="0 0 100 100"><path fill="#1f4363" stroke="#e9f4fc" stroke-width="1.2" fill-rule="evenodd" d="${shapeOutline(shape, 96, 96)}"/></svg>`;
 
@@ -512,10 +550,10 @@ export function ViditStudio({
         setShape("");
         shapeRef.current = "";
         setStatus("Planning layouts from the uploaded drawing.");
-        setView(settings.start);
+        setView(firstVisibleView(features, settings.start));
         setShowSource(false);
         commit(drawn, false);
-        setScreen("studio");
+        setScreen(featureShown(features, "page.studio") ? "studio" : firstVisibleScreen(features, "studio"));
         const done = await planLayouts(drawn, imported.planDoc, "Planning the uploaded floor", null);
         if (!done) {
           commit(drawn, false);
@@ -554,6 +592,7 @@ export function ViditStudio({
       density: filled?.density ?? densitySqft,
       lengthFt: filled?.lengthFt ?? (lengthFt || undefined),
       widthFt: filled?.widthFt ?? (widthFt || undefined),
+      units,
     });
     if (!report.ok) {
       setStatus(report.errors[0]);
@@ -581,10 +620,10 @@ export function ViditStudio({
       const done = await planLayouts(next, null, "Planning options A, B, and C", shapeRef.current || null);
       if (!done) return false;
       setStatus("Options A, B, and C are ready.");
-      setView(settings.start);
+      setView(firstVisibleView(features, settings.start));
       setShowSource(false);
       resetCam();
-      setScreen("studio");
+      setScreen(featureShown(features, "page.studio") ? "studio" : firstVisibleScreen(features, "studio"));
       return true;
     } catch (error) {
       setBusy(false);
@@ -626,7 +665,7 @@ export function ViditStudio({
       void previewStudioLayoutAsync(brief, { look: state.look, rates: {}, building: studioBuilding() }, control.signal, knowledge, compliancePacks)
         .then((layout) => {
           if (control.signal.aborted) return;
-          setHeroSvg(planSvg(layout, state.look));
+          setHeroSvg(planSvg(layout, state.look, undefined, units));
           window.setTimeout(() => {
             if (control.signal.aborted) return;
             void import("./sceneGraph")
@@ -647,7 +686,7 @@ export function ViditStudio({
       control.abort();
       window.clearTimeout(timer);
     };
-  }, [compliancePacks, knowledge, state.look]);
+  }, [compliancePacks, knowledge, state.look, units]);
 
   useEffect(() => {
     if (!userOpen && !exportOpen) return;
@@ -663,7 +702,7 @@ export function ViditStudio({
 
   useEffect(() => {
     applyCam();
-  }, [applyCam, screen, view, state.cur, state.look, state.opt]);
+  }, [applyCam, screen, view, cur, state.look, state.opt]);
 
   useEffect(() => {
     const node = drawingRef.current;
@@ -693,13 +732,14 @@ export function ViditStudio({
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !/INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement).tagName)) {
         const key = event.key.toLowerCase();
         const delta = key === "z" ? (event.shiftKey ? 1 : -1) : key === "y" ? 1 : 0;
-        if (delta) {
+        if (delta && featureOn(features, "keys.undo")) {
           event.preventDefault();
           restoreHistory(delta);
         }
         return;
       }
       if (event.key === "Escape") {
+        if (!featureOn(features, "keys.escape")) return;
         setExportOpen(false);
         setUserOpen(false);
         if (full) setFull(false);
@@ -707,11 +747,15 @@ export function ViditStudio({
       }
       if (event.ctrlKey || event.metaKey || event.altKey || /INPUT|SELECT|TEXTAREA/.test((event.target as HTMLElement).tagName)) return;
       const key = event.key.toLowerCase();
-      if ("1234567".includes(key)) setView(VIEWS[Number(key) - 1].id);
-      else if ("abc".includes(key)) commit({ ...state, cur: key.toUpperCase() as OptionId }, false);
-      else if (key === "+" || key === "=") zoomCam(1.3);
-      else if (key === "-") zoomCam(1 / 1.3);
-      else if (key === "0") resetCam();
+      if ("1234567".includes(key) && featureOn(features, "keys.views")) {
+        const next = VIEWS[Number(key) - 1];
+        if (next && featureShown(features, VIEW_FEATURE[next.id])) setView(next.id);
+      } else if ("abc".includes(key) && featureOn(features, "keys.options")) {
+        const option = key.toUpperCase() as OptionId;
+        if (featureShown(features, OPTION_FEATURE[option])) commit({ ...state, cur: option }, false);
+      } else if ((key === "+" || key === "=") && featureOn(features, "keys.zoom")) zoomCam(1.3);
+      else if (key === "-" && featureOn(features, "keys.zoom")) zoomCam(1 / 1.3);
+      else if (key === "0" && featureOn(features, "keys.zoom")) resetCam();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -758,6 +802,7 @@ export function ViditStudio({
       widthFt: next.widthFt || undefined,
       drawnWidthM: state.under ? doc.W : undefined,
       drawnDepthM: state.under ? doc.D : undefined,
+      units,
     });
     const summary = feasibilitySummary(report);
     if (summary) setStatus(summary);
@@ -805,7 +850,7 @@ export function ViditStudio({
     if (!report.ok) return;
     setPlanLog([]);
     if (state.under) {
-      const source = state.opt[state.cur];
+      const source = state.opt[cur];
       void planLayouts(
         { ...state, brief: { ...state.brief, W: source.W, D: source.D, ws: clampStudioNumber(seats, "ws"), density: clampStudioNumber(densitySqft, "density"), typed: true } },
         source,
@@ -854,32 +899,32 @@ export function ViditStudio({
     reportFeasibility({ areaSqft: nextLaunch.areaSqft, seats: nextLaunch.seats, density: nextLaunch.density, lengthFt: nextLaunch.lengthFt, widthFt: nextLaunch.widthFt });
   };
 
-  const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look) : sheetSvg(layout, state.look, state.meta, state.cur));
+  const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look, undefined, units) : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units));
   const glances = useMemo(
     () => Object.fromEntries(OPTION_IDS.map((option) => [option, optionGlance(state.opt[option])])) as Record<OptionId, ReturnType<typeof optionGlance>>,
     [state.opt],
   );
   const summaries = useMemo(
     () =>
-      view === "knowledge"
+      firstVisibleView(features, viewPick) === "knowledge" || needIntel
         ? (Object.fromEntries(OPTION_IDS.map((option) => [option, optionSummary(state.opt[option], state.look, state.rates, state.brief.budget)])) as Record<
             OptionId,
             ReturnType<typeof optionSummary>
           >)
         : null,
-    [state.brief.budget, state.look, state.opt, state.rates, view],
+    [features, needIntel, state.brief.budget, state.look, state.opt, state.rates, viewPick],
   );
-  const currentSummary = summaries?.[state.cur];
+  const currentSummary = summaries?.[cur];
 
   const exportCurrent = async (kind: "png" | "print" | "dxf" | "svg") => {
     setExportOpen(false);
-    const name = fileBase(state.meta.proj, VIDIT_OPTIONS[state.cur].name);
+    const name = fileBase(state.meta.proj, VIDIT_OPTIONS[cur].name);
     if (kind === "dxf") {
       download(`${name}.dxf`, planDxf(doc), "application/dxf");
       setStatus(`${name}.dxf downloaded`);
       return;
     }
-    const svg = view === "2d" ? planSvg(doc, state.look) : sheetSvg(doc, state.look, state.meta, state.cur);
+    const svg = view === "2d" ? planSvg(doc, state.look, undefined, units) : sheetSvg(doc, state.look, state.meta, cur, false, undefined, units);
     if (kind === "svg") {
       download(`${name}.svg`, svg, "image/svg+xml");
       setStatus(`${name}.svg downloaded`);
@@ -899,9 +944,10 @@ export function ViditStudio({
     }
   };
 
-  const profileCard = (
+  const accountFeature: FeatureId = screen === "studio" ? "studio.account" : screen === "requirements" ? "req.account" : "profile.account";
+  const profileCard = show(accountFeature) ? (
     <div className="menu user">
-      <button className="avatar" type="button" aria-haspopup="true" aria-expanded={userOpen} aria-label="Your profile" onClick={() => setUserOpen((open) => !open)}>
+      <button className="avatar" type="button" aria-haspopup="true" aria-expanded={userOpen} aria-label="Your profile" disabled={!on(accountFeature)} onClick={() => setUserOpen((open) => !open)}>
         {(profile.name || "V").slice(0, 1).toUpperCase()}
       </button>
       {userOpen ? (
@@ -927,17 +973,17 @@ export function ViditStudio({
               </div>
             ) : null}
           </dl>
-          <button type="button" className="ghost" onClick={() => { setScreen("profile"); setUserOpen(false); }}>
+          <button type="button" className="ghost" disabled={!on(accountFeature) || !show("page.profile")} onClick={() => { setScreen("profile"); setUserOpen(false); }}>
             Edit profile
           </button>
         </div>
       ) : null}
     </div>
-  );
+  ) : null;
 
   return (
     <div className="vidit-app" data-theme={theme}>
-      {splash ? (
+      {splash && show("pref.intro") ? (
         <dialog id="intro" open aria-label="ViDiT Layout Studio">
           <div id="splash" onClick={() => setSplash(false)}>
             <svg className="fmark" width="64" height="64" viewBox="0 0 32 32" aria-hidden="true">
@@ -950,40 +996,51 @@ export function ViditStudio({
         </dialog>
       ) : null}
 
-      {screen !== "studio" ? (
+      {screen !== "studio" && (show("profile.header") || show("req.header") || show("profile.steps") || show("profile.theme") || show("req.theme")) ? (
         <header className="top" id="top">
-          <Brand />
+          {show(screen === "profile" ? "profile.header" : "req.header") ? <Brand /> : <span />}
           <div className="steps">
-            <span id="stepProfile" className={screen === "profile" ? "on" : ""}>
-              Profile
-            </span>
-            <i />
-            <span id="stepInputs" className={screen === "requirements" ? "on" : ""}>
-              Requirements
-            </span>
-            <i />
-            <span>Studio</span>
-            <button className="theme ghost" type="button" style={{ padding: "5px 11px", marginLeft: 8 }} title="Switch appearance" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")}>
-              {theme === "dark" ? "Light" : "Dark"}
-            </button>
+            {show("profile.steps") ? (
+              <>
+                <span id="stepProfile" className={screen === "profile" ? "on" : ""}>
+                  Profile
+                </span>
+                <i />
+                <span id="stepInputs" className={screen === "requirements" ? "on" : ""}>
+                  Requirements
+                </span>
+                <i />
+                <span>Studio</span>
+              </>
+            ) : null}
+            {show(screen === "profile" ? "profile.theme" : "req.theme") ? (
+              <button className="theme ghost" type="button" style={{ padding: "5px 11px", marginLeft: 8 }} title="Switch appearance" disabled={!on(screen === "profile" ? "profile.theme" : "req.theme")} onClick={() => applyTheme(theme === "dark" ? "light" : "dark")}>
+                {theme === "dark" ? "Light" : "Dark"}
+              </button>
+            ) : null}
             {screen !== "profile" ? profileCard : null}
           </div>
         </header>
       ) : null}
 
-      {screen === "profile" ? (
+      {screen === "profile" && show("page.profile") ? (
         <section className="screen" id="profile">
           <div className="split">
             <div className="intro-copy">
-              <h1>
-                Transform
-                <br />
-                your space.
-              </h1>
-              <p>
-                <b>ViDiT Layout Studio</b> plans offices, co-working spaces, training centres, restaurants, clinics and stores. Enter your area and capacity to get three furnished layouts, drawn to scale.
-              </p>
+              {show("profile.copy") ? (
+                <>
+                  <h1>
+                    Transform
+                    <br />
+                    your space.
+                  </h1>
+                  <p>
+                    <b>ViDiT Layout Studio</b> plans offices, co-working spaces, training centres, restaurants, clinics and stores. Enter your area and capacity to get three furnished layouts, drawn to scale.
+                  </p>
+                </>
+              ) : null}
               <div className="about">
+                {show("profile.hero") ? (
                 <div
                   className={`visual${hero3d ? " to3d" : ""}`}
                   id="hero"
@@ -1012,6 +1069,8 @@ export function ViditStudio({
                     />
                   )}
                 </div>
+                ) : null}
+                {show("profile.legend") ? (
                 <ul>
                   <li>
                     <i style={{ background: "#84b9a6" }}>A</i>
@@ -1026,52 +1085,67 @@ export function ViditStudio({
                     <b>Premium</b>
                   </li>
                 </ul>
+                ) : null}
               </div>
-              <p className="views-line">View each one as a blueprint, 2D plan or 3D model. Export to PDF, PNG or CAD.</p>
+              {show("profile.viewsLine") ? <p className="views-line">View each one as a blueprint, 2D plan or 3D model. Export to PDF, PNG or CAD.</p> : null}
+              {currentSummary && intelHere("profile") ? <ViditIntelReport summary={currentSummary} features={features} page="profile" compact /> : null}
             </div>
+            {show("profile.form") ? (
             <form
               id="profileForm"
               className="card"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!on("profile.form") || !on("profile.continue")) return;
                 writeProfile(profile);
-                setScreen("requirements");
+                setScreen(show("page.requirements") ? "requirements" : "studio");
               }}
             >
               <h2>Get started</h2>
               <p>Tell us a little about yourself.</p>
+              {show("profile.name") ? (
               <label className="field">
                 Name
-                <input id="name" required autoComplete="name" placeholder="Full name" value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} />
+                <input id="name" required={on("profile.name")} disabled={!on("profile.name")} autoComplete="name" placeholder="Full name" value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} />
               </label>
+              ) : null}
+              {show("profile.company") ? (
               <label className="field">
                 Company name
-                <input id="company" required autoComplete="organization" placeholder="Company name" value={profile.company} onChange={(event) => setProfile({ ...profile, company: event.target.value })} />
+                <input id="company" required={on("profile.company")} disabled={!on("profile.company")} autoComplete="organization" placeholder="Company name" value={profile.company} onChange={(event) => setProfile({ ...profile, company: event.target.value })} />
               </label>
+              ) : null}
+              {show("profile.email") ? (
               <label className="field">
                 Email ID
-                <input id="email" required type="email" autoComplete="email" placeholder="you@company.com" value={profile.email} onChange={(event) => setProfile({ ...profile, email: event.target.value })} />
+                <input id="email" required={on("profile.email")} disabled={!on("profile.email")} type="email" autoComplete="email" placeholder="you@company.com" value={profile.email} onChange={(event) => setProfile({ ...profile, email: event.target.value })} />
               </label>
+              ) : null}
+              {show("profile.mobile") ? (
               <label className="field">
                 Mobile number
-                <input id="mobile" required type="tel" autoComplete="tel" placeholder="Mobile number" value={profile.mobile} onChange={(event) => setProfile({ ...profile, mobile: event.target.value })} />
+                <input id="mobile" required={on("profile.mobile")} disabled={!on("profile.mobile")} type="tel" autoComplete="tel" placeholder="Mobile number" value={profile.mobile} onChange={(event) => setProfile({ ...profile, mobile: event.target.value })} />
               </label>
+              ) : null}
+              {show("profile.role") ? (
               <label className="field">
                 I am a
-                <select required id="role" value={profile.role} onChange={(event) => setProfile({ ...profile, role: event.target.value })}>
+                <select required={on("profile.role")} disabled={!on("profile.role")} id="role" value={profile.role} onChange={(event) => setProfile({ ...profile, role: event.target.value })}>
                   <option value="">Select your role</option>
                   {PROFILE_ROLES.map((role) => (
                     <option key={role}>{role}</option>
                   ))}
                 </select>
               </label>
-              <button className="primary wide">Continue</button>
+              ) : null}
+              {show("profile.continue") ? <button className="primary wide" disabled={!on("profile.continue") || !on("profile.form")}>Continue</button> : null}
               <div className="resume">
-                {readCache() && !createStudioState(undefined, readCache()).opt.B.ents.length ? null : readCache() ? (
+                {show("profile.resume") && readCache() && !createStudioState(undefined, readCache()).opt.B.ents.length ? null : show("profile.resume") && readCache() ? (
                   <button
                     type="button"
                     className="link"
                     id="continue"
+                    disabled={!on("profile.resume")}
                     onClick={() => {
                       const saved = readCache();
                       if (!saved) return;
@@ -1085,21 +1159,29 @@ export function ViditStudio({
                     Continue last studio
                   </button>
                 ) : null}
-                <button type="button" className="link openProject" onClick={() => openRef.current?.click()}>
+                {show("profile.open") ? (
+                <button type="button" className="link openProject" disabled={!on("profile.open")} onClick={() => openRef.current?.click()}>
                   Open a saved project
                 </button>
+                ) : null}
               </div>
               <div className="note" id="openNote" role="alert" hidden={!openNote}>
                 {openNote}
               </div>
               <small>Your details stay in this browser.</small>
             </form>
+            ) : show("profile.continue") ? (
+              <button className="primary wide" type="button" disabled={!on("profile.continue")} onClick={() => setScreen(show("page.requirements") ? "requirements" : "studio")}>
+                Continue
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}
 
-      {screen === "requirements" ? (
+      {screen === "requirements" && show("page.requirements") ? (
         <section className="screen" id="requirements">
+          {show("req.header") ? (
           <div className="plan-head">
             <h2>
               Plan your space
@@ -1107,9 +1189,11 @@ export function ViditStudio({
             </h2>
             <p>Pick a space type and enter the brief. Create Layouts plans the floor after the numbers are checked. You can change everything later in the studio.</p>
           </div>
+          ) : null}
+          {show("req.types") ? (
           <div className="types" id="types" role="radiogroup" aria-label="Space type">
             {SPACE_TYPES.map((item) => (
-              <button key={item.id} type="button" role="radio" aria-checked={space === item.id} onClick={() => pickSpace(item.id)}>
+              <button key={item.id} type="button" role="radio" aria-checked={space === item.id} disabled={!on("req.types")} onClick={() => pickSpace(item.id)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d={SPACE_ICONS[item.id]} />
                 </svg>
@@ -1117,6 +1201,7 @@ export function ViditStudio({
               </button>
             ))}
           </div>
+          ) : null}
           <div className="req">
             <form
               className="card"
@@ -1128,6 +1213,7 @@ export function ViditStudio({
               }}
             >
               <div className={`nums${file ? " from-drawing" : ""}`}>
+                {show("req.area") ? (
                 <label className="num" htmlFor="area">
                   <svg viewBox="0 0 24 24">
                     <path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6" />
@@ -1137,20 +1223,24 @@ export function ViditStudio({
                       <b>Carpet area</b>
                       Usable floor inside the walls
                     </span>
+                    {show("req.units") ? (
                     <span className="units" role="group" aria-label="Area unit">
-                      <button type="button" data-u="ft" aria-pressed={units === "ft"} disabled={Boolean(file)} onClick={() => switchUnits("ft")}>
+                      <button type="button" data-u="ft" aria-pressed={units === "ft"} disabled={Boolean(file) || !on("req.units")} onClick={() => switchUnits("ft")}>
                         sq ft
                       </button>
-                      <button type="button" data-u="m" aria-pressed={units === "m"} disabled={Boolean(file)} onClick={() => switchUnits("m")}>
+                      <button type="button" data-u="m" aria-pressed={units === "m"} disabled={Boolean(file) || !on("req.units")} onClick={() => switchUnits("m")}>
                         sq m
                       </button>
                     </span>
+                    ) : null}
                   </span>
                   <span className="unit">
-                    <input type="number" min={units === "m" ? 10 : 100} max={1000000} step="any" inputMode="decimal" id="area" required={!file && !(length && width)} disabled={Boolean(file)} value={area || ""} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                    <input type="number" min={units === "m" ? 10 : 100} max={1000000} step="any" inputMode="decimal" id="area" required={!file && !(length && width) && on("req.area")} disabled={Boolean(file) || !on("req.area")} value={area || ""} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                     <em className="u">{units === "m" ? "sq m" : "sq ft"}</em>
                   </span>
                 </label>
+                ) : null}
+                {show("req.size") ? (
                 <div className="num two-in">
                   <svg viewBox="0 0 24 24">
                     <path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4" />
@@ -1171,7 +1261,7 @@ export function ViditStudio({
                         inputMode="decimal"
                         id="len"
                         aria-label="Length"
-                        disabled={Boolean(file)}
+                        disabled={Boolean(file) || !on("req.size")}
                         value={length}
                         onChange={(event) => {
                           const next = event.target.value;
@@ -1196,7 +1286,7 @@ export function ViditStudio({
                         inputMode="decimal"
                         id="wid"
                         aria-label="Width"
-                        disabled={Boolean(file)}
+                        disabled={Boolean(file) || !on("req.size")}
                         value={width}
                         onChange={(event) => {
                           const next = event.target.value;
@@ -1213,6 +1303,8 @@ export function ViditStudio({
                     </span>
                   </span>
                 </div>
+                ) : null}
+                {show("req.density") ? (
                 <label className="num" htmlFor="density">
                   <svg viewBox="0 0 24 24">
                     <circle cx="12" cy="8" r="3.2" />
@@ -1223,10 +1315,12 @@ export function ViditStudio({
                     <span id="densHelp">{spec.dens}</span>
                   </span>
                   <span className="unit">
-                    <input type="number" min={1} step="any" inputMode="decimal" id="density" required={!file} disabled={Boolean(file)} value={density || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
+                    <input type="number" min={1} step="any" inputMode="decimal" id="density" required={!file && on("req.density")} disabled={Boolean(file) || !on("req.density")} value={density || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} />
                     <em className="u">{units === "m" ? "sq m" : "sq ft"}</em>
                   </span>
                 </label>
+                ) : null}
+                {show("req.seats") ? (
                 <label className="num" htmlFor="seats">
                   <svg viewBox="0 0 24 24">
                     <path id="unitIcon" d={SPACE_ICONS[space]} />
@@ -1236,10 +1330,12 @@ export function ViditStudio({
                     <span id="unitHelp">{spec.help}</span>
                   </span>
                   <span className="unit">
-                    <input type="number" min={1} max={5000} step={1} inputMode="numeric" id="seats" required={!file} disabled={Boolean(file)} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
+                    <input type="number" min={1} max={5000} step={1} inputMode="numeric" id="seats" required={!file && on("req.seats")} disabled={Boolean(file) || !on("req.seats")} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} />
                     <em id="unitEm">{spec.unit}</em>
                   </span>
                 </label>
+                ) : null}
+                {show("req.shape") ? (
                 <label className="num" htmlFor="r_shape">
                   <i className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeIconSvg(shape) }} />
                   <span>
@@ -1248,7 +1344,7 @@ export function ViditStudio({
                     </b>
                     Outline of your floor
                   </span>
-                  <select id="r_shape" className="shapes" disabled={Boolean(file)} value={file ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
+                  <select id="r_shape" className="shapes" disabled={Boolean(file) || !on("req.shape")} value={file ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
                     <option value="">Select floor shape</option>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
@@ -1257,18 +1353,21 @@ export function ViditStudio({
                     ))}
                   </select>
                 </label>
+                ) : null}
               </div>
+              {show("req.upload") ? (
               <div
                 className={`upload${over ? " over" : ""}`}
                 id="dropzone"
                 onDragOver={(event) => {
                   event.preventDefault();
-                  setOver(true);
+                  if (on("req.upload")) setOver(true);
                 }}
                 onDragLeave={() => setOver(false)}
                 onDrop={(event) => {
                   event.preventDefault();
                   setOver(false);
+                  if (!on("req.upload")) return;
                   const next = event.dataTransfer.files[0];
                   if (next) showFile(next);
                 }}
@@ -1280,32 +1379,38 @@ export function ViditStudio({
                   <b id="fileName">{file ? file.name : "Upload drawings / plans"}</b>
                   <p>{file ? "This drawing will be read and planned as three layouts." : "Optional. PDF, image, DWG or DXF"}</p>
                 </div>
-                {file ? (
-                  <button type="button" className="ghost" id="removeFile" onClick={() => showFile(null)}>
+                {file && show("req.remove") ? (
+                  <button type="button" className="ghost" id="removeFile" disabled={!on("req.remove")} onClick={() => showFile(null)}>
                     Remove
                   </button>
                 ) : null}
-                <button type="button" id="choose" onClick={() => fileRef.current?.click()}>
+                {show("req.browse") ? (
+                <button type="button" id="choose" disabled={!on("req.browse") || !on("req.upload")} onClick={() => fileRef.current?.click()}>
                   Browse files
                 </button>
+                ) : null}
                 <input ref={fileRef} type="file" id="file" hidden accept=".dwg,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp" onChange={(event) => showFile(event.target.files?.[0] ?? null)} />
               </div>
+              ) : null}
               {file ? (
                 <div className="note" id="fileNote" role="status">
                   The drawing is the priority. Floor shape, carpet area, length, width, density and capacity are not used.
                 </div>
               ) : null}
-              {busy ? <PlanProgress log={planLog} note={planNote} detail={planDetail} /> : null}
+              {busy && show("req.progress") ? <PlanProgress log={planLog} note={planNote} detail={planDetail} /> : null}
               {!busy && status && status !== "Concept layouts · Not construction drawings" ? (
                 <div className="note" id="reqStatus" role="status">
                   {status}
                 </div>
               ) : null}
               <div className="actions">
-                <button type="button" className="ghost" id="backProfile" onClick={() => setScreen("profile")}>
+                {show("req.back") ? (
+                <button type="button" className="ghost" id="backProfile" disabled={!on("req.back") || !show("page.profile")} onClick={() => setScreen("profile")}>
                   Back
                 </button>
-                <button className="primary" disabled={busy}>
+                ) : null}
+                {show("req.create") ? (
+                <button className="primary" disabled={busy || !on("req.create")}>
                   {busy ? (
                     <>
                       <span className="btn-spin" aria-hidden="true" />
@@ -1315,25 +1420,23 @@ export function ViditStudio({
                     "Create Layouts"
                   )}
                 </button>
+                ) : null}
               </div>
             </form>
+            {show("req.preview") ? (
             <aside className={`live${overCap || !feasibility.ok ? " over" : ""}${liveSvg ? "" : " sample"}${busy ? " planning" : ""}${file ? " has-drawing" : ""}`}>
               <div className="live-head">
                 <b id="liveTitle">{file ? "Uploaded drawing" : liveSvg ? "Your floor" : "Sample floor"}</b>
                 <span id="liveSize">
                   {file
                     ? drawingPreview.widthM && drawingPreview.depthM
-                      ? units === "m"
-                        ? `${drawingPreview.widthM.toFixed(1)} × ${drawingPreview.depthM.toFixed(1)} m`
-                        : `${(drawingPreview.widthM / 0.3048).toFixed(0)} × ${(drawingPreview.depthM / 0.3048).toFixed(0)} ft`
+                      ? formatPlanSpan(drawingPreview.widthM, drawingPreview.depthM, units)
                       : drawingPreview.src
                         ? "Drawing preview"
                         : drawingPreview.error
                           ? "Could not open"
                           : drawingPreview.note || "Opening drawing"
-                    : units === "m"
-                      ? `${floor.width.toFixed(1)} × ${floor.depth.toFixed(1)} m`
-                      : `${(floor.width / 0.3048).toFixed(0)} × ${(floor.depth / 0.3048).toFixed(0)} ft`}
+                    : formatPlanSpan(floor.width, floor.depth, units)}
                 </span>
               </div>
               <div id="livePlan" aria-hidden="true">
@@ -1352,6 +1455,8 @@ export function ViditStudio({
                   <span dangerouslySetInnerHTML={{ __html: liveSvg }} />
                 )}
               </div>
+              {show("req.meter") ? (
+              <>
               <div className="meter" aria-hidden="true">
                 <i id="meterFill" style={{ width: `${Math.min(100, holds ? (seats / holds) * 100 : 0)}%` }} />
               </div>
@@ -1361,6 +1466,9 @@ export function ViditStudio({
                 </span>
                 <span id="meterCap">Holds {holds}</span>
               </div>
+              </>
+              ) : null}
+              {show("req.capacity") ? (
               <p id="capacity" role="status">
                 {file
                   ? "The uploaded drawing will be converted and planned as options A, B, and C."
@@ -1372,40 +1480,55 @@ export function ViditStudio({
                         ? "Everything fits, with no room to grow."
                         : `Everything fits, with room for ${Math.max(0, holds - seats)} more.`)}
               </p>
+              ) : null}
+              {currentSummary && intelHere("requirements") ? <ViditIntelReport summary={currentSummary} features={features} page="requirements" compact /> : null}
             </aside>
+            ) : null}
           </div>
         </section>
       ) : null}
 
-      {screen === "studio" ? (
+      {screen === "studio" && show("page.studio") ? (
         <section id="studio" className="studio">
+          {show("studio.header") ? (
           <header className="studio-header">
             <Brand />
+            {show("studio.views") ? (
             <nav className="views" aria-label="Drawing view">
-              {VIEWS.map((item) => (
-                <button key={item.id} type="button" data-view={item.id} className={view === item.id && !showSource ? "active" : ""} aria-pressed={view === item.id && !showSource} onClick={() => { setView(item.id); setShowSource(false); }}>
+              {VIEWS.filter((item) => show(VIEW_FEATURE[item.id])).map((item) => (
+                <button key={item.id} type="button" data-view={item.id} className={view === item.id && !showSource ? "active" : ""} aria-pressed={view === item.id && !showSource} disabled={!on("studio.views") || !on(VIEW_FEATURE[item.id])} onClick={() => { setView(item.id); setShowSource(false); }}>
                   {item.name}
                 </button>
               ))}
             </nav>
+            ) : null}
             <div className="tools">
-              <button className="ic" id="undo" type="button" disabled={!histUi.undo} title="Undo (Ctrl+Z)" aria-label="Undo" onClick={() => restoreHistory(-1)}>
+              {show("studio.undo") ? (
+              <button className="ic" id="undo" type="button" disabled={!histUi.undo || !on("studio.undo")} title="Undo (Ctrl+Z)" aria-label="Undo" onClick={() => restoreHistory(-1)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" />
                 </svg>
               </button>
-              <button className="ic" id="redo" type="button" disabled={!histUi.redo} title="Redo (Ctrl+Y)" aria-label="Redo" onClick={() => restoreHistory(1)}>
+              ) : null}
+              {show("studio.redo") ? (
+              <button className="ic" id="redo" type="button" disabled={!histUi.redo || !on("studio.redo")} title="Redo (Ctrl+Y)" aria-label="Redo" onClick={() => restoreHistory(1)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" />
                 </svg>
               </button>
-              <button className="theme" type="button" title="Switch appearance" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")}>
+              ) : null}
+              {show("studio.theme") ? (
+              <button className="theme" type="button" title="Switch appearance" disabled={!on("studio.theme")} onClick={() => applyTheme(theme === "dark" ? "light" : "dark")}>
                 {theme === "dark" ? "Light" : "Dark"}
               </button>
-              <button type="button" className="openProject" onClick={() => openRef.current?.click()}>
+              ) : null}
+              {show("studio.open") ? (
+              <button type="button" className="openProject" disabled={!on("studio.open")} onClick={() => openRef.current?.click()}>
                 Open
               </button>
-              <button type="button" className="primary" id="gen" disabled={busy} onClick={() => generateNextLayouts()}>
+              ) : null}
+              {show("studio.generate") ? (
+              <button type="button" className="primary" id="gen" disabled={busy || !on("studio.generate")} onClick={() => generateNextLayouts()}>
                 {busy ? (
                   <>
                     <span className="btn-spin" aria-hidden="true" />
@@ -1415,9 +1538,12 @@ export function ViditStudio({
                   "Generate Layouts"
                 )}
               </button>
+              ) : null}
+              {show("studio.save") ? (
               <button
                 type="button"
                 id="save"
+                disabled={!on("studio.save")}
                 onClick={() => {
                   download(`${fileBase(state.meta.proj, "project")}.json`, JSON.stringify({ app: "reaim", format: 1, ...slimState(state), under: state.under }, null, 2), "application/json");
                   setStatus("Project saved");
@@ -1425,51 +1551,70 @@ export function ViditStudio({
               >
                 Save
               </button>
+              ) : null}
+              {show("studio.export") ? (
               <div className="menu">
-                <button type="button" id="export" aria-haspopup="true" aria-expanded={exportOpen} onClick={(event) => { event.stopPropagation(); setExportOpen((open) => !open); }}>
+                <button type="button" id="export" aria-haspopup="true" aria-expanded={exportOpen} disabled={!on("studio.export")} onClick={(event) => { event.stopPropagation(); setExportOpen((open) => !open); }}>
                   Export
                 </button>
                 {exportOpen ? (
                   <div id="exportMenu">
-                    <button type="button" data-export="png" onClick={() => void exportCurrent("png")}>
+                    {show("studio.export.png") ? (
+                    <button type="button" data-export="png" disabled={!on("studio.export.png")} onClick={() => void exportCurrent("png")}>
                       PNG image<small>The current view</small>
                     </button>
-                    <button type="button" data-export="print" onClick={() => void exportCurrent("print")}>
+                    ) : null}
+                    {show("studio.export.print") ? (
+                    <button type="button" data-export="print" disabled={!on("studio.export.print")} onClick={() => void exportCurrent("print")}>
                       Print or PDF<small>A3 landscape plan sheet</small>
                     </button>
-                    <button type="button" data-export="dxf" onClick={() => void exportCurrent("dxf")}>
+                    ) : null}
+                    {show("studio.export.dxf") ? (
+                    <button type="button" data-export="dxf" disabled={!on("studio.export.dxf")} onClick={() => void exportCurrent("dxf")}>
                       DXF<small>Layered plan in feet, for CAD</small>
                     </button>
-                    <button type="button" data-export="svg" onClick={() => void exportCurrent("svg")}>
+                    ) : null}
+                    {show("studio.export.svg") ? (
+                    <button type="button" data-export="svg" disabled={!on("studio.export.svg")} onClick={() => void exportCurrent("svg")}>
                       SVG<small>Editable vector plan</small>
                     </button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
+              ) : null}
               {profileCard}
             </div>
           </header>
-          <div className="studio-grid" id="grid">
+          ) : null}
+          <div className={`studio-grid${show("studio.panel") ? "" : " no-panel"}`} id="grid">
+            {show("studio.panel") ? (
             <aside className="project" id="panel">
               <h3>Project</h3>
+              {show("studio.projectName") ? (
               <label className="field">
                 Project name
-                <input id="projectName" value={state.meta.proj} onChange={(event) => updateInputs({ name: event.target.value })} />
+                <input id="projectName" disabled={!on("studio.projectName")} value={state.meta.proj} onChange={(event) => updateInputs({ name: event.target.value })} />
               </label>
+              ) : null}
+              {show("studio.drawnBy") ? (
               <label className="field">
                 Drawn by
-                <input id="drawnBy" value={state.meta.by} onChange={(event) => updateInputs({ by: event.target.value })} />
+                <input id="drawnBy" disabled={!on("studio.drawnBy")} value={state.meta.by} onChange={(event) => updateInputs({ by: event.target.value })} />
               </label>
-              <h3>Edit Inputs</h3>
-              {state.under ? (
+              ) : null}
+              {show("studio.editInputs") ? <h3>Edit Inputs</h3> : null}
+              {show("studio.editInputs") && state.under ? (
                 <p className="note" id="drawingInputs">
                   Floor size and outline stay with the uploaded drawing. Density, capacity, and space type update the brief. Click Generate Layouts to plan the interiors.
                 </p>
               ) : null}
+              {show("studio.space") ? (
               <label className="field">
                 Space type
                 <select
                   id="space"
+                  disabled={!on("studio.space")}
                   value={space}
                   onChange={(event) => {
                     pickSpace(event.target.value);
@@ -1482,51 +1627,69 @@ export function ViditStudio({
                   ))}
                 </select>
               </label>
+              ) : null}
+              {show("studio.area") ? (
               <label className="field">
                 <span className="with-units">
                   <span>Carpet area</span>
+                  {show("studio.units") ? (
                   <span className="units" role="group" aria-label="Area unit">
-                    <button type="button" data-u="ft" aria-pressed={units === "ft"} onClick={() => switchUnits("ft")}>
+                    <button type="button" data-u="ft" aria-pressed={units === "ft"} disabled={!on("studio.units")} onClick={() => switchUnits("ft")}>
                       sq ft
                     </button>
-                    <button type="button" data-u="m" aria-pressed={units === "m"} onClick={() => switchUnits("m")}>
+                    <button type="button" data-u="m" aria-pressed={units === "m"} disabled={!on("studio.units")} onClick={() => switchUnits("m")}>
                       sq m
                     </button>
                   </span>
+                  ) : null}
                 </span>
-                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under)} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
+                <input type="number" id="s_area" min={100} max={1000000} step="any" required={!state.under && !(length && width)} disabled={Boolean(state.under) || !on("studio.area")} value={blankMeasure(areaSqft) ? "" : units === "m" ? Number((areaSqft / SQFT_PER_M2).toFixed(1)) : Math.round(areaSqft)} onChange={(event) => applyFloor("area", { areaSqft: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
               </label>
+              ) : null}
+              {show("studio.length") || show("studio.width") ? (
               <div className="pair">
+                {show("studio.length") ? (
                 <label className="field">
                   <span>
                     Length (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
+                  <input type="number" id="s_len" min={1} max={5000} step="any" disabled={Boolean(state.under) || !on("studio.length")} value={length} onChange={(event) => { setLength(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.len = true; else applyFloor("length", { lengthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
                 </label>
+                ) : null}
+                {show("studio.width") ? (
                 <label className="field">
                   <span>
                     Width (<span className="ul">{units === "m" ? "m" : "ft"}</span>)
                   </span>
-                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under)} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
+                  <input type="number" id="s_wid" min={1} max={5000} step="any" disabled={Boolean(state.under) || !on("studio.width")} value={width} onChange={(event) => { setWidth(event.target.value); if (areaDraft.current || blankMeasure(areaSqft)) dimTouched.current.wid = true; else applyFloor("width", { widthFt: event.target.value ? Number(event.target.value) * (units === "m" ? 1 / 0.3048 : 1) : 0 }); }} onBlur={() => { commitBlankArea(); reportFeasibility(); }} />
                 </label>
+                ) : null}
               </div>
+              ) : null}
+              {show("studio.density") || show("studio.seats") ? (
               <div className="pair">
+                {show("studio.density") ? (
                 <label className="field">
                   <span>
                     <span className="u">{units === "m" ? "sq m" : "sq ft"}</span> each
                   </span>
-                  <input type="number" id="s_density" min={1} step="any" required value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
+                  <input type="number" id="s_density" min={1} step="any" required disabled={!on("studio.density")} value={units === "m" ? Number((densitySqft / SQFT_PER_M2).toFixed(1)) : Math.round(densitySqft) || ""} onChange={(event) => applyFloor("density", { density: event.target.value === "" ? 0 : Number(event.target.value) * (units === "m" ? SQFT_PER_M2 : 1) })} onBlur={() => reportFeasibility()} />
                 </label>
+                ) : null}
+                {show("studio.seats") ? (
                 <label className="field">
                   {spec.field}
-                  <input type="number" id="s_seats" min={1} max={5000} step={1} required value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} onBlur={() => reportFeasibility()} />
+                  <input type="number" id="s_seats" min={1} max={5000} step={1} required disabled={!on("studio.seats")} value={seats || ""} onChange={(event) => applyFloor("seats", { seats: event.target.value === "" ? 0 : Number(event.target.value) })} onBlur={() => reportFeasibility()} />
                 </label>
+                ) : null}
               </div>
+              ) : null}
+              {show("studio.shape") ? (
               <label className="field">
                 Floor shape
                 <span className="shape-pick">
                   <i className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeIconSvg(shape) }} />
-                  <select id="shape" className="shapes" disabled={Boolean(state.under)} value={state.under ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
+                  <select id="shape" className="shapes" disabled={Boolean(state.under) || !on("studio.shape")} value={state.under ? "" : shape} onChange={(event) => applyFloor("shape", { shape: chosenShape(event.target.value) })}>
                     <option value="">{state.under ? "From the uploaded drawing" : "Select floor shape"}</option>
                     {FLOOR_SHAPE_IDS.map((id) => (
                       <option key={id} value={id}>
@@ -1536,6 +1699,8 @@ export function ViditStudio({
                   </select>
                 </span>
               </label>
+              ) : null}
+              {show("studio.feasibility") ? (
               <div id="feasibility" className={`feasibility${feasibility.ok ? "" : " bad"}`} role="status">
                 {feasibility.errors.map((item) => (
                   <p key={item}>{item}</p>
@@ -1547,7 +1712,9 @@ export function ViditStudio({
                 ))}
                 {feasibility.ok && staleInputs ? <p>Inputs updated. Click Generate Layouts to plan the floor.</p> : null}
               </div>
-              <button type="button" className="primary go" id="genInputs" disabled={busy} onClick={() => generateNextLayouts()}>
+              ) : null}
+              {show("studio.generateInputs") ? (
+              <button type="button" className="primary go" id="genInputs" disabled={busy || !on("studio.generateInputs")} onClick={() => generateNextLayouts()}>
                 {busy ? (
                   <>
                     <span className="btn-spin" aria-hidden="true" />
@@ -1557,32 +1724,42 @@ export function ViditStudio({
                   "Generate Layouts"
                 )}
               </button>
-              <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p>
+              ) : null}
+              {show("studio.planNote") ? <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p> : null}
             </aside>
+            ) : null}
             <main className={`viewport${full ? " fs" : ""}`}>
+              {show("studio.stagebar") ? (
               <div className="stagebar">
+                {show("studio.fsViews") ? (
                 <div className="fs-views">
-                  {VIEWS.slice(0, 5).map((item) => (
-                    <button key={item.id} type="button" data-view={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}>
+                  {VIEWS.slice(0, 5).filter((item) => show(VIEW_FEATURE[item.id])).map((item) => (
+                    <button key={item.id} type="button" data-view={item.id} className={view === item.id ? "active" : ""} disabled={!on("studio.fsViews") || !on(VIEW_FEATURE[item.id])} onClick={() => setView(item.id)}>
                       {item.name}
                     </button>
                   ))}
                 </div>
-                {state.under ? (
-                  <button type="button" id="source" className={showSource ? "active" : ""} onClick={() => setShowSource((value) => !value)}>
+                ) : null}
+                {state.under && show("studio.source") ? (
+                  <button type="button" id="source" className={showSource ? "active" : ""} disabled={!on("studio.source")} onClick={() => setShowSource((value) => !value)}>
                     Uploaded plan
                   </button>
                 ) : null}
-                <button type="button" id="zoomOut" aria-label="Zoom out" disabled={showSource || page} hidden={page && !showSource} onClick={() => zoomCam(1 / 1.3)}>
+                {show("studio.zoom") ? (
+                <>
+                <button type="button" id="zoomOut" aria-label="Zoom out" disabled={showSource || page || !on("studio.zoom")} hidden={page && !showSource} onClick={() => zoomCam(1 / 1.3)}>
                   −
                 </button>
-                <button type="button" id="zoomIn" aria-label="Zoom in" disabled={showSource || page} hidden={page && !showSource} onClick={() => zoomCam(1.3)}>
+                <button type="button" id="zoomIn" aria-label="Zoom in" disabled={showSource || page || !on("studio.zoom")} hidden={page && !showSource} onClick={() => zoomCam(1.3)}>
                   +
                 </button>
+                </>
+                ) : null}
+                {show("studio.fit") ? (
                 <button
                   type="button"
                   id="fit"
-                  disabled={showSource || page}
+                  disabled={showSource || page || !on("studio.fit")}
                   hidden={page && !showSource}
                   onClick={() => {
                     resetCam();
@@ -1590,17 +1767,25 @@ export function ViditStudio({
                 >
                   Fit
                 </button>
-                <button type="button" id="topView" hidden={!(view === "3d" || view === "render") || showSource} onClick={() => { setTopView((value) => !value); sceneRef.current?.reset(); }}>
+                ) : null}
+                {show("studio.topView") ? (
+                <button type="button" id="topView" disabled={!on("studio.topView")} hidden={!(view === "3d" || view === "render") || showSource} onClick={() => { setTopView((value) => !value); sceneRef.current?.reset(); }}>
                   {topView ? "Angled view" : "Top view"}
                 </button>
+                ) : null}
                 <div className="spacer" />
+                {show("studio.viewLabel") ? (
                 <span id="viewLabel">
-                  {showSource ? "Uploaded plan" : `${VIDIT_OPTIONS[state.cur].name} · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${doc.W.toFixed(1)} × ${doc.D.toFixed(1)} m`}
+                  {showSource ? "Uploaded plan" : `${VIDIT_OPTIONS[cur].name} · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${formatPlanSpan(doc.W, doc.D, units)}`}
                 </span>
-                <button type="button" id="full" aria-pressed={full} onClick={() => setFull((value) => !value)}>
+                ) : null}
+                {show("studio.fullscreen") ? (
+                <button type="button" id="full" aria-pressed={full} disabled={!on("studio.fullscreen")} onClick={() => setFull((value) => !value)}>
                   {full ? "Exit full screen" : "Full screen"}
                 </button>
+                ) : null}
               </div>
+              ) : null}
               <div
                 className="drawing"
                 id="drawing"
@@ -1630,55 +1815,30 @@ export function ViditStudio({
                   view === "knowledge" && currentSummary && summaries ? (
                     <article className="page know">
                       <h2>Knowledge</h2>
-                      <p className="lead">How the studio plans a floor, the sizes the library uses, and what the intelligence report checks before you build.</p>
+                      {show("know.lead") ? <p className="lead">How the studio plans a floor, the sizes the library uses, and what the intelligence report checks before you build.</p> : null}
+                      {show("know.layout") ? (
                       <section>
                         <h3>This layout</h3>
                         <p>
-                          {VIDIT_OPTIONS[state.cur].name} gives <b>{currentSummary.stats.ws} workstations</b> on {Math.round(currentSummary.stats.A * SQFT_PER_M2).toLocaleString("en-IN")} sq ft
+                          {VIDIT_OPTIONS[cur].name} gives <b>{currentSummary.stats.ws} workstations</b> on {formatPlanArea(currentSummary.stats.A, units)}
                           {currentSummary.stats.ws ? (
                             <>
-                              , or <b>{Math.round(currentSummary.stats.per * SQFT_PER_M2)} sq ft</b> for each
+                              , or <b>{formatPlanArea(currentSummary.stats.per, units)}</b> for each
                             </>
                           ) : null}
-                          . Review score {currentSummary.review.score.toFixed(1)} / 10. Circulation is {(currentSummary.intelligence.circulation.share * 100).toFixed(0)}% of the floor.
+                          {intelCheckOn(features, "intel.review") ? `. Review score ${currentSummary.review.score.toFixed(1)} / 10` : ""}
+                          {intelCheckOn(features, "intel.circulation") ? `. Circulation is ${(currentSummary.intelligence.circulation.share * 100).toFixed(0)}% of the floor` : ""}
+                          .
                         </p>
                       </section>
-                      <section>
-                        <h3>Intelligence</h3>
-                        <table>
-                          <tbody>
-                            <tr>
-                              <th scope="row">Adjacency</th>
-                              <td>{Math.round(currentSummary.intelligence.adjacency.score * 100)}%</td>
-                              <td>
-                                {currentSummary.intelligence.adjacency.met} of {currentSummary.intelligence.adjacency.total} rules met
-                              </td>
-                            </tr>
-                            <tr>
-                              <th scope="row">Zoning</th>
-                              <td>{Math.round(currentSummary.intelligence.zoning.score * 100)}%</td>
-                              <td>{currentSummary.intelligence.zoning.issues[0] || "Zones follow the planning targets"}</td>
-                            </tr>
-                            <tr>
-                              <th scope="row">Clearance</th>
-                              <td>{Math.round(currentSummary.intelligence.clearance.score * 100)}%</td>
-                              <td>
-                                {currentSummary.intelligence.clearance.met} of {currentSummary.intelligence.clearance.total} clearances met
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                        <ul>
-                          {[...currentSummary.intelligence.adjacency.issues, ...currentSummary.intelligence.clearance.issues.map((item) => item.text), ...currentSummary.intelligence.facilities.issues, ...currentSummary.review.notes].slice(0, 8).map((item, index) => (
-                            <li key={`${index}-${item}`}>{item}</li>
-                          ))}
-                        </ul>
-                      </section>
+                      ) : null}
+                      {show("know.intelligence") && currentSummary ? <ViditIntelReport summary={currentSummary} features={features} page="knowledge" /> : null}
+                      {show("know.options") ? (
                       <section>
                         <h3>The three options</h3>
                         <table>
                           <tbody>
-                            {OPTION_IDS.map((option) => (
+                            {OPTION_IDS.filter((option) => show(OPTION_FEATURE[option])).map((option) => (
                               <tr key={option}>
                                 <th scope="row">
                                   <span className="letter" style={{ background: VIDIT_OPTIONS[option].color }}>
@@ -1694,6 +1854,8 @@ export function ViditStudio({
                           </tbody>
                         </table>
                       </section>
+                      ) : null}
+                      {show("know.density") ? (
                       <section>
                         <h3>Usual density by space type</h3>
                         <table>
@@ -1708,7 +1870,7 @@ export function ViditStudio({
                             {SPACE_TYPES.map((item) => (
                               <tr key={item.id}>
                                 <th scope="row">{item.name}</th>
-                                <td>{item.def[1]} sq ft</td>
+                                <td>{formatBriefArea(item.def[1], units)}</td>
                                 <td>{item.unit}</td>
                               </tr>
                             ))}
@@ -1716,6 +1878,8 @@ export function ViditStudio({
                         </table>
                         <p className="fine">A lower figure fits more people and leaves less room for circulation and shared rooms.</p>
                       </section>
+                      ) : null}
+                      {show("know.library") ? (
                       <section>
                         <h3>Library room sizes</h3>
                         <table className="two">
@@ -1724,7 +1888,7 @@ export function ViditStudio({
                               <tr key={room.id}>
                                 <th scope="row">{room.name || room.k}</th>
                                 <td>
-                                  {room.w.toFixed(1)} × {room.d.toFixed(1)} m
+                                  {formatPlanLength(room.w, units)} × {formatPlanLength(room.d, units)}
                                 </td>
                               </tr>
                             ))}
@@ -1732,6 +1896,8 @@ export function ViditStudio({
                         </table>
                         <p className="fine">Sizes come from the studio library and the generated layout.</p>
                       </section>
+                      ) : null}
+                      {show("know.areas") ? (
                       <section>
                         <h3>Area terms</h3>
                         <dl>
@@ -1743,6 +1909,8 @@ export function ViditStudio({
                           <dd>Built-up area plus a share of common areas such as lobbies, lifts and stairs. Ask for the carpet area if this is all you have been given.</dd>
                         </dl>
                       </section>
+                      ) : null}
+                      {show("know.build") ? (
                       <section>
                         <h3>Check before you build</h3>
                         <ul>
@@ -1753,6 +1921,8 @@ export function ViditStudio({
                           <li>All sizes here are planning figures from the studio library, not legal minimums.</li>
                         </ul>
                       </section>
+                      ) : null}
+                      {show("know.keys") ? (
                       <section>
                         <h3>Keyboard shortcuts</h3>
                         <table className="two">
@@ -1775,81 +1945,59 @@ export function ViditStudio({
                           </tbody>
                         </table>
                       </section>
+                      ) : null}
                     </article>
                   ) : (
-                    <div className="page sett">
-                      <h2>Settings</h2>
-                      <p className="lead">Saved in this browser.</p>
-                      {(
-                        [
-                          ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
-                          ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],
-                          ["names", "Room names on plans", "Blueprint, 2D and exported plans.", [[true, "Show"], [false, "Hide"]]],
-                          ["areas", "Room areas on plans", "Shown under the room name where there is space.", [[true, "Show"], [false, "Hide"]]],
-                          ["grid", "Blueprint grid", "", [[true, "Show"], [false, "Hide"]]],
-                          ["quality", "Render quality", "Higher is smoother and takes longer.", [["fast", "Fast"], ["std", "Standard"], ["high", "High"]]],
-                          ["start", "First view when layouts open", "", [["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
-                          ["intro", "Opening animation", "", [[true, "Show"], [false, "Skip"]]],
-                        ] as Array<[string, string, string, Array<[string | boolean, string]>]>
-                      ).map(([key, label, help, choices]) => {
-                        const value = key === "theme" ? theme : settings[key as keyof ViditSettings];
-                        return (
-                          <div className="set" key={key}>
-                            <div id={`l_${key}`}>
-                              <b>{label}</b>
-                              {help}
-                            </div>
-                            <div className="seg" role="radiogroup" aria-labelledby={`l_${key}`}>
-                              {choices.map(([choice, text]) => (
-                                <button
-                                  key={String(choice)}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={value === choice}
-                                  onClick={() => {
-                                    if (key === "theme") applyTheme(choice as Theme);
-                                    else if (key === "units") switchUnits(choice as Units);
-                                    else persistSettings({ ...settings, [key]: choice });
-                                  }}
-                                >
-                                  {text}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        className="ghost"
-                        id="resetSet"
-                        onClick={() => {
-                          persistSettings(DEFAULT_SETTINGS);
-                          switchUnits("ft");
-                          applyTheme("dark");
-                        }}
-                      >
-                        Reset settings
-                      </button>
-                    </div>
+                    <ViditSettingsPane
+                      prefs={[
+                        ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
+                        ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],
+                        ["names", "Room names on plans", "Blueprint, 2D and exported plans.", [[true, "Show"], [false, "Hide"]]],
+                        ["areas", "Room areas on plans", "Shown under the room name where there is space.", [[true, "Show"], [false, "Hide"]]],
+                        ["grid", "Blueprint grid", "", [[true, "Show"], [false, "Hide"]]],
+                        ["quality", "Render quality", "Higher is smoother and takes longer.", [["fast", "Fast"], ["std", "Standard"], ["high", "High"]]],
+                        ["start", "First view when layouts open", "", [["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
+                        ["intro", "Opening animation", "", [[true, "Show"], [false, "Skip"]]],
+                      ]}
+                      values={{
+                        theme,
+                        units: settings.units,
+                        names: settings.names,
+                        areas: settings.areas,
+                        grid: settings.grid,
+                        quality: settings.quality,
+                        start: settings.start,
+                        intro: settings.intro,
+                      }}
+                      onPref={(key, choice) => {
+                        if (key === "theme") applyTheme(choice as Theme);
+                        else if (key === "units") switchUnits(choice as Units);
+                        else persistSettings({ ...settings, [key]: choice });
+                      }}
+                      onResetPrefs={() => {
+                        persistSettings(DEFAULT_SETTINGS);
+                        switchUnits("ft");
+                        applyTheme("dark");
+                      }}
+                    />
                   )
                 ) : showSource && state.under ? (
                   <img src={state.under.src} alt={state.under.name} />
                 ) : vacant ? (
-                  busy ? (
+                  busy && show("studio.progress") ? (
                     <div className="plan-wait">
                       <PlanProgress log={planLog} note={planNote} detail={planDetail} />
                     </div>
-                  ) : (
+                  ) : show("studio.vacant") ? (
                     <div className="notice">
                       <p>Create layouts to draw this floor.</p>
                     </div>
-                  )
+                  ) : null
                 ) : view === "slider" ? (
                   <>
-                    <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look) }} />
+                    <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look, undefined, units) }} />
                     <div className="drawing-host slider-3d">
-                      <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" />
+                      <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" units={units} labels />
                     </div>
                     <div className="split-bar">
                       <i>
@@ -1870,31 +2018,37 @@ export function ViditStudio({
                   </>
                 ) : solid ? (
                   <div className="drawing-host">
-                    <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} />
+                    <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} units={units} labels />
                   </div>
                 ) : (
                   <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
                 )}
-                {busy && !page && !vacant && !planReady.includes(state.cur) ? (
+                {busy && !page && !vacant && !planReady.includes(cur) && show("studio.progress") ? (
                   <div className="plan-wait">
                     <PlanProgress log={planLog} note={planNote} detail={planDetail} />
                   </div>
-                ) : busy && !page && !vacant ? (
+                ) : busy && !page && !vacant && show("studio.progress") ? (
                   <div className="plan-dock">
                     <PlanProgress log={planLog} note={planNote} detail={planDetail} />
                   </div>
                 ) : null}
-                {!page && !showSource && !vacant ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
+                {!page && !showSource && !vacant && currentSummary && intelHere(view as IntelPageId) ? (
+                  <div className="vidit-intel-float">
+                    <ViditIntelReport summary={currentSummary} features={features} page={view as IntelPageId} compact />
+                  </div>
+                ) : null}
+                {!page && !showSource && !vacant && show("studio.hint") ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
               </div>
             </main>
           </div>
+          {show("studio.options") ? (
           <div className="options" id="options">
-            {OPTION_IDS.map((option) => {
+            {OPTION_IDS.filter((option) => show(OPTION_FEATURE[option])).map((option) => {
               const glance = glances[option];
               const layout = state.opt[option];
               const pending = busy && !layout.ents.length;
               return (
-                <button key={option} type="button" className={`option${state.cur === option ? " active" : ""}${pending ? " pending" : ""}`} aria-pressed={state.cur === option} data-option={option} onClick={() => commit({ ...state, cur: option }, false)}>
+                <button key={option} type="button" className={`option${cur === option ? " active" : ""}${pending ? " pending" : ""}`} aria-pressed={cur === option} data-option={option} disabled={!on("studio.options") || !on(OPTION_FEATURE[option])} onClick={() => commit({ ...state, cur: option }, false)}>
                   <span dangerouslySetInnerHTML={{ __html: layout.ents.length ? thumbnailSvg(layout, option, state.look) : `<svg viewBox="0 0 70 46"><rect width="70" height="46" fill="#f6f8f4"/></svg>` }} />
                   <div>
                     <b>
@@ -1905,7 +2059,7 @@ export function ViditStudio({
                     </b>
                     <p className="big">
                       {pending ? "Planning this option…" : `${glance.ws} ${spec.unit} · ${glance.rooms} rooms`}
-                      {!pending && glance.ws ? ` · ${Math.round(glance.per * SQFT_PER_M2)} sq ft each` : ""}
+                      {!pending && glance.ws ? ` · ${formatPlanArea(glance.per, units)} each` : ""}
                     </p>
                     <p>
                       {pending ? planNote || "Waiting for this layout" : schemeFromNotes(layout.notes) || VIDIT_OPTIONS[option].name}
@@ -1916,17 +2070,21 @@ export function ViditStudio({
                         </>
                       ) : null}
                     </p>
+                    {!pending && summaries?.[option] && intelHere("options") ? <ViditIntelReport summary={summaries[option]} features={features} page="options" compact /> : null}
                   </div>
                 </button>
               );
             })}
           </div>
+          ) : null}
+          {show("studio.statusbar") ? (
           <footer className="statusbar">
             <span>Keys: 1 to 7 views · A B C options · + − 0 zoom</span>
             <span id="status" role="status">
               {busy ? `${planNote || "Planning…"}${planDetail ? ` · ${planDetail}` : ""}` : status}
             </span>
           </footer>
+          ) : null}
         </section>
       ) : null}
 

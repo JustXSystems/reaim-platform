@@ -1,3 +1,4 @@
+import { formatPlanArea, formatPlanSize, type PlanUnits } from "./planUnits";
 import { polygonBox, pointInPolygon, type Ring } from "./roomShape";
 import { inOutline, outward, type Shell, type ShellRoom } from "./shell";
 
@@ -15,6 +16,8 @@ export type LabelStyle = {
   number?: (room: ShellRoom) => string | undefined;
   /** The current name of a room, or null to leave it out. */
   name?: (room: ShellRoom) => string | null;
+  /** Display units for the area and size under the name. */
+  units?: PlanUnits;
 };
 
 export const NOTE_SCALE = 0.8;
@@ -33,8 +36,9 @@ export function wrapName(name: string, limit: number) {
   return lines;
 }
 
-export function roomNote(room: ShellRoom) {
-  return [`${room.area.toFixed(1)} m²`, `${metres(room.size[0])} × ${metres(room.size[1])} m`];
+export function roomNote(room: ShellRoom, units?: PlanUnits) {
+  if (!units) return [`${room.area.toFixed(1)} m²`, `${metres(room.size[0])} × ${metres(room.size[1])} m`];
+  return [formatPlanArea(room.area, units), formatPlanSize(room.size[0], room.size[1], units)];
 }
 
 /** Text width in Arial, a little on the wide side so names never touch a wall. */
@@ -111,7 +115,7 @@ export function shellLabels(shell: Shell, style: LabelStyle): PlacedLabel[] {
     const bold = (text: string): LabelLine => ({ text, bold: true });
     const full = mark ? `${mark} ${name}` : name;
     const wraps = [...new Map([40, 16, 11, 7].map((limit) => wrapName(full, limit)).map((lines) => [lines.join("\n"), lines.map(bold)])).values()];
-    const [area, size] = roomNote(room).map((text): LabelLine => ({ text, bold: false }));
+    const [area, size] = roomNote(room, style.units).map((text): LabelLine => ({ text, bold: false }));
     const plain = room.kind === "lift" || room.kind === "shaft";
     const contents = plain ? [wraps] : [wraps.map((lines) => [...lines, area, size]), wraps.map((lines) => [...lines, area]), wraps];
     if (mark) contents.push([[bold(mark)]]);

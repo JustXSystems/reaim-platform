@@ -2,6 +2,7 @@ import { ACCENTS, FURNITURE, furnitureSpec, isRoom, OPTION_COLORS, ROOMS, round1
 import { boxRing, doorAt, footprint, rect, ringText, solidBox, solidRing, stretchOf } from "./geometry";
 import { roomArea } from "./roomShape";
 import { iconMarkup, roomIcon } from "./icons";
+import { formatPlanArea, formatPlanLength, formatPlanSize, type PlanUnits } from "./planUnits";
 import { shellRoomOf, type ShellRoom } from "./shell";
 import { coreMarkup, dimensionMarkup, floorMarkup, labelMarkup, PLAN_INK, ringPath, roomTint, structureMarkup } from "./shellSvg";
 import type { Entity, EntityKind, LayoutDoc, Look, OptionId, PlanLayers, WalkResult } from "./types";
@@ -195,6 +196,8 @@ export function drawPlan(
     layers?: PlanLayers;
     /** Attached accessories let clicks pass through to their host. */
     passive?: boolean;
+    /** Display units for room areas and floor dimensions. */
+    units?: PlanUnits;
   } = {},
 ) {
   const clashIds = new Set(options.clashes || []);
@@ -228,10 +231,10 @@ export function drawPlan(
   }
   if (!options.thumbnail) {
     if (options.dimensions) {
-      markup += `<path d="M0 ${D + 1.3}H${W}M0 ${D + 1.05}v.5M${W} ${D + 1.05}v.5M${W + 1.2} 0V${D}M${W + 0.95} 0h.5M${W + 0.95} ${D}h.5" stroke="#354550" stroke-width=".04" fill="none"/><text x="${W / 2}" y="${D + 1.95}" text-anchor="middle" font-size=".55" fill="#354550">${W.toFixed(1)} m</text><text transform="translate(${W + 1.8} ${D / 2}) rotate(90)" text-anchor="middle" font-size=".55" fill="#354550">${D.toFixed(1)} m</text>`;
+      markup += `<path d="M0 ${D + 1.3}H${W}M0 ${D + 1.05}v.5M${W} ${D + 1.05}v.5M${W + 1.2} 0V${D}M${W + 0.95} 0h.5M${W + 0.95} ${D}h.5" stroke="#354550" stroke-width=".04" fill="none"/><text x="${W / 2}" y="${D + 1.95}" text-anchor="middle" font-size=".55" fill="#354550">${formatPlanLength(W, options.units)}</text><text transform="translate(${W + 1.8} ${D / 2}) rotate(90)" text-anchor="middle" font-size=".55" fill="#354550">${formatPlanLength(D, options.units)}</text>`;
     }
   }
-  if (shell && options.dimensions && !options.thumbnail) markup += dimensionMarkup(shell, "#354550", "#ffffff", 0.4, "m");
+  if (shell && options.dimensions && !options.thumbnail) markup += dimensionMarkup(shell, "#354550", "#ffffff", 0.4, options.units === "ft" ? "ft" : "m");
   if (!options.underlay) markup += shell ? floorMarkup(shell, PLAN_INK) : `<rect width="${W}" height="${D}" fill="#fff"/>`;
   if (options.walk) {
     let heat = "";
@@ -288,7 +291,7 @@ export function drawPlan(
       if (door.tilt) markup += "</g>";
     }
     if (!options.thumbnail) {
-      markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${round1(roomArea(entity))} m²</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m</text>`;
+      markup += `<text x="${box.x + 0.28}" y="${box.y + 0.58}" font-size=".44" font-weight="600" fill="#24323e">${escapeHtml(entity.name || ROOMS[entity.k].n)}<tspan dx=".2" font-weight="400" fill="#4c5a68">${options.units ? formatPlanArea(roomArea(entity), options.units) : `${round1(roomArea(entity))} m²`}</tspan></text><text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="#4c5a68">${options.units ? formatPlanSize(entity.w!, entity.d!, options.units) : `${entity.w.toFixed(2)} × ${entity.d.toFixed(2)} m`}</text>`;
     }
     if (selected || bad) {
       markup += entity.poly && entity.poly.length >= 3
@@ -333,7 +336,7 @@ export function drawPlan(
     if (options.thumbnail) return markup;
     const names = new Map([...drawn].map(([id, room]) => [room, doc.ents.find((entity) => entity.id === id)?.name || room.name]));
     const name = (room: ShellRoom) => names.get(room) ?? (room.kind === "lift" || room.kind === "shaft" || room.kind === "ramp" ? room.name : null);
-    return markup + labelMarkup(shell, PLAN_INK, { key: shell.rooms.map(name).join("|"), max: 0.55, min: 0.15, name });
+    return markup + labelMarkup(shell, PLAN_INK, { key: `${shell.rooms.map(name).join("|")} ${options.units ?? ""}`, max: 0.55, min: 0.15, name, units: options.units });
   }
   markup += `<path d="M${W / 2 - 0.9} ${D}H0V0H${W}V${D}H${W / 2 + 0.9}" fill="none" stroke="#1c2836" stroke-width="${options.thumbnail ? 0.35 : 0.26}" pointer-events="none"/>`;
   if (!options.thumbnail) {

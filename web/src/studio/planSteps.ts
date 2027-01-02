@@ -159,12 +159,13 @@ export function doneStep(ready: number): PlanStep {
 export function rememberPlanStep(log: PlanLogItem[], step: PlanStep): PlanLogItem[] {
   const key = `${step.option ?? "floor"}:${step.id}`;
   const lane = step.option ?? "floor";
-  const next = log.map((item) => {
+  const next: PlanLogItem[] = log.map((item): PlanLogItem => {
     if (item.state !== "run") return item;
     if (step.id === "done" || (item.option ?? "floor") === lane || (step.option && !item.option)) return { ...item, state: "done" };
     return item;
   });
   const without = next.filter((item) => item.key !== key);
   const state: PlanLogItem["state"] = step.id === "ready" || step.id === "done" ? "done" : "run";
-  return [...without, { ...step, key, state }].slice(-14);
+  const item: PlanLogItem = { ...step, key, state };
+  return [...without, item].slice(-14);
 }

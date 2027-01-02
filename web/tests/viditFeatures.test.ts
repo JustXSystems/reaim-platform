@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  FEATURES,
+  defaultViditFeatures,
+  firstVisibleOption,
+  firstVisibleScreen,
+  firstVisibleView,
+  intelOnPage,
+  keepViditUsable,
+  mergeViditFeatures,
+} from "../src/studio/viditFeatures";
+
+describe("vidit studio features", () => {
+  test("every catalog item has a default state", () => {
+    const features = defaultViditFeatures();
+    assert.equal(FEATURES.length, Object.keys(features).length);
+    assert.equal(features["view.settings"].visible, true);
+    assert.equal(features["intel.page.knowledge"].enabled, true);
+    assert.equal(features["intel.page.blueprint"].visible, false);
+    assert.ok(FEATURES.some((item) => item.id === "intel.adjacency"));
+    assert.ok(FEATURES.some((item) => item.kind === "page"));
+    assert.ok(FEATURES.some((item) => item.kind === "button"));
+    assert.ok(FEATURES.some((item) => item.kind === "section"));
+  });
+
+  test("saved settings merge over the defaults and keep Settings available", () => {
+    const features = mergeViditFeatures({
+      "studio.generate": { visible: false, enabled: false },
+      "view.settings": { visible: false, enabled: false },
+      "intel.page.2d": { visible: true, enabled: true },
+    });
+    assert.equal(features["studio.generate"].visible, false);
+    assert.equal(features["view.settings"].visible, true);
+    assert.equal(features["page.settingsRoute"].enabled, true);
+    assert.equal(intelOnPage(features, "2d"), true);
+    assert.equal(intelOnPage(features, "knowledge"), true);
+  });
+
+  test("Intelligence stays off for a page until that page is turned on", () => {
+    const features = defaultViditFeatures();
+    assert.equal(intelOnPage(features, "knowledge"), true);
+    assert.equal(intelOnPage(features, "3d"), false);
+    features["intel.master"] = { visible: true, enabled: false };
+    assert.equal(intelOnPage(features, "knowledge"), false);
+  });
+
+  test("at least one view, option, and page stay available", () => {
+    const hidden = defaultViditFeatures();
+    for (const id of ["view.blueprint", "view.2d", "view.3d", "view.render", "view.slider", "view.knowledge", "view.settings"] as const) {
+      hidden[id] = { visible: false, enabled: true };
+    }
+    for (const id of ["option.a", "option.b", "option.c"] as const) {
+      hidden[id] = { visible: false, enabled: true };
+    }
+    hidden["page.profile"] = { visible: false, enabled: true };
+    hidden["page.requirements"] = { visible: false, enabled: true };
+    hidden["page.studio"] = { visible: false, enabled: true };
+    const features = keepViditUsable(hidden);
+    assert.equal(features["view.settings"].visible, true);
+    assert.equal(features["option.b"].visible, true);
+    assert.equal(features["page.studio"].visible, true);
+    assert.equal(firstVisibleView(features, "2d"), "settings");
+    assert.equal(firstVisibleOption(features, "A"), "B");
+    assert.equal(firstVisibleScreen(features, "profile"), "studio");
+  });
+});
