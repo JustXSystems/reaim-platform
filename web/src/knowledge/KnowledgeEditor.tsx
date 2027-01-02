@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 import { listKnowledgeRevisions, resetKnowledge, revertKnowledgeRevision, updateKnowledge } from "@/lib/api";
 import { useViditFeatures } from "@/studio/ViditFeature";
 import { featureOn, featureShown } from "@/studio/viditFeatures";
+import { activateKnowledge } from "./catalogSync";
 import { AdjacencyMatrix, formatValue, invalidReason, ParameterField, same, Tag, ZoneStrip } from "./fields";
 import { KnowledgePreview } from "./KnowledgePreview";
+import { knowledgeSnapshot } from "./runtime";
 import type { KnowledgeBase, KnowledgeChange, KnowledgeParameter, KnowledgeRevision, KnowledgeValue } from "./types";
 
 const pathOf = (domain: string, entry: string, key: string) => `${domain}/${entry}/${key}`;
@@ -54,7 +56,9 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
     setPending(true);
     setMessage(null);
     try {
-      setBase(await action());
+      const next = await action();
+      setBase(next);
+      activateKnowledge(knowledgeSnapshot(next));
       setDraft({});
       setNote("");
       setRevisions(await listKnowledgeRevisions());
@@ -103,7 +107,7 @@ export function KnowledgeEditor({ initial, initialRevisions }: { initial: Knowle
     return (
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-6 py-16">
         <h1 className="text-2xl font-semibold">Knowledge base is hidden</h1>
-        <p className="text-platinum/70">Turn the Knowledge base page back on in Settings.</p>
+        <p className="text-platinum/70">Turn the Knowledge tab back on in Settings.</p>
       </main>
     );
   }

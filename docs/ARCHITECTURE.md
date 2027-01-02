@@ -357,9 +357,9 @@ Rooms drawn by hand are kept when layouts are generated again.
 | `/health` | Service health |
 | `/projects` | Create, read, update, and delete projects |
 | `/projects/{id}/studio` | Read, save, and clear the studio document |
-| `/knowledge` | Planning parameters and their revisions |
+| `/knowledge` | Planning parameters and their revisions. The web route opens **Settings → Knowledge**. |
 | `/compliance/rules` | Rule packs |
-| `/settings` | Show, hide, enable, and disable every Layout Studio page, view, section, button, function, action, and Intelligence check. Each page can turn Intelligence on or off. |
+| `/settings` | Studio controls, NBC Karnataka Bengaluru rule switches, and the planning knowledge base. Each page can turn Intelligence on or off. |
 
 Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor can use the whole window. The project toolbar peeks from the top, and options A, B, and C peek from the bottom, so they stay available without reserving a strip of the drawing. Hover an edge, tap Tools or A B C, or press T and O. Pin keeps a dock open. Double-click the drawing, press F, or use Full screen to enter or leave. A drag, a room-corner double-click, sketching, or a tool click does not toggle the mode, even if that corner is removed by the same double-click. Double-clicking the Slider handle still toggles full screen, because a drag of that handle does not. Esc closes an open dock, then leaves full screen when nothing is selected. The last choice is kept. Settings can turn that full-screen layout off.
 

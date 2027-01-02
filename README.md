@@ -39,7 +39,7 @@ npm run dev --prefix web -- --port 3005
 
 - Layout Studio: http://localhost:3005
 - Studio alias: http://localhost:3005/studio
-- Knowledge base: http://localhost:3005/knowledge
+- Knowledge base: http://localhost:3005/settings?tab=knowledge
 - API health: http://127.0.0.1:8000/health
 
 Commercial floor-plan samples for upload testing live in [`web/public/samples`](web/public/samples). The pack includes architect scans, CAD images, PDF sheets, DXF drawings, and a DWG sample, with suggested sizes in `catalog.json`. Layout Studio reads DWG in the browser with LibreDWG and reads DXF with its own parser, then sends both through one structural engine. It keeps the building only: outer face, base walls, partitions, glazing, columns, doors, stairs, lifts, shafts, sanitary fixtures, and named rooms of any shape with their clear areas. Furniture and equipment are left out, because interiors are generated in the studio. Boundaries the drawing leaves open are estimated and listed for checking after conversion. The plan, blueprint, 3D, slider, areas, quantities, exits, and DXF export all follow the drawn shape, and the converted floor stays empty until you generate an interior. PDF and image plans still use raster tracing.

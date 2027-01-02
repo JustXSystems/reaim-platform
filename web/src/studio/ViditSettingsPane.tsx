@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { resetRuleState } from "@/compliance/ruleState";
 import { useViditFeatures } from "./ViditFeature";
+import { ViditKnowledgePane } from "./ViditKnowledgePane";
 import { ViditRulesPane } from "./ViditRulesPane";
 import {
   FEATURES,
@@ -76,6 +77,7 @@ export function ViditSettingsPane({
           [
             ["studio", "Studio"],
             ["rules", "Rules"],
+            ["knowledge", "Knowledge"],
           ] as Array<[SettingsTab, string]>
         ).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
@@ -85,6 +87,7 @@ export function ViditSettingsPane({
       </div>
 
       {tab === "rules" ? <ViditRulesPane /> : null}
+      {tab === "knowledge" ? <ViditKnowledgePane /> : null}
 
       {tab === "studio" ? (
       <>

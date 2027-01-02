@@ -2,7 +2,7 @@
 
 Layout Studio takes its planning inputs from an internal knowledge base stored in PostgreSQL. A project only needs a floor size, either from its area or from an uploaded drawing. Workstations, meeting rooms, cabins, phone booths, and the budget are derived from that size and the values below.
 
-Open **Knowledge** in the header (`/knowledge`) to browse, search, and refine values.
+Open **Settings → Knowledge** to browse, search, and refine values. `/knowledge` opens that tab.
 
 ## Domains
 
