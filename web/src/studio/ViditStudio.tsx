@@ -41,11 +41,14 @@ import {
   clampStudioNumber,
   generateStudioLayoutsAsync,
   layoutsFromDrawing,
+  optionGlance,
   optionSummary,
   previewStudioLayoutAsync,
   studioBuilding,
   VIDIT_OPTIONS,
+  warmPlanWorkers,
 } from "./viditEngine";
+import { doneStep, readyStep, rememberPlanStep, type PlanLogItem, type PlanStep } from "./planSteps";
 import type { LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay } from "./types";
 import "./viditApp.css";
 
@@ -133,6 +136,33 @@ function Brand() {
   );
 }
 
+function PlanProgress({ log, note, detail }: { log: PlanLogItem[]; note: string; detail: string }) {
+  return (
+    <div className="plan-progress" role="status" aria-live="polite">
+      <div className="plan-progress-head">
+        <span className="plan-wait-mark" aria-hidden="true" />
+        <div>
+          <b>{note || "Planning the floor"}</b>
+          <p>{detail || "Each step is reported here as the floor is planned."}</p>
+        </div>
+      </div>
+      {log.length ? (
+        <ol>
+          {log.map((item) => (
+            <li key={item.key} className={item.state}>
+              <i />
+              <span>
+                <b>{item.title}</b>
+                <small>{item.detail}</small>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
 export function ViditStudio({
   project,
   knowledge = null,
@@ -176,6 +206,8 @@ export function ViditStudio({
   const [status, setStatus] = useState("Concept layouts · Not construction drawings");
   const [busy, setBusy] = useState(false);
   const [planNote, setPlanNote] = useState("");
+  const [planDetail, setPlanDetail] = useState("");
+  const [planLog, setPlanLog] = useState<PlanLogItem[]>([]);
   const [planReady, setPlanReady] = useState<OptionId[]>([]);
   const [staleInputs, setStaleInputs] = useState(false);
   const [showSource, setShowSource] = useState(false);
@@ -323,6 +355,13 @@ export function ViditStudio({
     queueCam();
   }, [queueCam]);
 
+  const noteStep = (step: PlanStep) => {
+    setPlanLog((log) => rememberPlanStep(log, step));
+    setPlanNote(step.title);
+    setPlanDetail(step.detail);
+    setStatus(`${step.title}. ${step.detail}`);
+  };
+
   const planLayouts = async (
     next: StudioState,
     source?: LayoutDoc | null,
@@ -336,6 +375,7 @@ export function ViditStudio({
     setBusy(true);
     setPlanReady([]);
     setPlanNote(note);
+    setPlanDetail("The studio will report each step as this floor is planned.");
     setStatus(note);
     if (advance) variation.current += 1;
     const opt = { ...next.opt };
@@ -349,18 +389,20 @@ export function ViditStudio({
           opt[option] = planned;
           setPlanReady(ready);
           setState((current) => ({ ...current, ...next, opt: { ...opt }, brief: next.brief, under: next.under }));
-          setPlanNote(ready.length < 3 ? `Option ${option} is ready. Planning the rest.` : "Options A, B, and C are ready.");
+          noteStep(readyStep(option, optionGlance(planned).ws, planned.ents.filter(isRoom).length));
         },
         control.signal,
         knowledge,
         compliancePacks,
         floorShape,
         next.cur,
+        noteStep,
       );
       if (control.signal.aborted) return null;
       const done = { ...next, opt };
       commit(done);
       setStaleInputs(false);
+      noteStep(doneStep(3));
       setStatus("Options A, B, and C are ready.");
       return done;
     } catch (error) {
@@ -373,6 +415,8 @@ export function ViditStudio({
         setBusy(false);
         setPlanReady([]);
         setPlanNote("");
+        setPlanDetail("");
+        window.setTimeout(() => setPlanLog([]), 2400);
       }
     }
   };
@@ -390,7 +434,9 @@ export function ViditStudio({
   const generateFromInputs = async (sourceFile?: File | null) => {
     if (sourceFile) {
       setBusy(true);
+      setPlanLog([]);
       setPlanNote("Reading the drawing and planning the floor");
+      setPlanDetail(`Opening ${sourceFile.name} and converting the building before interiors are planned.`);
       setStatus("Reading the drawing and planning the floor");
       try {
         const next: StudioState = {
@@ -398,7 +444,7 @@ export function ViditStudio({
           building: state.building ?? studioBuilding(project?.city),
           meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
         };
-        const imported = await layoutsFromDrawing(sourceFile, densityDefaultFor(space), next);
+        const imported = await layoutsFromDrawing(sourceFile, densityDefaultFor(space), next, noteStep);
         const drawn = {
           ...next,
           brief: imported.brief,
@@ -429,6 +475,8 @@ export function ViditStudio({
       } catch (error) {
         setBusy(false);
         setPlanNote("");
+        setPlanDetail("");
+        setPlanLog([]);
         setStatus(error instanceof Error ? error.message : "The drawing could not be planned.");
         return false;
       }
@@ -465,7 +513,9 @@ export function ViditStudio({
     );
     const planNote = report.warnings[0] ? `${report.warnings[0]} Planning options A, B, and C.` : "Planning options A, B, and C";
     setBusy(true);
+    setPlanLog([]);
     setPlanNote(planNote);
+    setPlanDetail("Checking the brief, then planning Efficient, Balanced, and Premium.");
     setStatus(planNote);
     try {
       const next: StudioState = {
@@ -486,6 +536,8 @@ export function ViditStudio({
     } catch (error) {
       setBusy(false);
       setPlanNote("");
+      setPlanDetail("");
+      setPlanLog([]);
       setStatus(error instanceof Error ? error.message : "The floor could not be planned.");
       return false;
     }
@@ -497,6 +549,7 @@ export function ViditStudio({
 
   useEffect(() => {
     warmCadReader();
+    warmPlanWorkers();
   }, []);
 
   useEffect(() => {
@@ -690,6 +743,7 @@ export function ViditStudio({
   const generateNextLayouts = () => {
     const report = reportFeasibility();
     if (!report.ok) return;
+    setPlanLog([]);
     if (state.under) {
       const source = state.opt[state.cur];
       void planLayouts(
@@ -741,15 +795,21 @@ export function ViditStudio({
   };
 
   const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look) : sheetSvg(layout, state.look, state.meta, state.cur));
+  const glances = useMemo(
+    () => Object.fromEntries(OPTION_IDS.map((option) => [option, optionGlance(state.opt[option])])) as Record<OptionId, ReturnType<typeof optionGlance>>,
+    [state.opt],
+  );
   const summaries = useMemo(
     () =>
-      Object.fromEntries(OPTION_IDS.map((option) => [option, optionSummary(state.opt[option], state.look, state.rates, state.brief.budget)])) as Record<
-        OptionId,
-        ReturnType<typeof optionSummary>
-      >,
-    [state.brief.budget, state.look, state.opt, state.rates],
+      view === "knowledge"
+        ? (Object.fromEntries(OPTION_IDS.map((option) => [option, optionSummary(state.opt[option], state.look, state.rates, state.brief.budget)])) as Record<
+            OptionId,
+            ReturnType<typeof optionSummary>
+          >)
+        : null,
+    [state.brief.budget, state.look, state.opt, state.rates, view],
   );
-  const currentSummary = summaries[state.cur];
+  const currentSummary = summaries?.[state.cur];
 
   const exportCurrent = async (kind: "png" | "print" | "dxf" | "svg") => {
     setExportOpen(false);
@@ -1175,9 +1235,10 @@ export function ViditStudio({
                   The drawing is the priority. Floor shape, carpet area, length, width, density and capacity are not used.
                 </div>
               ) : null}
-              {busy || (status && status !== "Concept layouts · Not construction drawings") ? (
+              {busy ? <PlanProgress log={planLog} note={planNote} detail={planDetail} /> : null}
+              {!busy && status && status !== "Concept layouts · Not construction drawings" ? (
                 <div className="note" id="reqStatus" role="status">
-                  {busy ? planNote || "Planning…" : status}
+                  {status}
                 </div>
               ) : null}
               <div className="actions">
@@ -1185,7 +1246,14 @@ export function ViditStudio({
                   Back
                 </button>
                 <button className="primary" disabled={busy}>
-                  {busy ? "Planning…" : "Create Layouts"}
+                  {busy ? (
+                    <>
+                      <span className="btn-spin" aria-hidden="true" />
+                      Planning…
+                    </>
+                  ) : (
+                    "Create Layouts"
+                  )}
                 </button>
               </div>
             </form>
@@ -1251,7 +1319,14 @@ export function ViditStudio({
                 Open
               </button>
               <button type="button" className="primary" id="gen" disabled={busy} onClick={() => generateNextLayouts()}>
-                {busy ? "Planning…" : "Generate Layouts"}
+                {busy ? (
+                  <>
+                    <span className="btn-spin" aria-hidden="true" />
+                    Planning…
+                  </>
+                ) : (
+                  "Generate Layouts"
+                )}
               </button>
               <button
                 type="button"
@@ -1386,7 +1461,14 @@ export function ViditStudio({
                 {feasibility.ok && staleInputs ? <p>Inputs updated. Click Generate Layouts to plan the floor.</p> : null}
               </div>
               <button type="button" className="primary go" id="genInputs" disabled={busy} onClick={() => generateNextLayouts()}>
-                {busy ? "Planning…" : "Generate Layouts"}
+                {busy ? (
+                  <>
+                    <span className="btn-spin" aria-hidden="true" />
+                    Planning…
+                  </>
+                ) : (
+                  "Generate Layouts"
+                )}
               </button>
               <p className="note">Each click plans the next three layouts with a different architect scheme and structure. Input changes are checked first and do not replan the floor.</p>
             </aside>
@@ -1458,7 +1540,7 @@ export function ViditStudio({
                 }}
               >
                 {page ? (
-                  view === "knowledge" ? (
+                  view === "knowledge" && currentSummary && summaries ? (
                     <article className="page know">
                       <h2>Knowledge</h2>
                       <p className="lead">How the studio plans a floor, the sizes the library uses, and what the intelligence report checks before you build.</p>
@@ -1667,9 +1749,15 @@ export function ViditStudio({
                 ) : showSource && state.under ? (
                   <img src={state.under.src} alt={state.under.name} />
                 ) : vacant ? (
-                  <div className="notice">
-                    <p>{busy ? "Planning the floor" : "Create layouts to draw this floor."}</p>
-                  </div>
+                  busy ? (
+                    <div className="plan-wait">
+                      <PlanProgress log={planLog} note={planNote} detail={planDetail} />
+                    </div>
+                  ) : (
+                    <div className="notice">
+                      <p>Create layouts to draw this floor.</p>
+                    </div>
+                  )
                 ) : view === "slider" ? (
                   <>
                     <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look) }} />
@@ -1700,11 +1788,13 @@ export function ViditStudio({
                 ) : (
                   <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
                 )}
-                {busy && !page && !planReady.includes(state.cur) ? (
-                  <div className="plan-wait" role="status">
-                    <span className="plan-wait-mark" aria-hidden="true" />
-                    <b>{planNote || "Planning the floor"}</b>
-                    <p>The current option appears as soon as it is ready. The other two follow.</p>
+                {busy && !page && !vacant && !planReady.includes(state.cur) ? (
+                  <div className="plan-wait">
+                    <PlanProgress log={planLog} note={planNote} detail={planDetail} />
+                  </div>
+                ) : busy && !page && !vacant ? (
+                  <div className="plan-dock">
+                    <PlanProgress log={planLog} note={planNote} detail={planDetail} />
                   </div>
                 ) : null}
                 {!page && !showSource && !vacant ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
@@ -1713,10 +1803,11 @@ export function ViditStudio({
           </div>
           <div className="options" id="options">
             {OPTION_IDS.map((option) => {
-              const summary = summaries[option];
+              const glance = glances[option];
               const layout = state.opt[option];
+              const pending = busy && !layout.ents.length;
               return (
-                <button key={option} type="button" className={`option${state.cur === option ? " active" : ""}`} aria-pressed={state.cur === option} data-option={option} onClick={() => commit({ ...state, cur: option }, false)}>
+                <button key={option} type="button" className={`option${state.cur === option ? " active" : ""}${pending ? " pending" : ""}`} aria-pressed={state.cur === option} data-option={option} onClick={() => commit({ ...state, cur: option }, false)}>
                   <span dangerouslySetInnerHTML={{ __html: layout.ents.length ? thumbnailSvg(layout, option, state.look) : `<svg viewBox="0 0 70 46"><rect width="70" height="46" fill="#f6f8f4"/></svg>` }} />
                   <div>
                     <b>
@@ -1726,15 +1817,15 @@ export function ViditStudio({
                       {VIDIT_OPTIONS[option].name}
                     </b>
                     <p className="big">
-                      {summary.stats.ws} {spec.unit} · {summary.rooms} rooms
-                      {summary.stats.ws ? ` · ${Math.round(summary.stats.per * SQFT_PER_M2)} sq ft each` : ""}
+                      {pending ? "Planning this option…" : `${glance.ws} ${spec.unit} · ${glance.rooms} rooms`}
+                      {!pending && glance.ws ? ` · ${Math.round(glance.per * SQFT_PER_M2)} sq ft each` : ""}
                     </p>
                     <p>
-                      {schemeFromNotes(layout.notes) || VIDIT_OPTIONS[option].name}
-                      {summary.stats.ws < state.brief.ws ? (
+                      {pending ? planNote || "Waiting for this layout" : schemeFromNotes(layout.notes) || VIDIT_OPTIONS[option].name}
+                      {!pending && glance.ws < state.brief.ws ? (
                         <>
                           {" · "}
-                          <span className="warn">{state.brief.ws - summary.stats.ws} short</span>
+                          <span className="warn">{state.brief.ws - glance.ws} short</span>
                         </>
                       ) : null}
                     </p>
@@ -1746,7 +1837,7 @@ export function ViditStudio({
           <footer className="statusbar">
             <span>Keys: 1 to 7 views · A B C options · + − 0 zoom</span>
             <span id="status" role="status">
-              {busy ? planNote || "Planning…" : status}
+              {busy ? `${planNote || "Planning…"}${planDetail ? ` · ${planDetail}` : ""}` : status}
             </span>
           </footer>
         </section>

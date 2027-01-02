@@ -5,6 +5,7 @@ import { activateKnowledge } from "@/knowledge/catalogSync";
 import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { rememberIds, resetIds } from "./ids";
 import { fitOut, type FitOptions } from "./outfit";
+import { fitoutStep, reportPlanStep, withPlanProgress, type PlanStep, type PlanStepListener } from "./planSteps";
 import type { Brief, LayoutDoc, OptionId } from "./types";
 
 /** One option, planned away from the page. The worker and the page fallback both run this. */
@@ -23,18 +24,24 @@ export type PlanRequest = {
   fromBrief?: boolean;
 };
 
-export type PlanReply = { type: "done"; option: OptionId; doc: LayoutDoc } | { type: "failed"; option: OptionId; message: string };
+export type PlanReply =
+  | { type: "step"; option: OptionId; step: PlanStep }
+  | { type: "done"; option: OptionId; doc: LayoutDoc }
+  | { type: "failed"; option: OptionId; message: string };
 
 /** Ids of three options planned at once must not meet. Each worker starts this far after the last. */
 export const ID_STRIDE = 8000;
 
-export function runPlanJob(request: PlanRequest): LayoutDoc {
-  activateKnowledge(request.knowledge);
-  activatePacks(request.packs);
-  rememberIds(request.ids);
-  resetIds(Math.max(request.startId, 1));
-  const planned = request.fromBrief
-    ? compliantLayout(request.brief, request.option, request.variation, request.context)
-    : compliantPlan(request.brief, request.option, request.doc, request.variation, request.context);
-  return fitOut(planned, request.fit);
+export function runPlanJob(request: PlanRequest, onStep?: PlanStepListener): LayoutDoc {
+  return withPlanProgress(onStep ?? null, () => {
+    activateKnowledge(request.knowledge);
+    activatePacks(request.packs);
+    rememberIds(request.ids);
+    resetIds(Math.max(request.startId, 1));
+    const planned = request.fromBrief
+      ? compliantLayout(request.brief, request.option, request.variation, request.context)
+      : compliantPlan(request.brief, request.option, request.doc, request.variation, request.context);
+    reportPlanStep(fitoutStep(request.option));
+    return fitOut(planned, request.fit);
+  });
 }

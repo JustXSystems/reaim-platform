@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { schemeFromNotes } from "../src/studio/architects";
-import { briefFromDrawing, briefFromInputs, drawingFloorSize, generateStudioLayouts, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
+import { briefFromDrawing, briefFromInputs, drawingFloorSize, generateStudioLayouts, optionGlance, previewStudioLayout, VIDIT_OPTIONS } from "../src/studio/viditEngine";
 import { drawingOwnsFloor, shapedFloor } from "../src/studio/shapeShell";
 import { inOutline } from "../src/studio/shell";
 import { chosenShape, FLOOR_SHAPE_IDS, floorShapeOf, shapeIconSvg, shapeOutline } from "../src/studio/viditShapes";
@@ -37,6 +37,8 @@ describe("html studio wiring", () => {
     assert.ok(opt.A.ents.length > 0);
     assert.ok(opt.B.ents.length > 0);
     assert.ok(opt.C.ents.length > 0);
+    assert.ok(optionGlance(opt.B).ws > 0);
+    assert.ok(optionGlance(opt.B).rooms > 0);
   });
 
   test("the next Generate click plans three new architect schemes", () => {

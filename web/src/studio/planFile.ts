@@ -3,8 +3,9 @@ import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import { isRoom } from "./catalog";
 import { peekNextId } from "./ids";
 import { hasPlanGeometry } from "./layout";
-import { ID_STRIDE, runPlanJob, type PlanReply, type PlanRequest } from "./planJob";
 import type { FitOptions } from "./outfit";
+import { ID_STRIDE, runPlanJob, type PlanReply, type PlanRequest } from "./planJob";
+import type { PlanStep, PlanStepListener } from "./planSteps";
 import type { Brief, LayoutDoc, OptionId } from "./types";
 
 export type PlanProgress = { option: OptionId; doc: LayoutDoc; ready: OptionId[] };
@@ -28,6 +29,16 @@ function releaseWorker(worker: Worker) {
   idleWorkers.push(worker);
 }
 
+/** Starts planning workers before the first Generate click, so that click does not wait on a cold worker. */
+export function warmPlanWorkers(count = 3) {
+  if (typeof Worker === "undefined") return;
+  while (idleWorkers.length < count) {
+    const worker = newWorker();
+    if (!worker) return;
+    idleWorkers.push(worker);
+  }
+}
+
 function requestOf(
   brief: Brief,
   doc: LayoutDoc,
@@ -44,13 +55,13 @@ function requestOf(
   return { brief, doc, option, variation, context, ids, startId, fit, knowledge, packs, fromBrief };
 }
 
-async function planOnPage(request: PlanRequest, signal?: AbortSignal) {
+async function planOnPage(request: PlanRequest, signal?: AbortSignal, onStep?: PlanStepListener) {
   await yieldPage();
   if (signal?.aborted) throw new DOMException("Planning was cancelled.", "AbortError");
-  return runPlanJob(request);
+  return runPlanJob(request, onStep);
 }
 
-function planInWorker(worker: Worker, request: PlanRequest, signal?: AbortSignal) {
+function planInWorker(worker: Worker, request: PlanRequest, signal?: AbortSignal, onStep?: PlanStepListener) {
   return new Promise<LayoutDoc>((resolve, reject) => {
     const stop = () => {
       worker.terminate();
@@ -59,6 +70,10 @@ function planInWorker(worker: Worker, request: PlanRequest, signal?: AbortSignal
     if (signal?.aborted) return stop();
     signal?.addEventListener("abort", stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<PlanReply>) => {
+      if (data.type === "step") {
+        onStep?.(data.step);
+        return;
+      }
       signal?.removeEventListener("abort", stop);
       if (data.type === "done") {
         releaseWorker(worker);
@@ -77,10 +92,10 @@ function planInWorker(worker: Worker, request: PlanRequest, signal?: AbortSignal
   });
 }
 
-async function planOne(request: PlanRequest, signal?: AbortSignal) {
+async function planOne(request: PlanRequest, signal?: AbortSignal, onStep?: PlanStepListener) {
   const worker = borrowWorker();
-  if (!worker) return planOnPage(request, signal);
-  return planInWorker(worker, request, signal);
+  if (!worker) return planOnPage(request, signal, onStep);
+  return planInWorker(worker, request, signal, onStep);
 }
 
 /** Plans the named options, one worker each, and reports every option as soon as it is ready. */
@@ -98,6 +113,7 @@ export async function planDrawnFloor(
   signal?: AbortSignal,
   fromBrief = false,
   lead?: OptionId,
+  onStep?: PlanStepListener,
 ) {
   const start = peekNextId();
   const ready: OptionId[] = [];
@@ -112,7 +128,11 @@ export async function planDrawnFloor(
     await Promise.all(
       order.map(async (option) => {
         try {
-          const planned = await planOne(requestOf(brief, doc, option, variation, context, ids, start + stride(option) * ID_STRIDE, fit, knowledge, packs, fromBrief), run.signal);
+          const planned = await planOne(
+            requestOf(brief, doc, option, variation, context, ids, start + stride(option) * ID_STRIDE, fit, knowledge, packs, fromBrief),
+            run.signal,
+            (step: PlanStep) => onStep?.({ ...step, option: step.option ?? option }),
+          );
           if (run.signal.aborted) return;
           ready.push(option);
           onReady({ option, doc: planned, ready: [...ready] });
@@ -146,8 +166,9 @@ export async function planStudioFloor(
   onReady: (progress: PlanProgress) => void,
   signal?: AbortSignal,
   lead?: OptionId,
+  onStep?: PlanStepListener,
 ) {
   const drawn = hasDrawnFloor(source);
   const doc = drawn && source ? { ...source, W: source.W, D: source.D } : emptyPlanDoc(brief);
-  await planDrawnFloor(brief, doc, variation, context, ids, fit, knowledge, packs, options, onReady, signal, !drawn, lead);
+  await planDrawnFloor(brief, doc, variation, context, ids, fit, knowledge, packs, options, onReady, signal, !drawn, lead, onStep);
 }

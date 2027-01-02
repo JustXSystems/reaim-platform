@@ -6,11 +6,13 @@ import { defaultContext } from "@/compliance/context";
 import { compliantLayout, compliantOptions, compliantOptionsFromPlan, compliantPlan } from "@/compliance/generate";
 import { activatePacks } from "@/compliance/resolve";
 import type { BuildingContext, RulePack } from "@/compliance/types";
-import { generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
+import { furnitureSpec, generateBlockReason, isRoom, LIMITS, SQFT_PER_M2 } from "./catalog";
 import { completeBrief, createStudioState, shellBrief } from "./document";
 import { hasPlanGeometry } from "./layout";
 import { fitAll, fitFor, fitOut } from "./outfit";
-import { planStudioFloor } from "./planFile";
+import { CAD_STAGES, type CadStage } from "./cadFile";
+import { planStudioFloor, warmPlanWorkers } from "./planFile";
+import { briefStep, convertStep, drawingStep, type PlanStepListener } from "./planSteps";
 import { rememberStudioIds } from "./ids";
 import { readFloorPlan, type CropBox } from "./importPlan";
 import { convertUnderlay } from "./tracePlan";
@@ -20,7 +22,7 @@ import { capacityOf, floorFromLaunch, type StudioLaunch } from "./studioOnboard"
 import { peopleAt } from "./spaceProgram";
 import { floorSource, shapedFloor } from "./shapeShell";
 import type { Brief, LayoutDoc, Look, OptionId, StudioState, Underlay } from "./types";
-import type { Shell } from "./shell";
+import { floorArea, type Shell } from "./shell";
 
 export const VIDIT_OPTIONS = {
   A: { name: "Efficient", color: "#84b9a6" },
@@ -32,6 +34,8 @@ export function activateStudioCore(knowledge?: KnowledgeSnapshot | null, packs?:
   activateKnowledge(knowledge ?? null);
   activatePacks(packs ?? null);
 }
+
+export { warmPlanWorkers };
 
 export function briefFromInputs(launch: Pick<StudioLaunch, "areaSqft" | "seats" | "density" | "lengthFt" | "widthFt">): Brief {
   const floor = floorFromLaunch(launch);
@@ -123,6 +127,7 @@ export async function generateStudioLayoutsAsync(
   packs?: RulePack[] | null,
   shape?: string | null,
   lead?: OptionId,
+  onStep?: PlanStepListener,
 ): Promise<Record<OptionId, LayoutDoc>> {
   const drawn = floorSource(brief, source, source ? null : shape);
   const planBrief = briefForDrawnFloor(brief, drawn);
@@ -130,6 +135,7 @@ export async function generateStudioLayoutsAsync(
   if (blocked && !drawnFloor(drawn)) {
     throw new Error(blocked);
   }
+  onStep?.(briefStep(Math.round(planBrief.W * planBrief.D * SQFT_PER_M2), planBrief.ws, planBrief.density, planBrief.W, planBrief.D));
   const building = state.building ?? defaultContext();
   const planned = {} as Record<OptionId, LayoutDoc>;
   const ids = drawn ? drawn.ents.map((entity) => entity.id) : [];
@@ -150,6 +156,7 @@ export async function generateStudioLayoutsAsync(
     },
     signal,
     lead,
+    onStep,
   );
   return planned;
 }
@@ -188,12 +195,24 @@ export function briefFromDrawing(width: number, depth: number, density: number, 
   return completeBrief({ W: width, D: depth, ws: seats, density: densitySqft, typed: false });
 }
 
+const pictureStages: Record<CadStage, string> = {
+  loading: "Getting the drawing reader ready",
+  opening: "Opening the file",
+  sorting: "Reading room names and sizes",
+  building: "Finding walls, doors, and rooms",
+  drawing: "Drawing the first page of the plan",
+};
+
 export async function layoutsFromDrawing(
   file: File,
   density: number,
   state: Pick<StudioState, "cur">,
+  onStep?: PlanStepListener,
 ): Promise<{ planDoc: LayoutDoc; under: Underlay; brief: Brief; traced: true }> {
-  const imported = await readFloorPlan(file);
+  onStep?.(drawingStep(file.name, "Opening the uploaded drawing and preparing it for conversion."));
+  const imported = await readFloorPlan(file, {
+    onStage: (stage) => onStep?.(drawingStep(file.name, /\.(dwg|dxf)$/i.test(file.name) ? CAD_STAGES[stage] : pictureStages[stage])),
+  });
   const size = drawingFloorSize(imported);
   const crop = imported.crop;
   const scale = size.width / Math.max(crop[2], 1);
@@ -215,7 +234,9 @@ export async function layoutsFromDrawing(
   };
   let traced;
   try {
+    onStep?.(convertStep(imported.cad ? "Reading walls, doors, columns, and rooms from the CAD drawing." : "Tracing walls and rooms from the drawing picture."));
     traced = await convertUnderlay(under);
+    onStep?.(convertStep(`Building read: ${traced.rooms} rooms, ${traced.walls} walls${traced.shell ? `, ${traced.shell.gross.toFixed(0)} m² gross` : ""}.`));
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : `${file.name} could not be read as a floor plan.`);
   }
@@ -241,6 +262,14 @@ export function optionSummary(doc: LayoutDoc, look: Look, rates: Record<string, 
   const intelligence = evaluateLayout(doc);
   const review = designReview(doc, intelligence);
   return { stats, rooms: rooms.length, intelligence, review };
+}
+
+/** Counts workstations and rooms without the cost, walk, and intelligence passes. */
+export function optionGlance(doc: LayoutDoc) {
+  const rooms = doc.ents.filter(isRoom);
+  const ws = doc.ents.reduce((sum, entity) => sum + (entity.k === "desk" || entity.k === "bench" ? furnitureSpec(entity).seats || 1 : 0), 0);
+  const area = floorArea(doc);
+  return { ws, rooms: rooms.length, per: ws ? area / ws : 0 };
 }
 
 export function areaSqftOf(width: number, depth: number) {

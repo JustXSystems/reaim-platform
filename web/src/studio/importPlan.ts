@@ -167,9 +167,12 @@ export async function readFloorPlan(file: File, options: { onStage?: (stage: Cad
   if (refused) throw new Error(refused);
   if (format) return fromCad(file.name, await readCadFile(file, format, RASTER_QUALITY, options));
   if (/\.pdf$/.test(name) || file.type === "application/pdf") {
+    options.onStage?.("opening");
     const pdf = await file.arrayBuffer();
     try {
+      options.onStage?.("drawing");
       const rendered = await renderPdfPage(pdf, 1);
+      options.onStage?.("building");
       return withCrop({
         name: file.name,
         src: rendered.src,
@@ -188,11 +191,13 @@ export async function readFloorPlan(file: File, options: { onStage?: (stage: Cad
     }
   }
   if (/\.svg$/.test(name) || file.type === "image/svg+xml") {
+    options.onStage?.("opening");
     const url = URL.createObjectURL(file);
     try {
       const image = new Image();
       image.src = url;
       await image.decode();
+      options.onStage?.("drawing");
       const width = image.naturalWidth || 1600;
       const height = image.naturalHeight || 1000;
       const raster = rasterize(image, width, height);
@@ -214,9 +219,12 @@ export async function readFloorPlan(file: File, options: { onStage?: (stage: Cad
     }
   }
   try {
+    options.onStage?.("opening");
     const bitmap = await createImageBitmap(file);
+    options.onStage?.("drawing");
     const raster = rasterize(bitmap, bitmap.width, bitmap.height);
     bitmap.close();
+    options.onStage?.("building");
     return withCrop(
       {
         name: file.name,

@@ -2,10 +2,11 @@ import { furnitureSpec, generateBlockReason, isRoom, onFloor } from "@/studio/ca
 import { rememberIds, resetIds } from "@/studio/ids";
 import { completeFacilities } from "@/studio/facilities";
 import { furnishShell } from "@/studio/furnishShell";
-import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import { hasPlanGeometry, layoutCandidatesFromBrief, layoutFromPlan, pullFarCabins } from "@/studio/layout";
+import { facilitiesStep, furnitureStep, guidelinesStep, reportPlanStep, roomsStep, rulesStep } from "@/studio/planSteps";
 import { pointInPolygon } from "@/studio/roomShape";
 import { designReview } from "@/studio/review";
+import { fitServiceRooms, withServiceReserve } from "@/studio/serviceRooms";
 import type { Brief, Entity, LayoutDoc, LayoutLimits, OptionId } from "@/studio/types";
 import { applyGuideline, canApply, FIX_ORDER, fixable, isBuildingLimit, penalty } from "./apply";
 import { causeSummary } from "./cause";
@@ -138,8 +139,9 @@ function preferSettled(next: Settled, current: Settled) {
   return designReview(next.doc).score > designReview(current.doc).score;
 }
 
-function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate, program?: { brief: Brief; option: OptionId }) {
+function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: LayoutLimits, context: BuildingContext, keepDoors = false, plate?: Plate, program?: { brief: Brief; option: OptionId }, option?: OptionId) {
   const hold = reserved(limits, context, plate, keepDoors);
+  const who = option ?? program?.option;
   const finish = (drawn: LayoutDoc, next: LayoutLimits) => {
     const seats = plate?.seats ?? Math.max(deskSeats(drawn), 0);
     const fitted = fitServiceRooms(drawn, context, seats, next.corridor);
@@ -150,6 +152,7 @@ function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: 
   const draw = (bound: LayoutLimits) => {
     const next = reserved(bound, context, plate, keepDoors);
     const docs = asDocs(build(next));
+    if (who) reportPlanStep(furnitureStep(who));
     let winner = finish(docs[0], next);
     let chosen = settle(winner, context, reserved(bound, context, plate, keepDoors), keepDoors);
     for (const doc of docs.slice(1)) {
@@ -162,7 +165,9 @@ function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: 
     }
     return winner;
   };
+  if (who) reportPlanStep(roomsStep(who, keepDoors, false));
   let chosen = settle(draw(limits), context, hold, keepDoors);
+  if (who) reportPlanStep(guidelinesStep(who));
   // Failures fixed by the building itself, such as stairs or washrooms, never improve on a redraw.
   if (fixable(chosen.report).length) {
     const tries: LayoutLimits[] = [
@@ -170,6 +175,7 @@ function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: 
       { ...limits, exitCount: Math.min(8, limits.exitCount + 1), corridor: limits.corridor + 0.2, travel: Math.max(18, limits.travel - 2), deadEnd: Math.max(12, limits.deadEnd - 1) },
     ];
     for (const next of tries) {
+      if (who) reportPlanStep(guidelinesStep(who, true));
       const held = reserved(next, context, plate, keepDoors);
       const retry = settle(draw(next), context, held, keepDoors);
       if (penalty(retry.report) < penalty(chosen.report)) chosen = retry;
@@ -177,6 +183,7 @@ function best(build: (limits: LayoutLimits) => LayoutDoc | LayoutDoc[], limits: 
     }
   }
   if (program && !keepDoors && plate) {
+    if (who) reportPlanStep(facilitiesStep(who));
     const seats = plate.seats;
     const escape = (report: ComplianceReport) => report.results.filter((result) => result.status === "fail" && ["egress.corridor.width", "access.route.width", "access.walking.clearance", "egress.reachability", "access.turning.space"].includes(result.topic)).length;
     for (const modest of [false, true]) {
@@ -203,7 +210,8 @@ export function repairCompliant(doc: LayoutDoc, context: BuildingContext = defau
 
 export function compliantLayout(brief: Brief, option: OptionId, variation = 0, context: BuildingContext = defaultContext()) {
   const planning = withPlanningHeadcount(context, brief.ws);
-  return best((limits) => layoutCandidatesFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws }, { brief, option });
+  reportPlanStep(rulesStep(option, brief.ws));
+  return best((limits) => layoutCandidatesFromBrief(brief, option, variation, limits), constraintsFor(brief.W, brief.D, brief.ws, planning), planning, false, { W: brief.W, D: brief.D, seats: brief.ws }, { brief, option }, option);
 }
 
 function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContext): LayoutDoc {
@@ -216,20 +224,25 @@ function planShell(doc: LayoutDoc, limits: LayoutLimits, context: BuildingContex
 export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, variation = 0, context: BuildingContext = defaultContext()) {
   const planning = withPlanningHeadcount(context, brief.ws);
   const limits = constraintsFor(doc.W, doc.D, brief.ws, planning);
+  reportPlanStep(rulesStep(option, brief.ws));
   const shell = planShell(doc, limits, planning);
   if (doc.shell) {
     const planned = doc.notes.some((note) => note.startsWith("Planned inside"));
+    reportPlanStep(roomsStep(option, true, true));
     const finish = (roomLimit = Infinity) => {
       const furnished = furnishShell(shell, brief, option, variation, planning, roomLimit);
+      reportPlanStep(furnitureStep(option));
       return planned ? settle(furnished, planning, limits, true, true) : { doc: furnished, report: evaluateCompliance(furnished, planning), fixed: [] as string[] };
     };
     let chosen = finish();
+    reportPlanStep(guidelinesStep(option));
     if (planned && chosen.report.results.some((result) => result.topic === "space.cabin.exit" && result.status === "fail")) {
       chosen = settle(dropFarCabins(chosen.doc, chosen.report), planning, limits, true, true);
     }
     // If enclosed rooms pinch an escape route, plan again with fewer of the rooms the desks can spare.
     if (planned && chosen.report.results.some((result) => result.status === "fail" && ["egress.corridor.width", "access.route.width", "access.aisle.width", "access.walking.clearance", "egress.reachability", "egress.travel.distance", "space.washroom.program", "space.cabin.exit"].includes(result.topic))) {
       for (const roomLimit of [72, 48, 28, 0]) {
+        reportPlanStep(guidelinesStep(option, true));
         const retry = finish(roomLimit);
         if (penalty(retry.report) < penalty(chosen.report) || (retry.report.counts.fail < chosen.report.counts.fail && deskSeats(retry.doc) >= Math.min(brief.ws, deskSeats(chosen.doc)))) chosen = retry;
         if (!chosen.report.counts.fail) break;
@@ -240,7 +253,7 @@ export function compliantPlan(brief: Brief, option: OptionId, doc: LayoutDoc, va
     }
     return annotate(chosen.doc, chosen.report);
   }
-  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true, { W: doc.W, D: doc.D, seats: brief.ws });
+  return best((bound) => layoutFromPlan(brief, option, shell, variation, bound), limits, planning, true, { W: doc.W, D: doc.D, seats: brief.ws }, undefined, option);
 }
 
 export function compliantOptions(brief: Brief, variation = 0, context: BuildingContext = defaultContext()) {
