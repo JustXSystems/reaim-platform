@@ -29,6 +29,9 @@ describe("vidit slider", () => {
     assert.equal(sameWipe("plan", "A", "plan", "A"), true);
     assert.equal(sameWipe("plan", "A", "plan", "B"), false);
     assert.equal(sameWipe("orig", "A", "orig", "B"), true);
+    assert.equal(sameWipe("base", "A", "base", "B"), true);
+    assert.equal(availableSliderLayers(state, null, features).some((item) => item.id === "base"), true);
+    assert.match(sliderBandName("base", "A", false, "A", "B"), /^Base Plan$/);
     const swapped = pickSliderSide(0, "3d", "B", "plan", "A", "3d", "B");
     assert.equal(swapped.leftLayer, "3d");
     assert.equal(swapped.rightLayer, "plan");

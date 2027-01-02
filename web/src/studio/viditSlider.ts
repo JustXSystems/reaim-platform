@@ -1,5 +1,5 @@
 import { clamp } from "./catalog";
-import { underlayVisible } from "./document";
+import { basePlanOf, underlayVisible } from "./document";
 import { drawPlan } from "./draw";
 import { sliderPlanSvg, floorViewBox, wipeSheetSvg } from "./sheet";
 import { VIDIT_OPTIONS } from "./viditEngine";
@@ -7,9 +7,10 @@ import { featureShown, type FeatureId, type ViditFeatureMap } from "./viditFeatu
 import type { PlanUnits } from "./planUnits";
 import type { LayoutDoc, Look, OptionId, StudioState } from "./types";
 
-export type SliderLayer = "sheet" | "plan" | "3d" | "render" | "orig" | "before";
+export type SliderLayer = "base" | "sheet" | "plan" | "3d" | "render" | "orig" | "before";
 
 export const SLIDER_LAYERS: Array<{ id: SliderLayer; name: string }> = [
+  { id: "base", name: "Base Plan" },
   { id: "sheet", name: "Blueprint" },
   { id: "plan", name: "2D" },
   { id: "3d", name: "3D" },
@@ -23,6 +24,7 @@ export const SLIDER_FOUR: SliderLayer[] = ["sheet", "plan", "3d", "render"];
 export const SLIDER_LAYER_NAMES = Object.fromEntries(SLIDER_LAYERS.map((item) => [item.id, item.name])) as Record<SliderLayer, string>;
 
 const LAYER_VIEW: Partial<Record<SliderLayer, FeatureId>> = {
+  base: "view.base",
   sheet: "view.blueprint",
   plan: "view.2d",
   "3d": "view.3d",
@@ -56,7 +58,7 @@ export function fourSliderLayers(features: ViditFeatureMap) {
 
 export function sameWipe(leftLayer: SliderLayer, left: OptionId, rightLayer: SliderLayer, right: OptionId) {
   if (leftLayer !== rightLayer) return false;
-  return leftLayer === "orig" || leftLayer === "before" || left === right;
+  return leftLayer === "orig" || leftLayer === "before" || leftLayer === "base" || left === right;
 }
 
 export function bandClip(index: number, positions: number[], vertical: boolean) {
@@ -76,7 +78,7 @@ export function clampSliderPan(pan: { x: number; y: number }, zoom: number, size
 
 export function sliderBandName(layer: SliderLayer, option: OptionId, four: boolean, left: OptionId, right: OptionId) {
   const name = SLIDER_LAYER_NAMES[layer];
-  if (four || left === right || layer === "orig" || layer === "before") return name;
+  if (four || left === right || layer === "orig" || layer === "before" || layer === "base") return name;
   return `${name}, option ${option} ${VIDIT_OPTIONS[option].name}`;
 }
 
@@ -162,6 +164,7 @@ export function sliderLayerMarkup(
     const under = state.under;
     return `<svg viewBox="${floorViewBox(doc)}" aria-label="Uploaded drawing"><rect x="-300" y="-300" width="900" height="900" fill="#fff"/><image href="${under.src}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none"/></svg>`;
   }
+  if (layer === "base") return wipeSheetSvg(basePlanOf(state), option, false, units, "Base Plan");
   if (layer === "sheet") return wipeSheetSvg(doc, option, false, units);
   if ((layer === "3d" || layer === "render") && shot) {
     return `<img src="${shot}" alt="${layer === "render" ? "Render" : "3D"} option ${option}" />`;

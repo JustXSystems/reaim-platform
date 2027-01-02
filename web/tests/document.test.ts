@@ -6,7 +6,8 @@ import { defaultContext } from "../src/compliance/context";
 import { evaluateCompliance } from "../src/compliance/evaluate";
 import { compliantOptions } from "../src/compliance/generate";
 import { metrics } from "../src/studio/analysis";
-import { applyProjectRecord, createStudioState, parseProjectFile, studioVacant, unusedGeneratedStudio } from "../src/studio/document";
+import { isRoom } from "../src/studio/catalog";
+import { applyProjectRecord, basePlanOf, captureBasePlan, createStudioState, parseProjectFile, studioVacant, unusedGeneratedStudio } from "../src/studio/document";
 import { thumbnailSvg } from "../src/studio/draw";
 import { fitAll, fitFor } from "../src/studio/outfit";
 import { disposeStudioScene, populateStudioScene } from "../src/studio/sceneGraph";
@@ -49,6 +50,18 @@ describe("empty studio layouts", () => {
     assert.equal(unusedGeneratedStudio(generated), true);
     const opened = createStudioState(undefined, generated);
     assert.equal(studioVacant(opened), true);
+  });
+
+  test("a generated studio keeps the empty base plan after save and reload", () => {
+    const generated = generatedStudio();
+    generated.vers = [...generated.vers, { name: "Client markup", ts: 1, opt: "B", doc: generated.opt.B, ap: {} }];
+    generated.chat = [...generated.chat, { w: 1, t: "Add a cabin." }];
+    generated.base = captureBasePlan(null, generated.brief);
+    const opened = createStudioState(undefined, parseProjectFile(JSON.stringify({ app: "reaim", ...generated })));
+    assert.ok(opened.opt.B.ents.some((entity) => !isRoom(entity)));
+    assert.equal(basePlanOf(opened).ents.some((entity) => !isRoom(entity)), false);
+    assert.equal(opened.base?.W, generated.brief.W);
+    assert.match(sheetSvg(basePlanOf(opened), opened.look, opened.meta, "B", false, undefined, undefined, { title: "Base Plan" }), /Base Plan/);
   });
 
   test("a studio the user has worked in is restored", () => {

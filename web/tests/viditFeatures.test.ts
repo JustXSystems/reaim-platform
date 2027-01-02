@@ -21,6 +21,7 @@ describe("vidit studio features", () => {
     assert.equal(features["studio.labels"].visible, true);
     assert.equal(features["studio.drawingInputs"].visible, true);
     assert.equal(features["studio.panelToggle"].visible, true);
+    assert.equal(features["view.base"].visible, true);
     assert.equal(FEATURES.some((item) => String(item.id) === "studio.planNote"), false);
     assert.equal(FEATURES.some((item) => String(item.id) === "studio.drawingNotes"), false);
     assert.equal(features["intel.page.project"].enabled, true);
@@ -66,7 +67,7 @@ describe("vidit studio features", () => {
 
   test("at least one view, option, and page stay available", () => {
     const hidden = defaultViditFeatures();
-    for (const id of ["view.blueprint", "view.2d", "view.3d", "view.render", "view.slider", "view.settings"] as const) {
+    for (const id of ["view.base", "view.blueprint", "view.2d", "view.3d", "view.render", "view.slider", "view.settings"] as const) {
       hidden[id] = { visible: false, enabled: true };
     }
     for (const id of ["option.a", "option.b", "option.c"] as const) {

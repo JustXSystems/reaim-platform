@@ -7,7 +7,7 @@ import type { PlanUnits } from "./planUnits";
 type Theme = "dark" | "light";
 type ViditSettings = {
   units: PlanUnits;
-  start: "blueprint" | "2d" | "3d" | "render";
+  start: "base" | "blueprint" | "2d" | "3d" | "render";
   intro: boolean;
 };
 
@@ -63,7 +63,7 @@ export function ViditSettingsRoute({ initialTab = "studio" }: { initialTab?: Set
         prefs={[
           ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
           ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],
-          ["start", "First view when layouts open", "", [["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
+          ["start", "First view when layouts open", "", [["base", "Base Plan"], ["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
           ["intro", "Opening animation", "", [[true, "Show"], [false, "Skip"]]],
         ]}
         values={{

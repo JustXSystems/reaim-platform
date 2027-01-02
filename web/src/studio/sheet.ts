@@ -140,7 +140,7 @@ function structureKey(shell: Shell, ink: string, muted: string, paper: string) {
     .join("");
 }
 
-export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean }) {
+export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: string }, option: OptionId, white = false, compliance?: SheetCompliance, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean; title?: string }) {
   void look;
   const paper = white ? "#ffffff" : "#143254";
   const ink = white ? "#101722" : "#edf0f2";
@@ -315,11 +315,11 @@ export function sheetSvg(doc: LayoutDoc, look: Look, meta: { proj: string; by: s
     <text x="306" y="226" font-size="2.7" fill="${muted}">Project</text>
     <text x="306" y="232" font-size="4.4" fill="${ink}" font-weight="700">${escapeHtml(meta.proj)}</text>
     <text x="306" y="244" font-size="2.7" fill="${muted}">Drawing</text>
-    <text x="306" y="250" font-size="3.6" fill="${ink}">${shell && !furnished ? "Building structure" : `Furniture layout, option ${option} ${OPTIONS[option]}`}</text>
+    <text x="306" y="250" font-size="3.6" fill="${ink}">${view?.title || (shell && !furnished ? "Building structure" : `Furniture layout, option ${option} ${OPTIONS[option]}`)}</text>
     <text x="306" y="260" font-size="2.7" fill="${muted}">Scale</text>
     <text x="306" y="266" font-size="3.6" fill="${ink}">1:${scale} at A3</text>
     <text x="361" y="260" font-size="2.7" fill="${muted}">Drawing no.</text>
-    <text x="361" y="266" font-size="3.6" fill="${ink}">A-101-${option}</text>
+    <text x="361" y="266" font-size="3.6" fill="${ink}">${view?.title === "Base Plan" ? "A-100" : `A-101-${option}`}</text>
     <text x="306" y="276" font-size="2.7" fill="${muted}">Date</text>
     <text x="306" y="282" font-size="3.4" fill="${ink}">${date}</text>
     <text x="361" y="276" font-size="2.7" fill="${muted}">Drawn by</text>
@@ -430,7 +430,7 @@ function wipeFacade(doc: LayoutDoc, paper: string, ink: string) {
   return markup;
 }
 
-export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false, units?: PlanUnits) {
+export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false, units?: PlanUnits, title = `Blueprint option ${option}`) {
   const paper = white ? "#ffffff" : "#143254";
   const ink = white ? "#101722" : "#edf0f2";
   const muted = white ? "#5a6875" : "#a9bfd6";
@@ -470,5 +470,5 @@ export function wipeSheetSvg(doc: LayoutDoc, option: OptionId, white = false, un
     markup += `<text x="${box.x + 0.28}" y="${box.y + 1.02}" font-size=".32" fill="${muted}">${sheetSize(box.w, box.d, units)}</text>`;
   });
   if (!shell) markup += `<text x="${doc.W / 2}" y="${doc.D + 0.72}" text-anchor="middle" font-size=".44" font-weight="600" fill="${ink}">Entrance</text>`;
-  return `<svg viewBox="${floorViewBox(doc)}" aria-label="Blueprint option ${option}" font-family="Arial, sans-serif">${markup}</svg>`;
+  return `<svg viewBox="${floorViewBox(doc)}" aria-label="${title}" font-family="Arial, sans-serif">${markup}</svg>`;
 }

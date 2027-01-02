@@ -6,7 +6,7 @@ import type { KnowledgeSnapshot } from "@/knowledge/runtime";
 import type { RulePack } from "@/compliance/types";
 import { densitySqftOf, seatRange, topo } from "@/knowledge/rules";
 import { isRoom, SQFT_PER_M2 } from "./catalog";
-import { createStudioState, parseProjectFile, slimState } from "./document";
+import { basePlanOf, captureBasePlan, createStudioState, parseProjectFile, slimState } from "./document";
 import { thumbnailSvg } from "./draw";
 import { planDxf } from "./exportPlan";
 import { readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./persist";
@@ -74,7 +74,7 @@ import type { LayoutDoc, OptionId, ProjectBriefInput, StudioState, Underlay } fr
 import "./viditApp.css";
 
 type Screen = "profile" | "requirements" | "studio";
-type ViewId = "blueprint" | "2d" | "3d" | "render" | "slider" | "settings";
+type ViewId = "base" | "blueprint" | "2d" | "3d" | "render" | "slider" | "settings";
 type Units = PlanUnits;
 type Theme = "dark" | "light";
 
@@ -87,6 +87,7 @@ type ViditSettings = {
 const SETTINGS_KEY = "vidit-studio-settings";
 const DEFAULT_SETTINGS: ViditSettings = { units: "ft", start: "blueprint", intro: true };
 const VIEWS: Array<{ id: ViewId; name: string }> = [
+  { id: "base", name: "Base Plan" },
   { id: "blueprint", name: "Blueprint" },
   { id: "2d", name: "2D" },
   { id: "3d", name: "3D" },
@@ -300,6 +301,7 @@ export function ViditStudio({
   const page = view === "settings";
   const needIntel =
     intelHere("project") ||
+    intelHere("base") ||
     intelHere("blueprint") ||
     intelHere("2d") ||
     intelHere("3d") ||
@@ -453,7 +455,7 @@ export function ViditStudio({
         noteStep,
       );
       if (control.signal.aborted) return null;
-      const done = { ...next, opt };
+      const done = { ...next, opt, base: next.base ?? captureBasePlan(source, next.brief) };
       commit(done);
       setStaleInputs(false);
       noteStep(doneStep(3));
@@ -552,6 +554,7 @@ export function ViditStudio({
           brief: imported.brief,
           under: imported.under,
           opt: { A: imported.planDoc, B: imported.planDoc, C: imported.planDoc },
+          base: captureBasePlan(imported.planDoc),
         };
         const drawingArea = areaSqftOf(imported.brief.W, imported.brief.D);
         setArea(units === "m" ? Number((drawingArea / SQFT_PER_M2).toFixed(1)) : drawingArea);
@@ -628,6 +631,7 @@ export function ViditStudio({
         under: null,
         building: state.building ?? studioBuilding(project?.city),
         meta: { proj: (state.meta.proj || spec.project).slice(0, 40), by: profile.name || state.meta.by },
+        base: captureBasePlan(null, brief, shapeRef.current ? shapedFloor(brief, shapeRef.current) : null),
       };
       const done = await planLayouts(next, null, "Planning options A, B, and C", shapeRef.current || null);
       if (!done) return false;
@@ -873,7 +877,7 @@ export function ViditStudio({
     if (state.under) {
       const source = state.opt[cur];
       void planLayouts(
-        { ...state, brief: { ...state.brief, W: source.W, D: source.D, ws: clampStudioNumber(seats, "ws"), density: clampStudioNumber(densitySqft, "density"), typed: true } },
+        { ...state, brief: { ...state.brief, W: source.W, D: source.D, ws: clampStudioNumber(seats, "ws"), density: clampStudioNumber(densitySqft, "density"), typed: true }, base: state.base ?? captureBasePlan(source, state.brief) },
         source,
         report.warnings[0] ? `${report.warnings[0]} Planning the next three architect layouts.` : "Planning the next three architect layouts",
         null,
@@ -884,7 +888,7 @@ export function ViditStudio({
     const floorShape = shapeRef.current || null;
     const source = boxShape(floorShape || "") ? null : shapedFloor(brief, floorShape);
     void planLayouts(
-      { ...state, brief },
+      { ...state, brief, base: state.base ?? captureBasePlan(source, brief, source) },
       source,
       report.warnings[0] ? `${report.warnings[0]} Planning the next three architect layouts.` : "Planning the next three architect layouts",
       floorShape,
@@ -925,7 +929,13 @@ export function ViditStudio({
   useEffect(() => {
     setBeforeLayout(previousSliderLayout(history.current, histAt.current, cur));
   }, [cur, histUi, state]);
-  const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look, undefined, units, planView) : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units, planView));
+  const baseDoc = basePlanOf(state);
+  const svgForView = (layout: LayoutDoc) =>
+    view === "2d"
+      ? planSvg(layout, state.look, undefined, units, planView)
+      : view === "base"
+        ? sheetSvg(baseDoc, state.look, state.meta, cur, false, undefined, units, { ...planView, title: "Base Plan" })
+        : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units, planView);
   const glances = useMemo(
     () => Object.fromEntries(OPTION_IDS.map((option) => [option, optionGlance(state.opt[option])])) as Record<OptionId, ReturnType<typeof optionGlance>>,
     [state.opt],
@@ -950,7 +960,12 @@ export function ViditStudio({
       setStatus(`${name}.dxf downloaded`);
       return;
     }
-    const svg = view === "2d" ? planSvg(doc, state.look, undefined, units, planView) : sheetSvg(doc, state.look, state.meta, cur, false, undefined, units, planView);
+    const svg =
+      view === "2d"
+        ? planSvg(doc, state.look, undefined, units, planView)
+        : view === "base"
+          ? sheetSvg(baseDoc, state.look, state.meta, cur, false, undefined, units, { ...planView, title: "Base Plan" })
+          : sheetSvg(doc, state.look, state.meta, cur, false, undefined, units, planView);
     if (kind === "svg") {
       download(`${name}.svg`, svg, "image/svg+xml");
       setStatus(`${name}.svg downloaded`);
@@ -962,7 +977,8 @@ export function ViditStudio({
       return;
     }
     try {
-      const png = await svgPng(svg, 3000, Math.round(3000 * ((doc.D + 6) / (doc.W + 6))));
+      const span = view === "base" ? baseDoc : doc;
+      const png = await svgPng(svg, 3000, Math.round(3000 * ((span.D + 6) / (span.W + 6))));
       download(`${name}.png`, png, "image/png");
       setStatus(`${name}.png downloaded`);
     } catch {
@@ -1113,7 +1129,7 @@ export function ViditStudio({
                 </ul>
                 ) : null}
               </div>
-              {show("profile.viewsLine") ? <p className="views-line">View each one as a blueprint, 2D plan or 3D model. Export to PDF, PNG or CAD.</p> : null}
+              {show("profile.viewsLine") ? <p className="views-line">View each one as a base plan, blueprint, 2D plan or 3D model. Export to PDF, PNG or CAD.</p> : null}
             </div>
             {show("profile.form") ? (
             <form
@@ -1799,7 +1815,7 @@ export function ViditStudio({
               <div className="stagebar">
                 {show("studio.fsViews") ? (
                 <div className="fs-views">
-                  {VIEWS.slice(0, 5).filter((item) => show(VIEW_FEATURE[item.id])).map((item) => (
+                  {VIEWS.filter((item) => item.id !== "settings" && show(VIEW_FEATURE[item.id])).map((item) => (
                     <button key={item.id} type="button" data-view={item.id} className={view === item.id ? "active" : ""} disabled={!on("studio.fsViews") || !on(VIEW_FEATURE[item.id])} onClick={() => setView(item.id)}>
                       {item.name}
                     </button>
@@ -1842,7 +1858,7 @@ export function ViditStudio({
                 <div className="spacer" />
                 {show("studio.viewLabel") ? (
                 <span id="viewLabel">
-                  {showSource ? "Uploaded plan" : `${VIDIT_OPTIONS[cur].name} · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${formatPlanSpan(doc.W, doc.D, units)}`}
+                  {showSource ? "Uploaded plan" : view === "base" ? `Base Plan · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${formatPlanSpan(baseDoc.W, baseDoc.D, units)}` : `${VIDIT_OPTIONS[cur].name} · ${state.under ? "Uploaded drawing" : shape ? FLOOR_SHAPES[shape].name : "Brief floor"} · ${formatPlanSpan(doc.W, doc.D, units)}`}
                 </span>
                 ) : null}
                 {show("studio.fullscreen") ? (
@@ -1882,7 +1898,7 @@ export function ViditStudio({
                       prefs={[
                         ["theme", "Appearance", "", [["dark", "Dark"], ["light", "Light"]]],
                         ["units", "Measurements", "Used for the area boxes, drawings and option summary.", [["ft", "Feet"], ["m", "Metres"]]],
-                        ["start", "First view when layouts open", "", [["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
+                        ["start", "First view when layouts open", "", [["base", "Base Plan"], ["blueprint", "Blueprint"], ["2d", "2D"], ["3d", "3D"], ["render", "Render"]]],
                         ["intro", "Opening animation", "", [[true, "Show"], [false, "Skip"]]],
                       ]}
                       values={{
@@ -1929,7 +1945,7 @@ export function ViditStudio({
                     <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} units={units} labels={show("studio.labels")} />
                   </div>
                 ) : (
-                  <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(doc) }} />
+                  <div className="drawing-host cam" ref={hostRef} dangerouslySetInnerHTML={{ __html: svgForView(view === "base" ? baseDoc : doc) }} />
                 )}
                 {busy && !page && !vacant && !planReady.includes(cur) && show("studio.progress") ? (
                   <div className="plan-wait">
@@ -1987,7 +2003,7 @@ export function ViditStudio({
           ) : null}
           {show("studio.statusbar") ? (
           <footer className="statusbar">
-            <span>Keys: 1 to 6 views · A B C options · + − 0 zoom · [ panel</span>
+            <span>Keys: 1 to 7 views · A B C options · + − 0 zoom · [ panel</span>
             <span id="status" role="status">
               {busy ? `${planNote || "Planning…"}${planDetail ? ` · ${planDetail}` : ""}` : status}
             </span>

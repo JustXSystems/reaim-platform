@@ -493,7 +493,7 @@ export const ViditSlider = forwardRef<
                   <select
                     aria-label={`${side.title} side layout option`}
                     value={side.option}
-                    disabled={!featureOn(features, "slider.options") || side.layer === "orig" || side.layer === "before"}
+                    disabled={!featureOn(features, "slider.options") || side.layer === "orig" || side.layer === "before" || side.layer === "base"}
                     onChange={(event) => pickSide(side.id, side.layer, event.target.value as OptionId)}
                   >
                     {(["A", "B", "C"] as OptionId[]).map((option) => (

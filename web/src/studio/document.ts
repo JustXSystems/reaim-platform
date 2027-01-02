@@ -4,7 +4,7 @@ import { compliantOptions } from "@/compliance/generate";
 import { jurisdictionForCity } from "@/compliance/resolve";
 import { defaultLook, densitySqftOf, deriveBrief, topo } from "@/knowledge/rules";
 import { studioFloorFromArea } from "@/lib/api";
-import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, LIGHTS, LIMITS, ROOMS } from "./catalog";
+import { ACCENTS, clamp, clone, finishFromProject, FLOOR_LIMITS, FLOORS, FURNITURE, isRoom, LIGHTS, LIMITS, ROOMS } from "./catalog";
 import { spin } from "./geometry";
 import { rememberIds } from "./ids";
 import { ensureFitted, fitFor, fitOut } from "./outfit";
@@ -171,10 +171,12 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
       meta: saved.meta ?? { proj: project?.name ?? "Corporate office", by: "" },
       under: saved.under ?? null,
       building: sanitizeContext(saved.building, project?.city),
+      base: saved.base ?? null,
     } satisfies StudioState;
     rememberIds([...Object.values(state.opt), ...state.vers.map((version) => version.doc)].flatMap((doc) => doc.ents.map((entity) => entity.id)));
     const fitting = fitFor(state);
     state.opt = { A: ensureFitted(state.opt.A, fitting), B: ensureFitted(state.opt.B, fitting), C: ensureFitted(state.opt.C, fitting) };
+    state.base = inferBasePlan(state);
     if (project?.name) state.meta = { ...state.meta, proj: project.name.slice(0, 40) };
     return state;
   }
@@ -194,6 +196,7 @@ export function createStudioState(project?: ProjectBriefInput, saved?: Partial<S
     meta: { proj: project?.name?.slice(0, 40) || "Corporate office", by: "" },
     under: null,
     building,
+    base: null,
   };
 }
 
@@ -374,6 +377,7 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
     },
     under,
     ...(parsed.building ? { building: sanitizeContext(parsed.building) } : {}),
+    ...(parsed.base ? { base: cleanDoc(parsed.base) } : {}),
   };
 }
 
@@ -384,6 +388,46 @@ export function parseProjectFile(raw: string): Partial<StudioState> {
 export function structureOptions(plan: LayoutDoc): Record<OptionId, LayoutDoc> {
   const bare = { ...plan, fit: 0 };
   return { A: bare, B: clone(bare), C: clone(bare) };
+}
+
+/** Furniture and generator rooms come off, so the converted building stays readable. */
+export function stripInterior(doc: LayoutDoc): LayoutDoc {
+  const made = new Set(doc.made ?? []);
+  const { made: _made, fit: _fit, ...rest } = doc;
+  void _made;
+  void _fit;
+  return {
+    ...rest,
+    ents: doc.ents.filter((entity) => isRoom(entity) && !made.has(entity.id)),
+    fit: 0,
+  };
+}
+
+/** Capture the empty floor that Base Plan and the slider should keep after interiors are planned. */
+export function captureBasePlan(source?: LayoutDoc | null, brief?: Pick<Brief, "W" | "D">, shaped?: LayoutDoc | null): LayoutDoc {
+  if (source && (source.shell || source.ents.some(isRoom))) return stripInterior(clone(source));
+  if (shaped) return stripInterior(clone(shaped));
+  return emptyLayout(brief?.W ?? 30, brief?.D ?? 18);
+}
+
+export function inferBasePlan(state: Pick<StudioState, "base" | "opt" | "brief" | "under">): LayoutDoc {
+  if (state.base && Array.isArray(state.base.ents)) {
+    try {
+      return stripInterior(sanitizeDoc(state.base));
+    } catch {
+      // A damaged saved base falls through to the current floor.
+    }
+  }
+  const doc = state.opt.B ?? state.opt.A;
+  if (!doc) return emptyLayout(state.brief.W, state.brief.D);
+  const furnished = doc.ents.some((entity) => !isRoom(entity));
+  if (!furnished && (doc.shell || doc.ents.length)) return stripInterior(doc);
+  if (doc.shell || state.under) return stripInterior(doc);
+  return emptyLayout(doc.W || state.brief.W, doc.D || state.brief.D, doc.fin);
+}
+
+export function basePlanOf(state: Pick<StudioState, "base" | "opt" | "brief" | "under">): LayoutDoc {
+  return state.base && Array.isArray(state.base.ents) ? stripInterior(state.base) : inferBasePlan(state);
 }
 
 export function currentDoc(state: StudioState): LayoutDoc {

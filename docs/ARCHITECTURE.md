@@ -361,7 +361,7 @@ Rooms drawn by hand are kept when layouts are generated again.
 | `/compliance/rules` | Rule packs |
 | `/settings` | Studio controls, NBC Karnataka Bengaluru rule switches, and the planning knowledge base. Each page can turn Intelligence on or off. |
 
-Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor can use the whole window. The project toolbar peeks from the top, and options A, B, and C peek from the bottom, so they stay available without reserving a strip of the drawing. Hover an edge, tap Tools or A B C, or press T and O. Pin keeps a dock open. Double-click the drawing, press F, or use Full screen to enter or leave. A drag, a room-corner double-click, sketching, or a tool click does not toggle the mode, even if that corner is removed by the same double-click. Double-clicking the Slider handle still toggles full screen, because a drag of that handle does not. Esc closes an open dock, then leaves full screen when nothing is selected. The last choice is kept. Settings can turn that full-screen layout off.
+Base Plan, Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor can use the whole window. The project toolbar peeks from the top, and options A, B, and C peek from the bottom, so they stay available without reserving a strip of the drawing. Hover an edge, tap Tools or A B C, or press T and O. Pin keeps a dock open. Double-click the drawing, press F, or use Full screen to enter or leave. A drag, a room-corner double-click, sketching, or a tool click does not toggle the mode, even if that corner is removed by the same double-click. Double-clicking the Slider handle still toggles full screen, because a drag of that handle does not. Esc closes an open dock, then leaves full screen when nothing is selected. The last choice is kept. Settings can turn that full-screen layout off.
 
 - **Saving.** Changes are saved automatically, with a copy in the browser. There are 60 undo steps and up to 40 versions, with Client, Architect, and Finance approval.
 - **Knowledge base.** Eight domains cover facilities, allocation, dimensions, clearances, adjacency, zoning, design schemes, and cost. Values can be edited without changing code. See [`KNOWLEDGE.md`](KNOWLEDGE.md).
@@ -370,11 +370,13 @@ Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor 
 
 The Copilot tab understands simple typed requests such as "60 seats, 4 cabins, premium" by matching patterns, and updates the brief. It does not use a language model.
 
-Slider compares the floor with a draggable wipe. Each side can show Blueprint, 2D, 3D, Render, the uploaded drawing, or the previous layout, and each furnished side can use option A, B, or C. The toolbar can play the wipe, swap sides, open all four views, compare before and after, or slide top to bottom. Zoom, pan, pinch, and the arrow keys stay on the comparison canvas. Settings has a Slider group so each of those tools can be shown, hidden, enabled, or disabled.
+Base Plan sits before Blueprint and shows the converted empty building: outer face, walls, rooms, cores, and fixtures, with no generated interior. That drawing stays the same when options A, B, and C change.
+
+Slider compares the floor with a draggable wipe. Each side can show Base Plan, Blueprint, 2D, 3D, Render, the uploaded drawing, or the previous layout, and each furnished side can use option A, B, or C. The toolbar can play the wipe, swap sides, open all four views, compare before and after, or slide top to bottom. Zoom, pan, pinch, and the arrow keys stay on the comparison canvas. Settings has a Slider group so each of those tools can be shown, hidden, enabled, or disabled.
 
 The project panel on the left holds the project name, inputs, feasibility, and Generate Layouts. Drawing conversion notes and the planning note stay off that panel. The panel collapses to a slim rail so the floor can use the extra width, and the last open or closed choice is kept. Settings can hide the collapse control.
 
-Settings lists every live page, view, section, button, function, and action. Each control can be shown or hidden, and left visible while disabled. Planning Intelligence has a master switch, one switch for each check, and a placement switch for each page so Knowledge, Blueprint, 2D, 3D, Render, Slider, Plan your space, option cards, and Profile can show or hide the report independently. Settings itself stays available so a hidden control can be restored.
+Settings lists every live page, view, section, button, function, and action. Each control can be shown or hidden, and left visible while disabled. Planning Intelligence has a master switch, one switch for each check, and a placement switch for each page so Knowledge, Base Plan, Blueprint, 2D, 3D, Render, Slider, Plan your space, option cards, and Profile can show or hide the report independently. Settings itself stays available so a hidden control can be restored.
 
 ## 14. Module map
 

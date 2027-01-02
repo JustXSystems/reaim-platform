@@ -23,6 +23,7 @@ export type FeatureId =
   | "page.requirements"
   | "page.studio"
   | "page.settingsRoute"
+  | "view.base"
   | "view.blueprint"
   | "view.2d"
   | "view.3d"
@@ -38,6 +39,7 @@ export type FeatureId =
   | "intel.review"
   | "intel.issues"
   | "intel.page.project"
+  | "intel.page.base"
   | "intel.page.blueprint"
   | "intel.page.2d"
   | "intel.page.3d"
@@ -170,7 +172,7 @@ export type ViditFeatureMap = Record<FeatureId, FeatureState>;
 
 export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }[] = [
   { id: "pages", label: "Pages", hint: "Profile, Plan your space, Studio, and Settings." },
-  { id: "views", label: "Views", hint: "Blueprint, 2D, 3D, Render, Slider, and Settings." },
+  { id: "views", label: "Views", hint: "Base Plan, Blueprint, 2D, 3D, Render, Slider, and Settings." },
   { id: "intelligence", label: "Intelligence", hint: "Planning checks, and where the report appears after layouts are generated." },
   { id: "profile", label: "Profile page", hint: "Introduction, hero, and the Get started form." },
   { id: "requirements", label: "Plan your space", hint: "Space types, brief fields, drawing upload, and the live preview." },
@@ -199,6 +201,7 @@ export const FEATURES: FeatureDef[] = [
   feature("page.requirements", "pages", "Plan your space", "Enter the brief or upload a drawing.", "page"),
   feature("page.studio", "pages", "Studio page", "Review and export the planned floor.", "page"),
   feature("page.settingsRoute", "pages", "Settings page", "Keep /settings available so every control can be restored.", "page", true, true, true),
+  feature("view.base", "views", "Base Plan", "Converted empty building, before interiors.", "view"),
   feature("view.blueprint", "views", "Blueprint", "A3 sheet of the current layout.", "view"),
   feature("view.2d", "views", "2D", "Floor plan of the current layout.", "view"),
   feature("view.3d", "views", "3D", "Orbit view of the furnished floor.", "view"),
@@ -214,6 +217,7 @@ export const FEATURES: FeatureDef[] = [
   feature("intel.review", "intelligence", "Design review", "Review score and review notes.", "intel"),
   feature("intel.issues", "intelligence", "Intelligence issues", "The written notes under the scores.", "intel"),
   feature("intel.page.project", "intelligence", "Intelligence on Project panel", "Show the Intelligence report beside Edit Inputs after layouts are generated.", "intel"),
+  feature("intel.page.base", "intelligence", "Intelligence on Base Plan", "Show Intelligence while viewing the converted empty building.", "intel", false, false),
   feature("intel.page.blueprint", "intelligence", "Intelligence on Blueprint", "Show Intelligence while viewing the A3 sheet.", "intel", false, false),
   feature("intel.page.2d", "intelligence", "Intelligence on 2D", "Show Intelligence while viewing the floor plan.", "intel", false, false),
   feature("intel.page.3d", "intelligence", "Intelligence on 3D", "Show Intelligence while viewing the 3D model.", "intel", false, false),
@@ -223,7 +227,7 @@ export const FEATURES: FeatureDef[] = [
   feature("intel.page.options", "intelligence", "Intelligence on option cards", "Show Intelligence scores on A, B, and C.", "intel", false, false),
   feature("pref.theme", "prefs", "Appearance", "Switch Dark and Light.", "function"),
   feature("pref.units", "prefs", "Measurements", "Feet or metres for drawings and summaries.", "function"),
-  feature("pref.start", "prefs", "First view when layouts open", "Blueprint, 2D, 3D, or Render.", "function"),
+  feature("pref.start", "prefs", "First view when layouts open", "Base Plan, Blueprint, 2D, 3D, or Render.", "function"),
   feature("pref.intro", "prefs", "Opening animation", "Show or skip the splash.", "function"),
   feature("profile.header", "profile", "Profile header", "Brand on Get started.", "section"),
   feature("profile.steps", "profile", "Profile steps", "Profile, Requirements, and Studio steps.", "section"),
@@ -231,7 +235,7 @@ export const FEATURES: FeatureDef[] = [
   feature("profile.copy", "profile", "Profile introduction", "Headline and product copy.", "section"),
   feature("profile.hero", "profile", "Profile hero", "The 2D and 3D preview on Get started.", "section"),
   feature("profile.legend", "profile", "Option legend", "Efficient, Balanced, and Premium on Profile.", "section"),
-  feature("profile.viewsLine", "profile", "Profile views line", "Blueprint, 2D, 3D, and export note.", "section"),
+  feature("profile.viewsLine", "profile", "Profile views line", "Base Plan, Blueprint, 2D, 3D, and export note.", "section"),
   feature("profile.form", "profile", "Get started form", "The profile card.", "section"),
   feature("profile.name", "profile", "Name", "Full name field.", "function"),
   feature("profile.company", "profile", "Company name", "Company field.", "function"),
@@ -263,7 +267,7 @@ export const FEATURES: FeatureDef[] = [
   feature("req.account", "requirements", "Requirements profile menu", "Account card on Plan your space.", "button"),
   feature("studio.header", "studio", "Studio header", "Brand, views, and toolbar.", "section"),
   feature("studio.brand", "studio", "Studio brand", "ViDiT mark in the studio header.", "section"),
-  feature("studio.views", "studio", "View switcher", "Blueprint through Settings.", "section"),
+  feature("studio.views", "studio", "View switcher", "Base Plan through Settings.", "section"),
   feature("studio.undo", "studio", "Undo", "Step back through layout edits.", "button"),
   feature("studio.redo", "studio", "Redo", "Step forward through layout edits.", "button"),
   feature("studio.theme", "studio", "Studio appearance", "Light or Dark in the studio.", "button"),
@@ -293,7 +297,7 @@ export const FEATURES: FeatureDef[] = [
   feature("studio.generateInputs", "project", "Generate in Project panel", "Second Generate Layouts button.", "button"),
   feature("studio.panelToggle", "project", "Collapse project panel", "Close the left panel to a slim rail, or open it again.", "button"),
   feature("studio.stagebar", "stage", "Canvas toolbar", "Views, zoom, and full screen above the drawing.", "section"),
-  feature("studio.fsViews", "stage", "Full-screen views", "Blueprint to Slider while the canvas is full.", "section"),
+  feature("studio.fsViews", "stage", "Full-screen views", "Base Plan to Slider while the canvas is full.", "section"),
   feature("studio.source", "stage", "Uploaded plan", "Show the original drawing.", "button"),
   feature("studio.zoom", "stage", "Zoom", "Zoom the drawing in and out.", "button"),
   feature("studio.fit", "stage", "Fit", "Fit the drawing to the canvas.", "button"),
@@ -310,7 +314,7 @@ export const FEATURES: FeatureDef[] = [
   feature("slider.four", "slider", "All four", "Wipe Blueprint, 2D, 3D, and Render together.", "button"),
   feature("slider.before", "slider", "Before and after", "Compare the previous layout with the current floor.", "button"),
   feature("slider.axis", "slider", "Slide direction", "Wipe left to right, or top to bottom.", "button"),
-  feature("slider.sides", "slider", "Side pickers", "Choose Blueprint, 2D, 3D, Render, or the uploaded drawing on each side.", "function"),
+  feature("slider.sides", "slider", "Side pickers", "Choose Base Plan, Blueprint, 2D, 3D, Render, or the uploaded drawing on each side.", "function"),
   feature("slider.options", "slider", "Side options", "Compare layout options A, B, and C on each side.", "function"),
   feature("slider.keys", "slider", "Slider keys", "Arrow keys, Home, and End move the divider.", "function"),
   feature("studio.options", "options", "Option cards", "A, B, and C under the canvas.", "section"),
@@ -323,7 +327,7 @@ export const FEATURES: FeatureDef[] = [
   feature("settings.rules", "settings", "Rules tab", "Turn NBC, Karnataka, and Bengaluru rules on or off.", "section"),
   feature("settings.knowledge", "settings", "Knowledge tab", "Browse and refine planning values.", "section"),
   feature("settings.reset", "settings", "Reset settings", "Restore preferences and every control.", "button"),
-  feature("keys.views", "keys", "View keys", "1 to 6 switch views.", "function"),
+  feature("keys.views", "keys", "View keys", "1 to 7 switch views.", "function"),
   feature("keys.options", "keys", "Option keys", "A, B, and C choose a layout.", "function"),
   feature("keys.zoom", "keys", "Zoom keys", "+, −, and 0 zoom and fit.", "function"),
   feature("keys.undo", "keys", "Undo keys", "Ctrl+Z and Ctrl+Y.", "function"),
@@ -334,6 +338,7 @@ export const FEATURES: FeatureDef[] = [
 export const FEATURE_BY_ID = Object.fromEntries(FEATURES.map((item) => [item.id, item])) as Record<FeatureId, FeatureDef>;
 
 export const VIEW_FEATURE = {
+  base: "view.base",
   blueprint: "view.blueprint",
   "2d": "view.2d",
   "3d": "view.3d",
@@ -346,6 +351,7 @@ export const OPTION_FEATURE = { A: "option.a", B: "option.b", C: "option.c" } as
 
 export const INTEL_PAGE_FEATURE = {
   project: "intel.page.project",
+  base: "intel.page.base",
   blueprint: "intel.page.blueprint",
   "2d": "intel.page.2d",
   "3d": "intel.page.3d",
@@ -422,7 +428,7 @@ export function intelOnPage(features: ViditFeatureMap, page: IntelPageId) {
 
 export function firstVisibleView(features: ViditFeatureMap, preferred?: ViditViewId | null): ViditViewId {
   if (preferred && featureShown(features, VIEW_FEATURE[preferred])) return preferred;
-  const order: ViditViewId[] = ["blueprint", "2d", "3d", "render", "slider", "settings"];
+  const order: ViditViewId[] = ["base", "blueprint", "2d", "3d", "render", "slider", "settings"];
   return order.find((view) => featureShown(features, VIEW_FEATURE[view])) ?? "blueprint";
 }
 

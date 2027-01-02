@@ -214,6 +214,8 @@ export type StudioState = {
   meta: { proj: string; by: string };
   under?: Underlay | null;
   building?: BuildingContext;
+  /** Converted empty building, kept after interiors are generated. */
+  base?: LayoutDoc | null;
 };
 
 export type Rect = { x: number; y: number; w: number; d: number };
