@@ -13,6 +13,8 @@ import { readCache, readUnderlayCache, saveRemoteStudio, writeCache } from "./pe
 import { SceneView, type SceneViewHandle } from "./SceneView";
 import { formatPlanArea, formatPlanSpan, type PlanUnits } from "./planUnits";
 import { planSvg, sheetSvg, svgPng } from "./sheet";
+import { ViditSlider, type ViditSliderHandle } from "./ViditSliderView";
+import { previousSliderLayout } from "./viditSlider";
 import { useViditFeatures } from "./ViditFeature";
 import { ViditIntelReport } from "./ViditIntel";
 import { ViditSettingsPane } from "./ViditSettingsPane";
@@ -239,6 +241,7 @@ export function ViditStudio({
   const fileRef = useRef<HTMLInputElement>(null);
   const openRef = useRef<HTMLInputElement>(null);
   const sceneRef = useRef<SceneViewHandle>(null);
+  const sliderRef = useRef<ViditSliderHandle>(null);
   const drawingRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const cam = useRef({ zoom: 1, x: 0, y: 0 });
@@ -371,11 +374,20 @@ export function ViditStudio({
     });
   }, [applyCam]);
   const resetCam = useCallback(() => {
+    if (view === "slider") {
+      sliderRef.current?.fit();
+      return;
+    }
     cam.current = { zoom: 1, x: 0, y: 0 };
     applyCam();
     sceneRef.current?.reset();
-  }, [applyCam]);
+  }, [applyCam, view]);
   const zoomCam = useCallback((factor: number, origin?: { x: number; y: number }) => {
+    if (view === "slider") {
+      const box = drawingRef.current?.getBoundingClientRect();
+      sliderRef.current?.zoomBy(factor, origin && box ? { x: origin.x - box.left, y: origin.y - box.top } : undefined);
+      return;
+    }
     const box = drawingRef.current?.getBoundingClientRect();
     const zoom = cam.current.zoom;
     const next = Math.min(6, Math.max(0.4, zoom * factor));
@@ -388,7 +400,7 @@ export function ViditStudio({
     }
     cam.current.zoom = next;
     queueCam();
-  }, [queueCam]);
+  }, [queueCam, view]);
 
   const noteStep = (step: PlanStep) => {
     setPlanLog((log) => rememberPlanStep(log, step));
@@ -701,7 +713,7 @@ export function ViditStudio({
     const node = drawingRef.current;
     if (!node || screen !== "studio") return;
     const onWheel = (event: WheelEvent) => {
-      if (page || showSource || solid) return;
+      if (page || showSource || solid || view === "slider") return;
       event.preventDefault();
       zoomCam(event.deltaY > 0 ? 0.92 : 1.08, { x: event.clientX, y: event.clientY });
     };
@@ -749,6 +761,12 @@ export function ViditStudio({
       } else if ((key === "+" || key === "=") && featureOn(features, "keys.zoom")) zoomCam(1.3);
       else if (key === "-" && featureOn(features, "keys.zoom")) zoomCam(1 / 1.3);
       else if (key === "0" && featureOn(features, "keys.zoom")) resetCam();
+      else if (view === "slider" && featureOn(features, "slider.keys") && !(event.target as HTMLElement).closest(".vidit-slider-handle")) {
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+          event.preventDefault();
+          sliderRef.current?.nudge(event.key, event.shiftKey);
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -893,6 +911,10 @@ export function ViditStudio({
   };
 
   const planView = { labels: show("studio.labels"), dimensions: show("studio.dimensions") };
+  const [beforeLayout, setBeforeLayout] = useState<LayoutDoc | null>(null);
+  useEffect(() => {
+    setBeforeLayout(previousSliderLayout(history.current, histAt.current, cur));
+  }, [cur, histUi, state]);
   const svgForView = (layout: LayoutDoc) => (view === "2d" ? planSvg(layout, state.look, undefined, units, planView) : sheetSvg(layout, state.look, state.meta, cur, false, undefined, units, planView));
   const glances = useMemo(
     () => Object.fromEntries(OPTION_IDS.map((option) => [option, optionGlance(state.opt[option])])) as Record<OptionId, ReturnType<typeof optionGlance>>,
@@ -1852,32 +1874,15 @@ export function ViditStudio({
                     </div>
                   ) : null
                 ) : view === "slider" ? (
-                  <>
-                    <div className="drawing-host" dangerouslySetInnerHTML={{ __html: planSvg(doc, state.look, undefined, units, planView) }} />
-                    <div className="drawing-host slider-3d">
-                      <SceneView ref={sceneRef} doc={doc} look={state.look} mode="3d" camera="air" units={units} labels={show("studio.labels")} />
-                    </div>
-                    <div className="split-bar">
-                      <i>
-                        <svg viewBox="0 0 24 24">
-                          <path d="M8 7 3 12l5 5M16 7l5 5-5 5" />
-                        </svg>
-                      </i>
-                    </div>
-                    <div
-                      className="cover"
-                      onPointerMove={(event) => {
-                        const box = event.currentTarget.getBoundingClientRect();
-                        drawingRef.current?.style.setProperty("--cut", `${Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100))}%`);
-                      }}
-                    />
-                    {show("studio.sliderLabels") ? (
-                      <>
-                        <span className="side l">2D</span>
-                        <span className="side r">3D</span>
-                      </>
-                    ) : null}
-                  </>
+                  <ViditSlider
+                    ref={sliderRef}
+                    state={{ ...state, cur }}
+                    before={beforeLayout}
+                    units={units}
+                    labels={planView.labels}
+                    dimensions={planView.dimensions}
+                    features={features}
+                  />
                 ) : solid ? (
                   <div className="drawing-host">
                     <SceneView ref={sceneRef} doc={doc} look={state.look} mode={view === "render" ? "render" : "3d"} camera={topView ? "air" : view === "render" ? "rec" : "air"} units={units} labels={show("studio.labels")} />
@@ -1899,7 +1904,7 @@ export function ViditStudio({
                     <ViditIntelReport summary={currentSummary} features={features} page={view as IntelPageId} compact />
                   </div>
                 ) : null}
-                {!page && !showSource && !vacant && show("studio.hint") ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag to compare 2D and 3D" : "Drag to pan · scroll to zoom"}</div> : null}
+                {!page && !showSource && !vacant && show("studio.hint") ? <div className="hint">{solid ? "Drag to orbit · scroll to zoom" : view === "slider" ? "Drag the divider · scroll to zoom · arrows move the slider" : "Drag to pan · scroll to zoom"}</div> : null}
               </div>
             </main>
           </div>

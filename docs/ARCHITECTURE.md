@@ -370,6 +370,8 @@ Blueprint, 2D, 3D, Render, and Slider open on a full-screen canvas so the floor 
 
 The Copilot tab understands simple typed requests such as "60 seats, 4 cabins, premium" by matching patterns, and updates the brief. It does not use a language model.
 
+Slider compares the floor with a draggable wipe. Each side can show Blueprint, 2D, 3D, Render, the uploaded drawing, or the previous layout, and each furnished side can use option A, B, or C. The toolbar can play the wipe, swap sides, open all four views, compare before and after, or slide top to bottom. Zoom, pan, pinch, and the arrow keys stay on the comparison canvas. Settings has a Slider group so each of those tools can be shown, hidden, enabled, or disabled.
+
 Settings lists every live page, view, section, button, function, and action. Each control can be shown or hidden, and left visible while disabled. Planning Intelligence has a master switch, one switch for each check, and a placement switch for each page so Knowledge, Blueprint, 2D, 3D, Render, Slider, Plan your space, option cards, and Profile can show or hide the report independently. Settings itself stays available so a hidden control can be restored.
 
 ## 14. Module map

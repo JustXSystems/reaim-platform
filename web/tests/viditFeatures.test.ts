@@ -35,6 +35,8 @@ describe("vidit studio features", () => {
     assert.ok(FEATURES.some((item) => item.kind === "page"));
     assert.ok(FEATURES.some((item) => item.kind === "button"));
     assert.ok(FEATURES.some((item) => item.kind === "section"));
+    assert.ok(FEATURES.some((item) => item.id === "slider.play"));
+    assert.ok(FEATURE_GROUPS.some((item) => item.id === "slider"));
   });
 
   test("saved settings merge over the defaults and keep Settings available", () => {

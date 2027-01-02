@@ -13,6 +13,7 @@ export type FeatureGroupId =
   | "project"
   | "stage"
   | "options"
+  | "slider"
   | "keys"
   | "prefs"
   | "settings";
@@ -128,6 +129,15 @@ export type FeatureId =
   | "studio.labels"
   | "studio.dimensions"
   | "studio.sliderLabels"
+  | "slider.tools"
+  | "slider.play"
+  | "slider.swap"
+  | "slider.four"
+  | "slider.before"
+  | "slider.axis"
+  | "slider.sides"
+  | "slider.options"
+  | "slider.keys"
   | "studio.options"
   | "studio.statusbar"
   | "studio.progress"
@@ -169,6 +179,7 @@ export const FEATURE_GROUPS: { id: FeatureGroupId; label: string; hint: string }
   { id: "project", label: "Project panel", hint: "Edit Inputs, drawing notes, feasibility, and Generate Layouts." },
   { id: "stage", label: "Canvas tools", hint: "Zoom, fit, uploaded plan, labels, dimensions, and full screen." },
   { id: "options", label: "Layout options", hint: "Efficient, Balanced, and Premium cards." },
+  { id: "slider", label: "Slider", hint: "Comparison tools, side pickers, play, swap, and labels." },
   { id: "settings", label: "Settings tabs", hint: "Rules, Knowledge, and reset on the Settings page." },
   { id: "keys", label: "Keyboard", hint: "View, option, zoom, undo, and Escape shortcuts." },
 ];
@@ -193,7 +204,7 @@ export const FEATURES: FeatureDef[] = [
   feature("view.2d", "views", "2D", "Floor plan of the current layout.", "view"),
   feature("view.3d", "views", "3D", "Orbit view of the furnished floor.", "view"),
   feature("view.render", "views", "Render", "Live interior preview.", "view"),
-  feature("view.slider", "views", "Slider", "Wipe between 2D and 3D.", "view"),
+  feature("view.slider", "views", "Slider", "Compare views of the floor with a draggable wipe.", "view"),
   feature("view.settings", "views", "Settings view", "Open Settings inside the studio.", "view", true, true, true),
   feature("intel.master", "intelligence", "Intelligence", "Master switch for every Intelligence report.", "intel"),
   feature("intel.adjacency", "intelligence", "Adjacency", "How well rooms keep the planned distances.", "intel"),
@@ -294,7 +305,16 @@ export const FEATURES: FeatureDef[] = [
   feature("studio.hint", "stage", "Canvas hint", "Drag, orbit, and compare hints.", "section"),
   feature("studio.labels", "stage", "Room labels", "Room names and areas on plans, 3D, and exports.", "function"),
   feature("studio.dimensions", "stage", "Floor dimensions", "Overall and room dimensions on plans and sheets.", "function"),
-  feature("studio.sliderLabels", "stage", "Slider labels", "2D and 3D labels on the comparison wipe.", "section"),
+  feature("studio.sliderLabels", "slider", "Slider labels", "Layer names on the comparison wipe.", "section"),
+  feature("slider.tools", "slider", "Slider toolbar", "Play, swap, all four, before and after, and slide direction.", "section"),
+  feature("slider.play", "slider", "Play wipe", "Sweep the divider across the comparison.", "button"),
+  feature("slider.swap", "slider", "Swap sides", "Exchange the left and right comparison layers.", "button"),
+  feature("slider.four", "slider", "All four", "Wipe Blueprint, 2D, 3D, and Render together.", "button"),
+  feature("slider.before", "slider", "Before and after", "Compare the previous layout with the current floor.", "button"),
+  feature("slider.axis", "slider", "Slide direction", "Wipe left to right, or top to bottom.", "button"),
+  feature("slider.sides", "slider", "Side pickers", "Choose Blueprint, 2D, 3D, Render, or the uploaded drawing on each side.", "function"),
+  feature("slider.options", "slider", "Side options", "Compare layout options A, B, and C on each side.", "function"),
+  feature("slider.keys", "slider", "Slider keys", "Arrow keys, Home, and End move the divider.", "function"),
   feature("studio.options", "options", "Option cards", "A, B, and C under the canvas.", "section"),
   feature("studio.statusbar", "studio", "Status bar", "Keyboard hint and live status.", "section"),
   feature("studio.progress", "studio", "Studio planning progress", "Live steps while layouts are generated.", "section"),

@@ -377,6 +377,10 @@ export function planSvg(doc: LayoutDoc, look: Look, layers?: PlanLayers, units?:
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.4 -2.4 ${doc.W + 4.8} ${doc.D + 5}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: view?.dimensions !== false, layers, units, labels: view?.labels })}</svg>`;
 }
 
+export function sliderPlanSvg(doc: LayoutDoc, look: Look, units?: PlanUnits, view?: { labels?: boolean; dimensions?: boolean }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${floorViewBox(doc)}" font-family="sans-serif">${drawPlan(doc, look, { dimensions: view?.dimensions !== false, units, labels: view?.labels })}</svg>`;
+}
+
 export async function svgPng(svg: string, width: number, height: number) {
   const image = new Image();
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
