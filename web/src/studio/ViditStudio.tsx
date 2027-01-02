@@ -31,7 +31,8 @@ import {
   type StudioProfile,
 } from "./studioOnboard";
 import { schemeFromNotes } from "./architects";
-import { warmCadReader } from "./cadFile";
+import { CAD_STAGES, warmCadReader, type CadStage } from "./cadFile";
+import { cadFormat, previewFloorPlan } from "./importPlan";
 import { boxShape, shapedFloor } from "./shapeShell";
 import { chosenShape, FLOOR_SHAPE_IDS, FLOOR_SHAPES, shapeIconSvg, shapeOutline, type FloorShapeId } from "./viditShapes";
 import {
@@ -198,6 +199,9 @@ export function ViditStudio({
   const [shape, setShape] = useState<FloorShapeId | "">("");
   const shapeRef = useRef(shape);
   const [file, setFile] = useState<File | null>(null);
+  const [drawingPreview, setDrawingPreview] = useState({ src: "", note: "", error: "", widthM: 0, depthM: 0 });
+  const previewAbort = useRef<AbortController | null>(null);
+  const previewRelease = useRef<(() => void) | undefined>(undefined);
   const [over, setOver] = useState(false);
   const [openNote, setOpenNote] = useState("");
   const [userOpen, setUserOpen] = useState(false);
@@ -431,8 +435,56 @@ export function ViditStudio({
     applyFloor("width", { lengthFt: feetOf(nextLength), widthFt: feetOf(nextWidth) });
   };
 
+  const showFile = (next: File | null) => {
+    previewAbort.current?.abort();
+    previewRelease.current?.();
+    previewRelease.current = undefined;
+    setFile(next);
+    if (!next) {
+      previewAbort.current = null;
+      setDrawingPreview({ src: "", note: "", error: "", widthM: 0, depthM: 0 });
+      return;
+    }
+    const control = new AbortController();
+    previewAbort.current = control;
+    const cad = Boolean(cadFormat(next.name, next.type));
+    const noteOf = (stage: CadStage) => (cad ? CAD_STAGES[stage] : stage === "drawing" ? "Drawing the first page of the plan" : "Opening the file");
+    setDrawingPreview({ src: "", note: noteOf("opening"), error: "", widthM: 0, depthM: 0 });
+    void previewFloorPlan(next, {
+      signal: control.signal,
+      onStage: (stage) => {
+        if (!control.signal.aborted) setDrawingPreview((current) => (current.src ? current : { ...current, note: noteOf(stage) }));
+      },
+    })
+      .then((preview) => {
+        if (control.signal.aborted) {
+          preview.release?.();
+          return;
+        }
+        previewRelease.current = preview.release;
+        setDrawingPreview({
+          src: preview.src,
+          note: "",
+          error: "",
+          widthM: preview.suggestedWidth && preview.suggestedWidth >= 2 ? preview.suggestedWidth : 0,
+          depthM: preview.suggestedDepth && preview.suggestedDepth >= 2 ? preview.suggestedDepth : 0,
+        });
+      })
+      .catch((error) => {
+        if (control.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+        setDrawingPreview({
+          src: "",
+          note: "",
+          error: error instanceof Error ? error.message : "This drawing could not be opened.",
+          widthM: 0,
+          depthM: 0,
+        });
+      });
+  };
+
   const generateFromInputs = async (sourceFile?: File | null) => {
     if (sourceFile) {
+      previewAbort.current?.abort();
       setBusy(true);
       setPlanLog([]);
       setPlanNote("Reading the drawing and planning the floor");
@@ -478,6 +530,7 @@ export function ViditStudio({
         setPlanDetail("");
         setPlanLog([]);
         setStatus(error instanceof Error ? error.message : "The drawing could not be planned.");
+        showFile(sourceFile);
         return false;
       }
     }
@@ -550,6 +603,13 @@ export function ViditStudio({
   useEffect(() => {
     warmCadReader();
     warmPlanWorkers();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      previewAbort.current?.abort();
+      previewRelease.current?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -1210,7 +1270,7 @@ export function ViditStudio({
                   event.preventDefault();
                   setOver(false);
                   const next = event.dataTransfer.files[0];
-                  if (next) setFile(next);
+                  if (next) showFile(next);
                 }}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -1221,14 +1281,14 @@ export function ViditStudio({
                   <p>{file ? "This drawing will be read and planned as three layouts." : "Optional. PDF, image, DWG or DXF"}</p>
                 </div>
                 {file ? (
-                  <button type="button" className="ghost" id="removeFile" onClick={() => setFile(null)}>
+                  <button type="button" className="ghost" id="removeFile" onClick={() => showFile(null)}>
                     Remove
                   </button>
                 ) : null}
                 <button type="button" id="choose" onClick={() => fileRef.current?.click()}>
                   Browse files
                 </button>
-                <input ref={fileRef} type="file" id="file" hidden accept=".dwg,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                <input ref={fileRef} type="file" id="file" hidden accept=".dwg,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.webp" onChange={(event) => showFile(event.target.files?.[0] ?? null)} />
               </div>
               {file ? (
                 <div className="note" id="fileNote" role="status">
@@ -1257,14 +1317,41 @@ export function ViditStudio({
                 </button>
               </div>
             </form>
-            <aside className={`live${overCap || !feasibility.ok ? " over" : ""}${liveSvg ? "" : " sample"}${busy ? " planning" : ""}`}>
+            <aside className={`live${overCap || !feasibility.ok ? " over" : ""}${liveSvg ? "" : " sample"}${busy ? " planning" : ""}${file ? " has-drawing" : ""}`}>
               <div className="live-head">
                 <b id="liveTitle">{file ? "Uploaded drawing" : liveSvg ? "Your floor" : "Sample floor"}</b>
                 <span id="liveSize">
-                  {file ? "Read on Create Layouts" : units === "m" ? `${floor.width.toFixed(1)} × ${floor.depth.toFixed(1)} m` : `${(floor.width / 0.3048).toFixed(0)} × ${(floor.depth / 0.3048).toFixed(0)} ft`}
+                  {file
+                    ? drawingPreview.widthM && drawingPreview.depthM
+                      ? units === "m"
+                        ? `${drawingPreview.widthM.toFixed(1)} × ${drawingPreview.depthM.toFixed(1)} m`
+                        : `${(drawingPreview.widthM / 0.3048).toFixed(0)} × ${(drawingPreview.depthM / 0.3048).toFixed(0)} ft`
+                      : drawingPreview.src
+                        ? "Drawing preview"
+                        : drawingPreview.error
+                          ? "Could not open"
+                          : drawingPreview.note || "Opening drawing"
+                    : units === "m"
+                      ? `${floor.width.toFixed(1)} × ${floor.depth.toFixed(1)} m`
+                      : `${(floor.width / 0.3048).toFixed(0)} × ${(floor.depth / 0.3048).toFixed(0)} ft`}
                 </span>
               </div>
-              <div id="livePlan" aria-hidden="true" dangerouslySetInnerHTML={{ __html: liveSvg }} />
+              <div id="livePlan" aria-hidden="true">
+                {file ? (
+                  drawingPreview.src ? (
+                    // The preview is a local object URL or a data URL from the selected file.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={drawingPreview.src} alt="" />
+                  ) : (
+                    <div className={drawingPreview.error ? "live-preview-note" : "live-preview-wait"}>
+                      {drawingPreview.error ? null : <span className="plan-wait-mark" aria-hidden="true" />}
+                      <span>{drawingPreview.error || drawingPreview.note || "Opening the drawing"}</span>
+                    </div>
+                  )
+                ) : (
+                  <span dangerouslySetInnerHTML={{ __html: liveSvg }} />
+                )}
+              </div>
               <div className="meter" aria-hidden="true">
                 <i id="meterFill" style={{ width: `${Math.min(100, holds ? (seats / holds) * 100 : 0)}%` }} />
               </div>

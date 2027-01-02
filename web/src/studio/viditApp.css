@@ -61,7 +61,7 @@
         .unit{position:relative}.unit input{height:52px;padding-right:58px;font-size:21px;font-weight:600;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}.unit input::placeholder{font-weight:400;opacity:.6}.unit input::-webkit-inner-spin-button{appearance:none;margin:0}.unit em{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-style:normal;pointer-events:none}
         .live{background:#15304a;color:#dcecf8;padding:34px;display:flex;flex-direction:column;justify-content:center;min-width:0}
         .live-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}.live-head b{font-size:17px}.live-head span{font-size:13px;color:#a9cbe3;font-variant-numeric:tabular-nums}
-        #livePlan{height:300px}#livePlan svg{width:100%;height:100%;display:block;transition:opacity .2s}.live.sample #livePlan svg{opacity:.5}
+        #livePlan{height:300px}#livePlan svg,#livePlan>span{width:100%;height:100%;display:block;transition:opacity .2s}.live.sample #livePlan svg{opacity:.5}#livePlan img{width:100%;height:100%;display:block;object-fit:contain;background:#f4f7fa;border-radius:8px}.live-preview-wait,.live-preview-note{height:100%;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:16px;color:#dcecf8}.live-preview-note{color:#ffb4a5}
         .meter{height:8px;border-radius:4px;background:#2b506f;margin-top:22px;overflow:hidden}.meter i{display:block;height:100%;width:0;border-radius:4px;background:#84b9a6;transition:width .3s}.live.over .meter i{background:var(--amb)}.live.over #capacity{color:#f0b66c}
         .meter-key{display:flex;justify-content:space-between;font-size:13px;margin-top:7px;color:#a9cbe3}.live p{color:#dcecf8;font-size:15px;margin-top:12px;min-height:3em}
         .note{color:var(--muted);font-size:13px;margin-top:14px}.warn{color:var(--ambt)}
@@ -154,7 +154,7 @@
 .shape-ic { color: var(--amb); }
 .shape-ic path { fill: none !important; stroke: var(--amb); stroke-width: 2.1; stroke-linejoin: round; }
 #livePlan { position: relative; }
-#livePlan svg { transition: opacity .28s ease, filter .28s ease; }
+#livePlan svg, #livePlan img { transition: opacity .28s ease, filter .28s ease; }
 .live.planning #livePlan { opacity: .55; filter: saturate(.7); }
 .drawing { --cut: 50%; touch-action: none; }
 .drawing.drag, .drawing.drag .drawing-host { cursor: grabbing; }

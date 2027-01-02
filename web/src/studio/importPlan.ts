@@ -159,6 +159,79 @@ export function cadFormat(name: string, type: string): CadFormat | null {
   return /\.dxf$/i.test(name) ? "dxf" : null;
 }
 
+export type FloorPlanPreview = {
+  src: string;
+  width: number;
+  height: number;
+  suggestedWidth?: number;
+  suggestedDepth?: number;
+  release?: () => void;
+};
+
+const PLAN_FILE = /\.(dwg|pdf|dxf|svg|png|jpe?g|webp)$/i;
+
+function cancelled(signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException("The import was cancelled.", "AbortError");
+}
+
+function pictureFile(file: File) {
+  const name = file.name.toLowerCase();
+  return PLAN_FILE.test(name) || file.type === "application/pdf" || file.type.startsWith("image/") || Boolean(cadFormat(file.name, file.type));
+}
+
+async function decodePicture(src: string) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return { width: image.naturalWidth || 1600, height: image.naturalHeight || 1000 };
+}
+
+/** A picture of the selected drawing, without tracing walls or reading room names. */
+export async function previewFloorPlan(file: File, options: { onStage?: (stage: CadStage) => void; signal?: AbortSignal } = {}): Promise<FloorPlanPreview> {
+  cancelled(options.signal);
+  const name = file.name.toLowerCase();
+  if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
+  if (!pictureFile(file)) throw new Error("Use a DWG, DXF, PDF, PNG, JPEG, WebP, or SVG floor plan.");
+  const format = cadFormat(file.name, file.type);
+  const refused = tooLarge(file.size, Boolean(format));
+  if (refused) throw new Error(refused);
+  if (format) {
+    const drawing = await readCadFile(file, format, RASTER_QUALITY, options);
+    cancelled(options.signal);
+    return { src: drawing.src, width: drawing.width, height: drawing.height, suggestedWidth: drawing.widthMetres, suggestedDepth: drawing.cad.D };
+  }
+  if (/\.pdf$/.test(name) || file.type === "application/pdf") {
+    options.onStage?.("opening");
+    const pdf = await file.arrayBuffer();
+    cancelled(options.signal);
+    try {
+      options.onStage?.("drawing");
+      const rendered = await renderPdfPage(pdf, 1);
+      cancelled(options.signal);
+      return { src: rendered.src, width: rendered.width, height: rendered.height };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      const message = error instanceof Error ? error.message : "";
+      if (/password/i.test(message) || (error as { name?: string }).name === "PasswordException") {
+        throw new Error("This PDF is password-protected. Remove the password, then import it again.");
+      }
+      throw new Error("This PDF could not be opened. Export a simpler PDF or an image, then import that.");
+    }
+  }
+  options.onStage?.("opening");
+  const url = URL.createObjectURL(file);
+  try {
+    const size = await decodePicture(url);
+    cancelled(options.signal);
+    options.onStage?.("drawing");
+    return { src: url, width: size.width, height: size.height, release: () => URL.revokeObjectURL(url) };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error(/\.(svg)$/.test(name) || file.type === "image/svg+xml" ? "This SVG could not be opened. Export it as PDF or PNG, then import that." : "This image could not be opened. Use a DWG, DXF, PDF, PNG, JPEG, WebP, or SVG floor plan.");
+  }
+}
+
 export async function readFloorPlan(file: File, options: { onStage?: (stage: CadStage) => void; signal?: AbortSignal } = {}): Promise<ImportedPlan> {
   const name = file.name.toLowerCase();
   if (/\.(rvt|ifc|skp)$/.test(name)) throw new Error("This format cannot be opened here. Export it as DWG, DXF, or PDF, then import that.");
