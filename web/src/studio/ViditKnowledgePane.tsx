@@ -34,7 +34,6 @@ export function ViditKnowledgePane() {
   if (!base) {
     return (
       <section className="vidit-settings-knowledge" aria-label="Knowledge base">
-        <h3>Knowledge base</h3>
         <p className="fine">{note}</p>
       </section>
     );

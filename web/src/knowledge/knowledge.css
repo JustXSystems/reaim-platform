@@ -1,0 +1,789 @@
+.vidit-knowledge {
+  --kb-ink: var(--ink, #edf3f8);
+  --kb-muted: var(--muted, #9bafc3);
+  --kb-line: var(--line, #304252);
+  --kb-panel: var(--panel, #172330);
+  --kb-deep: var(--deep, #0f1924);
+  --kb-field: var(--field, #415466);
+  --kb-amb: var(--amb, #e8a44e);
+  --kb-ambt: var(--ambt, #f0b66c);
+  --kb-sage: #84b9a6;
+  width: 100%;
+  max-width: none;
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge h1,
+.vidit-knowledge h2,
+.vidit-knowledge h3,
+.vidit-knowledge p,
+.vidit-knowledge li,
+.vidit-knowledge dd,
+.vidit-knowledge dt {
+  max-width: none;
+  color: inherit;
+}
+
+.vidit-knowledge h1 {
+  margin: 0;
+  font-size: clamp(26px, 2.4vw, 34px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge button,
+.vidit-knowledge .btn {
+  transform: none;
+  box-shadow: none;
+}
+
+.vidit-knowledge button:hover:not(:disabled),
+.vidit-knowledge button:active:not(:disabled) {
+  transform: none;
+}
+
+.vidit-knowledge input,
+.vidit-knowledge select,
+.vidit-knowledge textarea {
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--kb-field);
+  border-radius: 8px;
+  background: var(--kb-deep);
+  color: var(--kb-ink);
+  font-size: 14px;
+}
+
+.vidit-knowledge input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  accent-color: var(--kb-amb);
+  flex: none;
+}
+
+.vidit-knowledge textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.vidit-knowledge-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-bottom: 18px;
+}
+
+.vidit-knowledge-kicker {
+  margin: 0;
+  color: var(--kb-sage);
+  font-size: 13px;
+}
+
+.vidit-knowledge-lead {
+  margin: 8px 0 0;
+  max-width: 72ch;
+  color: var(--kb-muted);
+}
+
+.vidit-knowledge-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vidit-knowledge-stats div {
+  min-width: 108px;
+  padding: 10px 14px;
+  border: 1px solid var(--kb-line);
+  border-radius: 12px;
+  background: var(--kb-deep);
+}
+
+.vidit-knowledge-stats span {
+  display: block;
+  color: var(--kb-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vidit-knowledge-stats strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 20px;
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge-workspace {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(320px, 400px);
+  gap: 16px;
+  align-items: start;
+}
+
+.vidit-knowledge-domains,
+.vidit-knowledge-side {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100dvh - 132px);
+  overflow: auto;
+}
+
+.vidit-knowledge-domains {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vidit-knowledge-domain {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--kb-line);
+  border-radius: 12px;
+  background: var(--kb-deep);
+  color: var(--kb-ink);
+  text-align: left;
+  font-weight: 500;
+}
+
+.vidit-knowledge-domain[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--kb-amb) 70%, var(--kb-line));
+  background: color-mix(in srgb, var(--kb-amb) 14%, var(--kb-deep));
+}
+
+.vidit-knowledge-domain b {
+  display: block;
+  font-size: 14px;
+}
+
+.vidit-knowledge-domain small {
+  display: block;
+  margin-top: 2px;
+  color: var(--kb-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.vidit-knowledge-index {
+  flex: none;
+  color: var(--kb-muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}
+
+.vidit-knowledge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kb-amb);
+  flex: none;
+}
+
+.vidit-knowledge-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vidit-knowledge-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.vidit-knowledge-tools input[type="search"] {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.vidit-knowledge-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kb-muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.vidit-knowledge-ghost {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--kb-line);
+  border-radius: 10px;
+  background: var(--kb-deep);
+  color: var(--kb-ink);
+  font-weight: 600;
+}
+
+.vidit-knowledge-panel,
+.vidit-knowledge-entry,
+.vidit-knowledge-side-card {
+  border: 1px solid var(--kb-line);
+  border-radius: 14px;
+  background: var(--kb-panel);
+}
+
+.vidit-knowledge-panel {
+  padding: 18px 20px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--kb-panel) 92%, #fff), var(--kb-panel));
+}
+
+.vidit-knowledge-panel p,
+.vidit-knowledge-empty,
+.vidit-knowledge-match {
+  color: var(--kb-muted);
+}
+
+.vidit-knowledge-entry > button {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--kb-ink);
+  text-align: left;
+  font-weight: 500;
+}
+
+.vidit-knowledge-entry-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.vidit-knowledge-entry-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vidit-knowledge-entry-title strong {
+  font-size: 16px;
+}
+
+.vidit-knowledge-entry-copy p,
+.vidit-knowledge-preview-line {
+  margin: 6px 0 0;
+  color: var(--kb-muted);
+  font-size: 13px;
+}
+
+.vidit-knowledge-preview-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.vidit-knowledge-caret {
+  margin-top: 4px;
+  color: var(--kb-muted);
+  font-size: 12px;
+  transition: transform 0.16s ease;
+}
+
+.vidit-knowledge-entry.is-open .vidit-knowledge-caret {
+  transform: rotate(90deg);
+}
+
+.vidit-knowledge-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 18px 18px;
+  border-top: 1px solid var(--kb-line);
+}
+
+.vidit-knowledge-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vidit-knowledge-side-card {
+  padding: 16px;
+}
+
+.vidit-knowledge-side-card h2 {
+  font-size: 16px;
+}
+
+.vidit-knowledge-side-card > p {
+  margin: 6px 0 0;
+  color: var(--kb-muted);
+  font-size: 13px;
+}
+
+.vidit-knowledge-changes {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.vidit-knowledge-changes li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--kb-deep);
+  font-size: 12px;
+}
+
+.vidit-knowledge-changes button {
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--kb-muted);
+  font-size: 16px;
+}
+
+.vidit-knowledge-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vidit-knowledge-save {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid #d4923a;
+  border-radius: 10px;
+  background: var(--kb-amb);
+  color: #121821;
+  font-weight: 700;
+}
+
+.vidit-knowledge-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--kb-line);
+}
+
+.vidit-knowledge-tabs button {
+  flex: 1;
+  min-height: 42px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--kb-muted);
+  font-weight: 600;
+}
+
+.vidit-knowledge-tabs button[aria-pressed="true"] {
+  color: var(--kb-ink);
+  box-shadow: inset 0 -2px 0 var(--kb-amb);
+}
+
+.vidit-knowledge-history {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vidit-knowledge-history li {
+  padding: 12px;
+  border: 1px solid var(--kb-line);
+  border-radius: 10px;
+  background: var(--kb-deep);
+  font-size: 13px;
+}
+
+.vidit-knowledge-history header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vidit-knowledge-history ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--kb-muted);
+  font-size: 12px;
+}
+
+.vidit-knowledge-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kb-ink) 8%, transparent);
+  color: var(--kb-muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.vidit-knowledge-tag.is-sage {
+  background: color-mix(in srgb, var(--kb-sage) 18%, transparent);
+  color: var(--kb-sage);
+}
+
+.vidit-knowledge-tag.is-amber {
+  background: color-mix(in srgb, var(--kb-amb) 18%, transparent);
+  color: var(--kb-ambt);
+}
+
+.vidit-knowledge-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--kb-line);
+  border-radius: 12px;
+  background: var(--kb-deep);
+}
+
+.vidit-knowledge-field.is-dirty {
+  border-color: color-mix(in srgb, var(--kb-amb) 55%, var(--kb-line));
+  background: color-mix(in srgb, var(--kb-amb) 8%, var(--kb-deep));
+}
+
+.vidit-knowledge-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.vidit-knowledge-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vidit-knowledge-field-head span {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge-field-head button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--kb-sage);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vidit-knowledge-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vidit-knowledge-value em {
+  flex: none;
+  color: var(--kb-muted);
+  font-style: normal;
+  font-size: 12px;
+}
+
+.vidit-knowledge-switch {
+  display: flex;
+  width: 72px;
+  height: 32px;
+  align-items: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kb-ink) 12%, transparent);
+  color: var(--kb-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.vidit-knowledge-switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--kb-sage);
+  color: #102018;
+}
+
+.vidit-knowledge-switch span {
+  display: grid;
+  width: 28px;
+  height: 26px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--kb-panel);
+  color: var(--kb-ink);
+}
+
+.vidit-knowledge-field p {
+  margin: 0;
+  color: var(--kb-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.vidit-knowledge-error {
+  color: #ffb4a5 !important;
+}
+
+.vidit-knowledge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vidit-knowledge-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kb-ink) 8%, transparent);
+  font-size: 12px;
+}
+
+.vidit-knowledge-chips button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--kb-muted);
+}
+
+.vidit-knowledge-chips select {
+  width: auto;
+  min-width: 120px;
+}
+
+.vidit-knowledge-matrix {
+  margin-top: 14px;
+  overflow: auto;
+}
+
+.vidit-knowledge-matrix table {
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 10px;
+}
+
+.vidit-knowledge-matrix th {
+  color: var(--kb-muted);
+  font-weight: 500;
+}
+
+.vidit-knowledge-matrix thead th {
+  height: 84px;
+  width: 28px;
+  vertical-align: bottom;
+}
+
+.vidit-knowledge-matrix thead span {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+
+.vidit-knowledge-matrix button,
+.vidit-knowledge-matrix i {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.vidit-knowledge-matrix i {
+  background: color-mix(in srgb, var(--kb-ink) 4%, transparent);
+}
+
+.vidit-knowledge-zones {
+  margin-top: 14px;
+}
+
+.vidit-knowledge-zones > p {
+  margin: 0 0 6px;
+  color: var(--kb-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vidit-knowledge-zone-strip {
+  display: flex;
+  height: 220px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--kb-line);
+  border-radius: 12px;
+}
+
+.vidit-knowledge-zone-strip div {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: #101722;
+  font-size: 12px;
+}
+
+.vidit-knowledge-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  font-size: 13px;
+}
+
+.vidit-knowledge-preview-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vidit-knowledge-preview-size label {
+  display: grid;
+  gap: 4px;
+  color: var(--kb-muted);
+  font-size: 12px;
+}
+
+.vidit-knowledge-preview-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vidit-knowledge-preview-options button {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--kb-line);
+  border-radius: 8px;
+  background: var(--kb-deep);
+  color: var(--kb-muted);
+  font-size: 12px;
+}
+
+.vidit-knowledge-preview-options button[aria-pressed="true"] {
+  background: var(--kb-amb);
+  color: #121821;
+  border-color: #d4923a;
+  font-weight: 700;
+}
+
+.vidit-knowledge-preview-plan {
+  padding: 8px;
+  border-radius: 10px;
+  background: #edf0f2;
+}
+
+.vidit-knowledge-preview-plan svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+}
+
+.vidit-knowledge-preview dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.vidit-knowledge-preview dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--kb-line);
+  font-size: 12px;
+}
+
+.vidit-knowledge-preview dt {
+  color: var(--kb-muted);
+}
+
+.vidit-knowledge-preview dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.vidit-knowledge-zones-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kb-ink) 10%, transparent);
+}
+
+.vidit-knowledge-empty {
+  padding: 22px;
+  border: 1px solid var(--kb-line);
+  border-radius: 14px;
+  background: var(--kb-panel);
+}
+
+@media (max-width: 1280px) {
+  .vidit-knowledge-workspace {
+    grid-template-columns: minmax(200px, 230px) minmax(0, 1fr);
+  }
+
+  .vidit-knowledge-side {
+    grid-column: 1 / -1;
+    position: static;
+    max-height: none;
+    display: grid;
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .vidit-knowledge-workspace,
+  .vidit-knowledge-side,
+  .vidit-knowledge-fields,
+  .vidit-knowledge-preview dl {
+    grid-template-columns: 1fr;
+  }
+
+  .vidit-knowledge-domains,
+  .vidit-knowledge-side {
+    position: static;
+    max-height: none;
+  }
+
+  .vidit-knowledge-domains {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .vidit-knowledge-domain {
+    min-width: 200px;
+  }
+}

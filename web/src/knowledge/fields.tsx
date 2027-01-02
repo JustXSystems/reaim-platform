@@ -54,11 +54,8 @@ export function invalidReason(param: KnowledgeParameter, value: KnowledgeValue):
 }
 
 export function Tag({ children, tone }: { children: ReactNode; tone?: "sage" | "amber" }) {
-  const style = tone === "sage" ? "bg-sage/20 text-sage" : tone === "amber" ? "bg-amber/20 text-amber" : "bg-white/5 text-platinum/50";
-  return <span className={`rounded px-1.5 py-0.5 text-[11px] capitalize ${style}`}>{children}</span>;
+  return <span className={`vidit-knowledge-tag${tone === "sage" ? " is-sage" : tone === "amber" ? " is-amber" : ""}`}>{children}</span>;
 }
-
-const inputClass = "w-full rounded-md border border-white/10 bg-midnight px-2.5 py-1.5 text-sm text-platinum";
 
 export function ParameterField({
   param,
@@ -75,17 +72,17 @@ export function ParameterField({
   const fallback = param.default ?? param.value;
   const wide = param.type === "text" || param.type === "list";
   return (
-    <div className={`flex flex-col gap-1.5 rounded-lg border p-3 ${dirty ? "border-amber/50 bg-amber/5" : "border-white/5 bg-midnight/40"} ${wide ? "sm:col-span-2" : ""}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">{param.label}</span>
+    <div className={`vidit-knowledge-field${dirty ? " is-dirty" : ""}${wide ? " is-wide" : ""}`}>
+      <div className="vidit-knowledge-field-head">
+        <span>{param.label}</span>
         {!same(value, fallback) ? (
-          <button type="button" onClick={() => onChange(fallback)} className="text-[11px] text-sage hover:underline" title={`Default: ${formatValue(fallback, param.unit)}`}>
+          <button type="button" onClick={() => onChange(fallback)} title={`Default: ${formatValue(fallback, param.unit)}`}>
             Use default
           </button>
         ) : null}
       </div>
       {param.type === "number" || param.type === "integer" ? (
-        <div className="flex items-center gap-2">
+        <div className="vidit-knowledge-value">
           <input
             type="number"
             aria-label={param.label}
@@ -94,25 +91,17 @@ export function ParameterField({
             step={param.step ?? "any"}
             value={Number.isFinite(value as number) ? (value as number) : ""}
             onChange={(event) => onChange(event.target.value === "" ? Number.NaN : Number(event.target.value))}
-            className={inputClass}
           />
-          {param.unit ? <span className="shrink-0 text-xs text-platinum/50">{param.unit}</span> : null}
+          {param.unit ? <em>{param.unit}</em> : null}
         </div>
       ) : null}
       {param.type === "boolean" ? (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value as boolean}
-          aria-label={param.label}
-          onClick={() => onChange(!value)}
-          className={`flex h-7 w-16 items-center rounded-full px-1 text-[11px] font-semibold ${value ? "justify-end bg-sage" : "justify-start bg-white/10"}`}
-        >
-          <span className="grid h-5 w-7 place-items-center rounded-full bg-midnight/80 text-platinum">{value ? "On" : "Off"}</span>
+        <button type="button" role="switch" aria-checked={value as boolean} aria-label={param.label} onClick={() => onChange(!value)} className="vidit-knowledge-switch">
+          <span>{value ? "On" : "Off"}</span>
         </button>
       ) : null}
       {param.type === "choice" ? (
-        <select aria-label={param.label} value={value as string} onChange={(event) => onChange(event.target.value)} className={inputClass}>
+        <select aria-label={param.label} value={value as string} onChange={(event) => onChange(event.target.value)}>
           {(param.options ?? []).map((option) => (
             <option key={option} value={option}>
               {optionLabel(option)}
@@ -120,13 +109,11 @@ export function ParameterField({
           ))}
         </select>
       ) : null}
-      {param.type === "text" ? (
-        <input aria-label={param.label} value={value as string} maxLength={400} onChange={(event) => onChange(event.target.value)} className={inputClass} />
-      ) : null}
+      {param.type === "text" ? <input aria-label={param.label} value={value as string} maxLength={400} onChange={(event) => onChange(event.target.value)} /> : null}
       {param.type === "numbers" ? <NumbersInput param={param} value={value as number[]} onChange={onChange} /> : null}
       {param.type === "list" ? <ListInput param={param} value={value as string[]} onChange={onChange} /> : null}
-      {reason ? <p className="text-xs text-red-300">{reason}</p> : null}
-      <p className="text-xs leading-relaxed text-platinum/50">
+      {reason ? <p className="vidit-knowledge-error">{reason}</p> : null}
+      <p>
         {param.rationale}
         {param.min != null && param.max != null && param.type !== "numbers" ? ` Range ${param.min}–${param.max}.` : ""}
       </p>
@@ -156,18 +143,17 @@ function NumbersInput({ param, value, onChange }: { param: KnowledgeParameter; v
         setText(event.target.value);
         onChange(parseNumbers(event.target.value));
       }}
-      className={inputClass}
     />
   );
 }
 
 function ListInput({ param, value, onChange }: { param: KnowledgeParameter; value: string[]; onChange: (value: string[]) => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="vidit-knowledge-chips">
       {value.map((item, index) => (
-        <span key={`${item}-${index}`} className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs">
+        <span key={`${item}-${index}`}>
           {optionLabel(item)}
-          <button type="button" aria-label={`Remove ${item}`} onClick={() => onChange(value.filter((_, i) => i !== index))} className="text-platinum/50 hover:text-platinum">
+          <button type="button" aria-label={`Remove ${item}`} onClick={() => onChange(value.filter((_, i) => i !== index))}>
             ×
           </button>
         </span>
@@ -178,7 +164,6 @@ function ListInput({ param, value, onChange }: { param: KnowledgeParameter; valu
         onChange={(event) => {
           if (event.target.value) onChange([...value, event.target.value]);
         }}
-        className="rounded-md border border-white/10 bg-midnight px-2 py-1 text-xs text-platinum/70"
       >
         <option value="">Add…</option>
         {(param.options ?? []).map((option) => (
@@ -207,14 +192,14 @@ export function AdjacencyMatrix({ entries, valueOf, onPick }: { entries: Knowled
   const nodes = [...new Set(rules.flatMap((r) => [r.from, r.to]))];
   const cell = (a: string, b: string) => rules.find((r) => (r.from === a && r.to === b) || (r.from === b && r.to === a));
   return (
-    <div className="mt-4 overflow-x-auto">
-      <table className="border-separate border-spacing-0.5 text-[10px]">
+    <div className="vidit-knowledge-matrix">
+      <table>
         <thead>
           <tr>
             <th />
             {nodes.map((n) => (
-              <th key={n} className="h-20 w-7 align-bottom font-normal text-platinum/50">
-                <span className="inline-block rotate-180 whitespace-nowrap [writing-mode:vertical-rl]">{optionLabel(n)}</span>
+              <th key={n}>
+                <span>{optionLabel(n)}</span>
               </th>
             ))}
           </tr>
@@ -222,28 +207,21 @@ export function AdjacencyMatrix({ entries, valueOf, onPick }: { entries: Knowled
         <tbody>
           {nodes.map((row) => (
             <tr key={row}>
-              <th className="whitespace-nowrap pr-2 text-right font-normal text-platinum/60">{optionLabel(row)}</th>
+              <th>{optionLabel(row)}</th>
               {nodes.map((col) => {
                 const rule = cell(row, col);
                 if (!rule) {
                   return (
-                    <td key={col} className="p-0">
-                      <span className="block h-7 w-7 rounded-sm bg-white/[0.03]" />
+                    <td key={col}>
+                      <i />
                     </td>
                   );
                 }
                 const alpha = 0.2 + (Math.abs(rule.score) / 3) * 0.7;
                 const background = rule.score > 0 ? `rgba(98,157,135,${alpha})` : rule.score < 0 ? `rgba(214,96,80,${alpha})` : "rgba(255,255,255,0.12)";
                 return (
-                  <td key={col} className="p-0">
-                    <button
-                      type="button"
-                      title={`${rule.entry.name}: ${rule.entry.summary}`}
-                      aria-label={rule.entry.name}
-                      onClick={() => onPick(rule.entry.key)}
-                      className="grid h-7 w-7 place-items-center rounded-sm font-semibold"
-                      style={{ background }}
-                    >
+                  <td key={col}>
+                    <button type="button" title={`${rule.entry.name}: ${rule.entry.summary}`} aria-label={rule.entry.name} onClick={() => onPick(rule.entry.key)} style={{ background }}>
                       {rule.score > 0 ? `+${rule.score}` : rule.score}
                     </button>
                   </td>
@@ -253,7 +231,7 @@ export function AdjacencyMatrix({ entries, valueOf, onPick }: { entries: Knowled
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-platinum/50">Green pulls spaces together and red keeps them apart. Select a cell to edit that rule.</p>
+      <p>Green pulls spaces together and red keeps them apart. Select a cell to edit that rule.</p>
     </div>
   );
 }
@@ -270,17 +248,17 @@ export function ZoneStrip({ entries, valueOf }: { entries: KnowledgeEntry[]; val
     }))
     .sort((a, b) => b.depth - a.depth);
   return (
-    <div className="mt-4">
-      <p className="mb-1 text-[11px] uppercase tracking-wide text-platinum/40">Far side</p>
-      <div className="flex h-56 flex-col overflow-hidden rounded-lg border border-white/10">
+    <div className="vidit-knowledge-zones">
+      <p>Far side</p>
+      <div className="vidit-knowledge-zone-strip">
         {zones.map((zone) => (
-          <div key={zone.key} className="flex min-h-5 items-center justify-between px-3 text-xs text-midnight" style={{ flexGrow: Math.max(0.02, zone.share), background: zone.color }}>
-            <span className="font-semibold">{zone.name}</span>
+          <div key={zone.key} style={{ flexGrow: Math.max(0.02, zone.share), background: zone.color }}>
+            <span>{zone.name}</span>
             <span>{Math.round(zone.share * 100)}%</span>
           </div>
         ))}
       </div>
-      <p className="mt-1 text-[11px] uppercase tracking-wide text-platinum/40">Entry</p>
+      <p>Entry</p>
     </div>
   );
 }

@@ -68,9 +68,11 @@ export function ViditSettingsPane({
   const live = FEATURES.filter((item) => featureOn(features, item.id)).length;
 
   return (
-    <div className="page sett vidit-settings">
-      <h2>Settings</h2>
-      <p className="lead">Studio controls, NBC Karnataka Bengaluru rules, and the planning knowledge base. Saved in this browser and the knowledge service.</p>
+    <div className={`page sett vidit-settings${tab === "knowledge" ? " is-knowledge" : ""}`} data-tab={tab}>
+      <div className="vidit-settings-head">
+        <h2>Settings</h2>
+        <p className="lead">Studio controls, NBC Karnataka Bengaluru rules, and the planning knowledge base. Saved in this browser and the knowledge service.</p>
+      </div>
 
       <div className="vidit-settings-tabs" role="tablist" aria-label="Settings sections">
         {(
